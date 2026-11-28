@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.38.4
+
+- A sandbox keeps a sha256 digest and the executable bit of each selected file for its
+  after-run change check, instead of a copy of the file's bytes. A legacy push run held
+  680 MB of such copies across its live sandboxes. With four concurrent sandboxes each
+  selecting 50 MB, the runner's peak fell from about 300 MB to 95 MB. The check's outcome is
+  unchanged.
+
 ## 0.38.3
 
 - The runner runs a full garbage collection whenever it has grown 128 MiB since the last one,
