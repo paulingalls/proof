@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { type RefTree, readBlobs } from './git';
+import { reclaim } from './memory';
 
 type File = { bytes: Buffer; executable: boolean };
 
@@ -246,6 +247,7 @@ export class Sandbox {
     const paths = new Set([...selected, ...delivered]);
     const ordered = [...paths];
     for (let offset = 0; offset < ordered.length; offset += 64) {
+      reclaim();
       const batch = ordered.slice(offset, offset + 64);
       const ids = new Set<string>();
       for (const path of batch) {

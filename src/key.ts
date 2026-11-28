@@ -3,6 +3,7 @@ import { type RefTree, WorkingTree } from './git';
 import { closure, source } from './imports';
 import { keyParts } from './key-parts';
 import { maestro } from './maestro';
+import { reclaim } from './memory';
 
 type Key =
   | { key: string; env: [string, string][]; dimensionValues: [string, string][]; reason?: never }
@@ -46,6 +47,7 @@ export function select(
   working = false,
   committed: RefTree = tree,
 ) {
+  reclaim();
   const linked = new Set(
     dirty.filter(
       (path) =>
