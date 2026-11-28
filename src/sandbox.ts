@@ -17,6 +17,10 @@ import { reclaim } from './memory';
 
 type File = { bytes: Buffer; executable: boolean };
 
+function digest(bytes: Buffer): string {
+  return new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
+}
+
 export function workingFile(path: string, candidate = false): File | undefined {
   // Refuse links in parent directories too: a working-tree read must never follow a link.
   const parts = path.split('/');
@@ -235,7 +239,7 @@ export function inspectLinks(
 export class Sandbox {
   readonly path = mkdtempSync(join(tmpdir(), 'proof-sandbox-'));
   readonly root = realpathSync(this.path);
-  private readonly files = new Map<string, File | undefined>();
+  private readonly files = new Map<string, { digest: string; executable: boolean } | undefined>();
 
   materialize(
     selected: Set<string>,
@@ -281,7 +285,7 @@ export class Sandbox {
         if (selected.has(path))
           this.files.set(
             path,
-            file ? { bytes: Buffer.from(file.bytes), executable: file.executable } : undefined,
+            file ? { digest: digest(file.bytes), executable: file.executable } : undefined,
           );
         if (!file) continue;
         mkdirSync(dirname(target), { recursive: true });
@@ -351,7 +355,7 @@ export class Sandbox {
       const after = workingFile(path);
       if (
         before?.executable !== after?.executable ||
-        (before && after && !before.bytes.equals(after.bytes))
+        (before && after && before.digest !== digest(after.bytes))
       )
         return path;
     }
