@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.38.3
+
+- The runner runs a full garbage collection whenever it has grown 128 MiB since the last one,
+  checked at each selection and before each sandbox blob batch. Under host load the
+  concurrent collector fell behind the per-task Sets, and planning's peak reached several
+  times its live heap. On a 13,500-file repo with 498 tasks, `plan --json` peaked at
+  0.64-0.70 GB against 1.77-1.91 GB, with the same wall time and unchanged keys. Small repos
+  never reach the threshold.
+
 ## 0.38.2
 
 - Planning holds less memory. Each task's unkeyed set is a view over the shared unkeyed and
