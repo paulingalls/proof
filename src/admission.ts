@@ -9,6 +9,7 @@ export function admission(
   lanes: Lanes,
   prices: Map<string, number>,
   longest: number,
+  excluded: Set<string> = new Set(),
 ) {
   if (active.some(({ lane }) => lane === 'solo')) return -1;
   const solo = pending.findIndex(({ lane }) => lane === 'solo');
@@ -22,6 +23,7 @@ export function admission(
     (work.get(lane) as number) / (lane === undefined ? jobs : lanes.capacity(lane));
   let next = -1;
   for (const [index, entry] of pending.entries()) {
+    if (excluded.has(entry.id)) continue;
     if (
       entry.lane !== undefined &&
       active.filter(({ lane }) => lane === entry.lane).length >= lanes.capacity(entry.lane)

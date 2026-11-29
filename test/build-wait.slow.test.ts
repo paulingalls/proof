@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Provider, Task } from '../src/declarations';
-import { fixture, spawn, stop, task, until, wait } from './support/jobs';
+import { alive, fixture, killGroup, spawn, stop, task, until, wait } from './support/jobs';
 
 const laned = (id: string, needs: string[] = [], lane = 'l') => ({
   ...task(`echo "$PROOF_LANE_SLOT" > scratch/${id}`, needs),
@@ -31,14 +31,20 @@ const build = {
 for (const jobs of [1, 2]) {
   test(`unlaned build waits outside lane only above one job: jobs=${jobs}`, async () => {
     const f = setup(
-      { a: laned('a', ['build']), b: laned('b'), u: task('echo u >> scratch/order') },
+      {
+        ...(jobs === 2 ? { z: task(wait('release-z')) } : {}),
+        a: laned('a', ['build']),
+        b: { ...laned('b'), run: 'echo b >> scratch/order; echo "$PROOF_LANE_SLOT" > scratch/b' },
+        u: task('echo u >> scratch/order'),
+      },
       { build },
     );
-    for (const [id, seconds] of [
-      ['a', '100'],
-      ['b', '1'],
-      ['u', '20'],
-    ] as const)
+    for (const [id, seconds] of Object.entries({
+      a: '100',
+      b: '1',
+      u: '20',
+      ...(jobs === 2 ? { z: '1000' } : {}),
+    }))
       expect(
         f.repo.cli(['record', id, '--outcome', 'green', '--seconds', seconds], f.env).code,
       ).toBe(0);
@@ -46,25 +52,25 @@ for (const jobs of [1, 2]) {
     try {
       await until(() => f.has('starting'));
       if (jobs === 2) {
-        await until(() =>
-          f
-            .rows()
-            .slice(3)
-            .some((row) => row.task === 'b' && row.outcome === 'green'),
-        );
+        await until(() => f.rows().at(-1)?.task === 'b');
+        expect(f.rows().at(-1)?.outcome).toBe('green');
         expect(f.has('ready') || f.has('a')).toBe(false);
         expect(f.read('b').trim()).toBe('0');
+        f.mark('release-z');
+        await until(() => f.rows().length === 7);
+        expect(f.read('order')).toBe('b\nu\n');
       } else {
         await Bun.sleep(100);
-        expect(f.has('b') || f.has('u')).toBe(false);
+        expect(f.has('b') || f.has('order')).toBe(false);
       }
       f.mark('release');
       await finish(r);
       expect(f.read('a').trim()).toBe('0');
+      expect(f.rows()).toHaveLength(jobs === 2 ? 8 : 6);
       expect(
         f
           .rows()
-          .slice(-3)
+          .slice(jobs === 2 ? 4 : 3)
           .every((row) => row.outcome === 'green'),
       ).toBe(true);
       expect(f.read('starting')).toBe('start\n');
@@ -83,10 +89,12 @@ for (const mode of ['distinct', 'shared', 'interrupt', 'already-starting']) {
           mode === 'already-starting'
             ? task('touch scratch/a', ['b1'])
             : laned('a', mode === 'shared' ? ['b1', 'b2'] : ['b1']),
+        ...(mode === 'already-starting' ? { c: laned('c', ['signal'], 'm') } : {}),
         ...(mode === 'shared' ? {} : { b: laned('b', ['b2'], 'm') }),
       },
       {
         b1: build,
+        ...(mode === 'already-starting' ? { signal: { lane: 'm', start: wait('starting') } } : {}),
         b2: {
           start: 'test -f scratch/ready || touch scratch/overlap; echo start >> scratch/second',
           stop: 'touch scratch/stop2',
@@ -95,18 +103,20 @@ for (const mode of ['distinct', 'shared', 'interrupt', 'already-starting']) {
     );
     const r = spawn(f, '--jobs', '3');
     try {
-      await until(() => f.has('starting'));
+      await until(() => f.has(mode === 'already-starting' ? 'c' : 'starting'));
       await Bun.sleep(150);
       expect(f.has('second')).toBe(false);
       if (mode === 'interrupt') {
         r.child.kill('SIGINT');
         await finish(r, 130);
         expect(f.has('second') || f.has('a') || f.has('b')).toBe(false);
+        expect(f.rows()).toMatchObject([{ task: 'a', outcome: 'incomplete' }]);
       } else {
         f.mark('release');
         await finish(r);
         expect(f.has('overlap')).toBe(false);
         expect(f.read('second')).toBe('start\n');
+        expect(f.rows()).toHaveLength(mode === 'shared' ? 1 : mode === 'already-starting' ? 3 : 2);
         expect(f.rows().every((row) => row.outcome === 'green')).toBe(true);
       }
       expect(f.read('starting')).toBe('start\n');
@@ -174,17 +184,41 @@ test('background first attempt remembers staged mismatches for every dependent',
   ).toEqual(['green', 'green']);
 });
 
-test('a background refresh error aborts and drains before cleanup', async () => {
-  const f = setup(
-    { a: laned('a', ['build']), b: laned('b', ['next'], 'm') },
-    {
-      build: { start: 'echo invalid > proof.yaml', stop: build.stop },
+for (const invalid of [true, false]) {
+  test(`background ${invalid ? 'refresh' : 'predicate'} error drains active work`, async () => {
+    const tasks = {
+      a: laned('a', ['build']),
+      b: laned('b', ['next'], 'm'),
+      c: task('echo $$ > scratch/pid; exec sleep 60'),
+    };
+    const providers = {
+      build: { start: `${wait('pid')}; cp scratch/changed proof.yaml`, stop: build.stop },
       next: { start: 'touch scratch/second' },
-    },
-  );
-  const r = spawn(f, '--jobs', '2');
-  const out = await finish(r, 2);
-  expect(out).not.toContain('summary:');
-  expect(f.has('a') || f.has('b') || f.has('second')).toBe(false);
-  expect(f.read('stopped')).toBe('stop\n');
-});
+    };
+    const f = setup(tasks, providers);
+    f.repo.write(
+      'scratch/changed',
+      invalid
+        ? 'invalid'
+        : JSON.stringify({
+            version: 1,
+            project: 'jobs',
+            lanes: { l: 1, m: 1 },
+            tasks: { ...tasks, a: laned('a', ['added']) },
+            providers: { ...providers, added: { start: 'touch scratch/second' } },
+          }),
+    );
+    const r = spawn(f, '--jobs', '2');
+    try {
+      const out = await finish(r, 2);
+      expect(out).not.toContain('summary:');
+      if (!invalid) expect(out).toContain("unknown provider 'added' at run entry");
+      expect(f.has('a') || f.has('b') || f.has('second')).toBe(false);
+      expect(alive(Number(f.read('pid')))).toBe(false);
+      expect(f.read('stopped')).toBe('stop\n');
+    } finally {
+      if (f.has('pid')) killGroup(Number(f.read('pid')));
+      await stop(r.child);
+    }
+  }, 15000);
+}
