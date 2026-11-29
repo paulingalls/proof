@@ -31,16 +31,17 @@ export class RunProcesses {
     for (const [child, stopping] of this.active) if (!stopping) signalGroup(child.pid, 'SIGKILL');
   }
   private interrupt(signal: 'SIGINT' | 'SIGTERM' | 'SIGHUP') {
+    // A hangup after an earlier interrupt still budgets the teardown that follows it.
+    if (signal === 'SIGHUP' && this.hangupAt === undefined) {
+      this.hangupAt = Date.now();
+      this.hangupTimer = setTimeout(() => this.interrupt('SIGHUP'), 10000);
+    }
     // A shell's background jobs may ignore SIGINT; retain groups until they have drained.
     if (this.interrupted) {
       for (const child of this.active.keys()) signalGroup(child.pid, 'SIGKILL');
       return;
     }
     this.interrupted = signal;
-    if (signal === 'SIGHUP') {
-      this.hangupAt = Date.now();
-      this.hangupTimer = setTimeout(() => this.interrupt('SIGHUP'), 10000);
-    }
     for (const [child, stopping] of this.active)
       if (!stopping) signalGroup(child.pid, signal === 'SIGHUP' ? 'SIGTERM' : signal);
   }

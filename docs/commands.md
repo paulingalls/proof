@@ -445,7 +445,8 @@ The first interrupt signals every active task and provider-start process group; 
 kills every active group, including teardown. SIGHUP forwards SIGTERM for task cleanup and
 exits 129. A run checks its original parent's PID at startup and once a second; losing that
 parent is a hangup with the same behavior. A detached caller must keep a parent alive.
-Ten seconds after a hangup, remaining active groups are killed. Provider teardown still runs;
+Ten seconds after a hangup, even one following SIGINT or SIGTERM, remaining active groups are
+killed. Provider teardown still runs;
 a stop command begun after that escalation is killed by 60 seconds after the hangup at the
 latest. SIGINT and SIGTERM retain their existing behavior without an automatic deadline.
 Interrupted tasks record incomplete. A sandbox construction failure cancels and drains siblings

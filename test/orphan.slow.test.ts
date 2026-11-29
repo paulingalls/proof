@@ -49,14 +49,14 @@ async function eventually(check: () => boolean, deadline: number) {
   }
 }
 
-async function orphan(ignores = false, teardown = false) {
+async function orphan({ ignores = false, teardown = false, termFirst = false } = {}) {
   const f = fixture(
     { work: task(`${ignores ? "trap '' TERM HUP; " : ''}${sleeping}`, teardown ? ['stack'] : []) },
     teardown
       ? {
           stack: {
             start: 'true',
-            stop: "trap '' TERM HUP; echo $$ > scratch/stop-pid; sleep 120; :",
+            stop: "trap '' TERM HUP; echo $$ > scratch/stop-pid; sleep 120 &",
           },
         }
       : {},
@@ -72,7 +72,7 @@ async function orphan(ignores = false, teardown = false) {
     [
       'sh',
       '-c',
-      `${quote(process.execPath)} --no-env-file --preload ./scratch/exit.ts ${quote(cli)} run & echo $! > scratch/cli-pid; sleep 2; exit 0`,
+      `${quote(process.execPath)} --no-env-file --preload ./scratch/exit.ts ${quote(cli)} run & echo $! > scratch/cli-pid; sleep 2; ${termFirst ? 'kill -TERM $!; sleep 1; ' : ''}exit 0`,
     ],
     {
       cwd: f.repo.path,
@@ -96,7 +96,7 @@ async function orphan(ignores = false, teardown = false) {
     if (!f.has('pid')) throw new Error(`task not ready: ${f.read('stdout')} ${f.read('stderr')}`);
     const pid = Number(f.read('pid'));
     const runPid = Number(f.read('cli-pid'));
-    if (ignores) {
+    if (ignores && !termFirst) {
       await Bun.sleep(2500);
       expect(groupAlive(pid)).toBe(true);
       expect(alive(runPid)).toBe(true);
@@ -107,7 +107,7 @@ async function orphan(ignores = false, teardown = false) {
       await eventually(() => !groupAlive(Number(f.read('stop-pid'))), lostAt + 62000);
     }
     await eventually(() => !alive(runPid), lostAt + (teardown ? 62000 : 15000));
-    expect(f.read('exit')).toBe('129');
+    expect(f.read('exit')).toBe(termFirst ? '143' : '129');
     assertIncomplete(f);
   } finally {
     for (const name of ['pid', 'stop-pid']) if (f.has(name)) killGroup(Number(f.read(name)));
@@ -124,11 +124,16 @@ test('lost parent drains the task and records incomplete with exit 129', () => o
 
 test(
   'lost parent escalates once after ten seconds for a task ignoring TERM and HUP',
-  () => orphan(true),
+  () => orphan({ ignores: true }),
   30000,
 );
 test(
   'lost parent budgets hanging teardown even when it begins after escalation',
-  () => orphan(true, true),
+  () => orphan({ ignores: true, teardown: true }),
+  75000,
+);
+test(
+  'lost parent after SIGTERM still budgets teardown begun after the hangup',
+  () => orphan({ ignores: true, teardown: true, termFirst: true }),
   75000,
 );
