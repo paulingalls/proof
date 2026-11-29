@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+for file in test/*.test.ts; do
+  case "$1:$file" in
+    fast:*.slow.test.ts) continue ;;
+    slow:*) case "$file" in *.slow.test.ts) ;; *) continue ;; esac ;;
+  esac
+  code=0
+  scripts/guarded --timeout 300 --max-gb 8 -- bun test "$file" || code=$?
+  ps -axo ppid=,command= | awk '$1==1 && /src\/cli\.ts|proof run/ {n++} END {print "orphaned proof runs: " n+0; exit(n>0)}'
+  if [ "$code" -ne 0 ]; then exit "$code"; fi
+done

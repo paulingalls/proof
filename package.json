@@ -19,8 +19,8 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "prepare": "lefthook install",
-    "test-fast": "bun test --timeout=30000 --parallel=2 --path-ignore-patterns '**/*.slow.test.ts'",
-    "test-slow": "bun test --parallel --timeout=60000 .slow.test.ts"
+    "test-fast": "sh scripts/test-files fast",
+    "test-slow": "sh scripts/test-files slow"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.15",
