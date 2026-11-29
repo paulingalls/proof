@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.39.1
+
+- `proof run` treats SIGHUP, or the loss of the parent it started under, as an interruption.
+  It signals every task and provider group, records the running tasks incomplete and exits
+  129. Groups still alive 10 s after the hangup are SIGKILLed, and provider teardown begun
+  after it is killed 60 s after the hangup at the latest. Before this, a run whose caller
+  died kept running with its detached groups; on 2026-11-29, runs orphaned by a killed test
+  harness grew to about 220 GB and panicked a 64 GB host. A caller that wants a detached run
+  must keep a parent alive.
+- The `test-fast` and `test-slow` scripts run under `scripts/guarded`, which kills every
+  descendant on exit, timeout or memory cap.
+
 ## 0.39.0
 
 - Above one job, a laned task that needs an unlaned provider whose start has not settled
