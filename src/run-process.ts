@@ -14,7 +14,7 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0) {
 }
 
 export class RunProcesses {
-  interrupted: 'SIGINT' | 'SIGTERM' | undefined;
+  interrupted: 'SIGINT' | 'SIGTERM' | 'SIGHUP' | undefined;
   aborted = false;
   private readonly active = new Map<ReturnType<typeof Bun.spawn>, boolean>();
   get cancelled() {
@@ -24,22 +24,26 @@ export class RunProcesses {
     this.aborted = true;
     for (const [child, stopping] of this.active) if (!stopping) signalGroup(child.pid, 'SIGKILL');
   }
-  private interrupt(signal: 'SIGINT' | 'SIGTERM') {
+  private interrupt(signal: 'SIGINT' | 'SIGTERM' | 'SIGHUP') {
     // A shell's background jobs may ignore SIGINT; retain groups until they have drained.
     if (this.interrupted) {
       for (const child of this.active.keys()) signalGroup(child.pid, 'SIGKILL');
       return;
     }
     this.interrupted = signal;
-    for (const [child, stopping] of this.active) if (!stopping) signalGroup(child.pid, signal);
+    for (const [child, stopping] of this.active)
+      if (!stopping) signalGroup(child.pid, signal === 'SIGHUP' ? 'SIGTERM' : signal);
   }
   private readonly onInt = () => this.interrupt('SIGINT');
   private readonly onTerm = () => this.interrupt('SIGTERM');
+  private readonly onHup = () => this.interrupt('SIGHUP');
   constructor() {
+    process.on('SIGHUP', this.onHup);
     process.on('SIGINT', this.onInt);
     process.on('SIGTERM', this.onTerm);
   }
   close() {
+    process.off('SIGHUP', this.onHup);
     process.off('SIGINT', this.onInt);
     process.off('SIGTERM', this.onTerm);
   }
