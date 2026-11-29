@@ -6,6 +6,7 @@ import { HostCpu, hostCapacity } from './host-cpu';
 import { key } from './key';
 import { Lanes } from './lanes';
 import { currentTree, decide, renderDecision, Since } from './plan';
+import { providerMismatch } from './provider-inputs';
 import { Providers } from './providers';
 import { RunProcesses } from './run-process';
 import { runTask, type TaskResult } from './run-task';
@@ -181,6 +182,18 @@ export async function run(args: string[]) {
     const prices = pricesFor((await store.history(initial.project, today, today)).results);
     const longest = Math.max(0, ...prices.values());
     const unfinished = new Set(ids);
+    const startProvider: Providers['start'] = (name, declaration, slot) => {
+      if (staged && !providers.attemptedInstance(name, slot)) {
+        for (const dependent of unfinished) {
+          const task = selected.tasks.get(dependent);
+          if (!task?.needs?.includes(name)) continue;
+          const mismatch = providerMismatch(task, selected.tree);
+          if (mismatch && !providerMismatches.has(dependent))
+            providerMismatches.set(dependent, mismatch);
+        }
+      }
+      return providers.start(name, declaration, slot);
+    };
     const runningNeeds = new Map<string, Set<string>>();
     const summaries: string[][] = [];
     const pending = ids.map((id, index) => ({ index, id, lane: initial.tasks.get(id)?.lane }));
@@ -217,7 +230,7 @@ export async function run(args: string[]) {
           },
           staged,
           parent,
-          ids: [...unfinished],
+          startProvider,
           store,
           summary: jobs === 1 ? summary : taskSummary,
           preview,
