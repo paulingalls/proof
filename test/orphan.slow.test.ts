@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test';
+import { closeSync, openSync } from 'node:fs';
+import { join } from 'node:path';
 import { alive, fixture, killGroup, spawn, task, until } from './support/jobs';
+import { isolatedEnv } from './support/repo';
 
+const cli = new URL('../src/cli.ts', import.meta.url).pathname;
 const sleeping = 'echo $$ > scratch/pid; sleep 120; :';
 
 function assertIncomplete(f: ReturnType<typeof fixture>) {
@@ -27,3 +31,83 @@ test('SIGHUP drains the task group and records incomplete with exit 129', async 
     await output;
   }
 }, 30000);
+
+async function eventually(check: () => boolean, deadline: number) {
+  while (!check()) {
+    if (Date.now() >= deadline) throw new Error('orphan did not stop before deadline');
+    await Bun.sleep(20);
+  }
+}
+
+async function orphan(ignores = false, teardown = false) {
+  const f = fixture(
+    { work: task(`${ignores ? "trap '' TERM HUP; " : ''}${sleeping}`, teardown ? ['stack'] : []) },
+    teardown
+      ? {
+          stack: {
+            start: 'true',
+            stop: "trap '' TERM HUP; echo $$ > scratch/stop-pid; sleep 120; :",
+          },
+        }
+      : {},
+  );
+  f.repo.write(
+    'scratch/exit.ts',
+    "import { writeFileSync } from 'node:fs'; process.on('exit', c => writeFileSync(process.env.EXIT_FILE!, String(c)));",
+  );
+  const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+  const out = openSync(join(f.repo.path, 'scratch/stdout'), 'w');
+  const err = openSync(join(f.repo.path, 'scratch/stderr'), 'w');
+  const parent = Bun.spawn(
+    [
+      'sh',
+      '-c',
+      `${quote(process.execPath)} --no-env-file --preload ./scratch/exit.ts ${quote(cli)} run & echo $! > scratch/cli-pid; sleep 2; exit 0`,
+    ],
+    {
+      cwd: f.repo.path,
+      env: {
+        ...isolatedEnv(),
+        ...f.env,
+        PROOF_STORE: undefined,
+        HOME: undefined,
+        XDG_CONFIG_HOME: undefined,
+        EXIT_FILE: join(f.repo.path, 'scratch/exit'),
+      },
+      stdout: out,
+      stderr: err,
+    },
+  );
+  closeSync(out);
+  closeSync(err);
+  try {
+    expect(await parent.exited).toBe(0);
+    const lostAt = Date.now();
+    if (!f.has('pid')) throw new Error(`task not ready: ${f.read('stdout')} ${f.read('stderr')}`);
+    const pid = Number(f.read('pid'));
+    const runPid = Number(f.read('cli-pid'));
+    if (ignores) {
+      await Bun.sleep(2500);
+      expect(alive(-pid)).toBe(true);
+      expect(alive(runPid)).toBe(true);
+    }
+    await eventually(() => !alive(-pid), lostAt + 15000);
+    if (teardown) {
+      await eventually(() => f.has('stop-pid'), lostAt + 15000);
+      await eventually(() => !alive(-Number(f.read('stop-pid'))), lostAt + 60000);
+    }
+    await eventually(() => !alive(runPid), lostAt + (teardown ? 60000 : 15000));
+    expect(f.read('exit')).toBe('129');
+    assertIncomplete(f);
+  } finally {
+    for (const name of ['pid', 'stop-pid']) if (f.has(name)) killGroup(Number(f.read(name)));
+    if (f.has('cli-pid') && alive(Number(f.read('cli-pid'))))
+      process.kill(Number(f.read('cli-pid')), 'SIGKILL');
+    if (parent.exitCode === null) parent.kill('SIGKILL');
+    await parent.exited;
+    if (f.has('cli-pid'))
+      await eventually(() => !alive(Number(f.read('cli-pid'))), Date.now() + 5000);
+  }
+}
+
+test('lost parent drains the task and records incomplete with exit 129', () => orphan(), 30000);

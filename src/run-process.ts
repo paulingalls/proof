@@ -1,5 +1,7 @@
 import { Capture, type LogIdentity } from './logs';
 
+const originalParent = process.ppid;
+
 function signalGroup(pid: number, signal: NodeJS.Signals | 0) {
   try {
     process.kill(-pid, signal);
@@ -16,6 +18,8 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0) {
 export class RunProcesses {
   interrupted: 'SIGINT' | 'SIGTERM' | 'SIGHUP' | undefined;
   aborted = false;
+  private parentLost = false;
+  private readonly parentTimer: ReturnType<typeof setInterval>;
   private readonly active = new Map<ReturnType<typeof Bun.spawn>, boolean>();
   get cancelled() {
     return this.aborted || this.interrupted !== undefined;
@@ -37,12 +41,21 @@ export class RunProcesses {
   private readonly onInt = () => this.interrupt('SIGINT');
   private readonly onTerm = () => this.interrupt('SIGTERM');
   private readonly onHup = () => this.interrupt('SIGHUP');
+  private readonly checkParent = () => {
+    if (!this.parentLost && process.ppid !== originalParent) {
+      this.parentLost = true;
+      this.onHup();
+    }
+  };
   constructor() {
     process.on('SIGHUP', this.onHup);
     process.on('SIGINT', this.onInt);
     process.on('SIGTERM', this.onTerm);
+    this.checkParent();
+    this.parentTimer = setInterval(this.checkParent, 1000);
   }
   close() {
+    clearInterval(this.parentTimer);
     process.off('SIGHUP', this.onHup);
     process.off('SIGINT', this.onInt);
     process.off('SIGTERM', this.onTerm);
