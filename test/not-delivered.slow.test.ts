@@ -75,10 +75,11 @@ test('red summaries name omitted tracked paths, keeping delivery separate from k
   f.repo.commit({ 'proof.yaml': JSON.stringify(declaration) });
   const result = f.run();
   expect(result.code, result.err).toBe(1);
-  expect(f.rows().map((row) => row.outcome)).toEqual([
-    ...Object.keys(forms).map(() => 'red'),
-    'green',
-  ]);
+  // Tasks run concurrently, so rows arrive in completion order.
+  expect(Object.fromEntries(f.rows().map((row) => [row.task, row.outcome]))).toEqual({
+    ...Object.fromEntries(Object.keys(forms).map((id) => [id, 'red'])),
+    green: 'green',
+  });
   for (const id of Object.keys(forms)) {
     const line = summary(result.out, id);
     expect(line).toContain(
