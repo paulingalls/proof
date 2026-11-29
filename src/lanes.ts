@@ -26,6 +26,10 @@ export class Lanes {
     return Math.max(1, limit - (this.retired.get(lane)?.size ?? 0));
   }
 
+  exhausted(lane: string) {
+    return (this.retired.get(lane)?.size ?? 0) >= (this.limits.get(lane) as number);
+  }
+
   allocate(lane?: string): { slot?: number; exhausted?: string } {
     if (lane === undefined || lane === 'solo') return {};
     const occupied = this.occupied.get(lane) ?? new Set<number>();

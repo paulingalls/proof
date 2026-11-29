@@ -6,6 +6,7 @@ import { HostCpu, hostCapacity } from './host-cpu';
 import { key } from './key';
 import { Lanes } from './lanes';
 import { currentTree, decide, renderDecision, Since } from './plan';
+import { providerMismatch } from './provider-inputs';
 import { Providers } from './providers';
 import { RunProcesses } from './run-process';
 import { runTask, type TaskResult } from './run-task';
@@ -181,6 +182,18 @@ export async function run(args: string[]) {
     const prices = pricesFor((await store.history(initial.project, today, today)).results);
     const longest = Math.max(0, ...prices.values());
     const unfinished = new Set(ids);
+    const startProvider: Providers['start'] = (name, declaration, slot) => {
+      if (staged && !providers.attemptedInstance(name, slot)) {
+        for (const dependent of unfinished) {
+          const task = selected.tasks.get(dependent);
+          if (!task?.needs?.includes(name)) continue;
+          const mismatch = providerMismatch(task, selected.tree);
+          if (mismatch && !providerMismatches.has(dependent))
+            providerMismatches.set(dependent, mismatch);
+        }
+      }
+      return providers.start(name, declaration, slot);
+    };
     const runningNeeds = new Map<string, Set<string>>();
     const summaries: string[][] = [];
     const pending = ids.map((id, index) => ({ index, id, lane: initial.tasks.get(id)?.lane }));
@@ -217,7 +230,7 @@ export async function run(args: string[]) {
           },
           staged,
           parent,
-          ids: [...unfinished],
+          startProvider,
           store,
           summary: jobs === 1 ? summary : taskSummary,
           preview,
@@ -273,7 +286,8 @@ export async function run(args: string[]) {
         processes.abort();
       }
     }
-    while (pending.length || active.size) {
+    let starting: Promise<void> | undefined;
+    while (pending.length || active.size || starting) {
       changed = new Promise<void>((resolve) => {
         wake = resolve;
       });
@@ -292,32 +306,82 @@ export async function run(args: string[]) {
         resume();
       }
       let gated = false;
-      while (
-        pending.length &&
-        jobCount() < jobs &&
-        !processes.aborted &&
-        !(processes.interrupted && !providers.live())
-      ) {
-        const next = admission(pending, [...active.values()], jobs, lanes, prices, longest);
-        if (next < 0) break;
-        const candidate = pending[next] as (typeof pending)[number];
-        const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
-        if (!proven && cpu && !cpu.permits(active.size)) {
-          gated = true;
-          break;
+      const excluded = new Set<string>();
+      try {
+        while (
+          pending.length &&
+          jobCount() < jobs &&
+          !processes.aborted &&
+          !(processes.interrupted && !providers.live())
+        ) {
+          const next = admission(
+            pending,
+            [...active.values()],
+            jobs,
+            lanes,
+            prices,
+            longest,
+            excluded,
+          );
+          if (next < 0) break;
+          const candidate = pending[next] as (typeof pending)[number];
+          const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
+          if (!proven && cpu && !cpu.permits(active.size)) {
+            gated = true;
+            break;
+          }
+          if (
+            jobs > 1 &&
+            !processes.cancelled &&
+            candidate.lane !== undefined &&
+            candidate.lane !== 'solo' &&
+            !lanes.exhausted(candidate.lane) &&
+            preview.get(candidate.id)?.startsWith('RUN ')
+          ) {
+            const task = selected.tasks.get(candidate.id);
+            if (!task) throw new Error(`undeclared task '${candidate.id}'`);
+            const waiting = task.needs?.find(
+              (name) => providers.lane(name) === undefined && !providers.settled(name),
+            );
+            if (waiting !== undefined) {
+              excluded.add(candidate.id);
+              if (!starting && !providers.startingUnlaned()) {
+                const provider = selected.providers.get(waiting);
+                if (!provider) throw new Error(`unknown provider '${waiting}'`);
+                cpu?.admitted();
+                starting = startProvider(waiting, provider)
+                  .then(
+                    () => {},
+                    (error) => {
+                      fatal ??= { error };
+                      processes.abort();
+                    },
+                  )
+                  .finally(() => {
+                    starting = undefined;
+                    notify();
+                  });
+              }
+              continue;
+            }
+          }
+          const entry = pending.splice(next, 1)[0] as (typeof pending)[number];
+          if (!proven) cpu?.admitted();
+          const running = { lane: entry.lane, ownsJob: true, done: Promise.resolve() };
+          active.set(entry.index, running);
+          running.done = execute(entry.index, entry.id, entry.lane).finally(() => {
+            active.delete(entry.index);
+            notify();
+          });
         }
-        const entry = pending.splice(next, 1)[0] as (typeof pending)[number];
-        if (!proven) cpu?.admitted();
-        const running = { lane: entry.lane, ownsJob: true, done: Promise.resolve() };
-        active.set(entry.index, running);
-        running.done = execute(entry.index, entry.id, entry.lane).finally(() => {
-          active.delete(entry.index);
-          notify();
-        });
+      } catch (error) {
+        fatal ??= { error };
+        processes.abort();
       }
-      if (!active.size) break;
+      if (!active.size && !starting) break;
       await Promise.race([
         changed,
+        ...(starting ? [starting] : []),
         ...[...active.values()].map((entry) => entry.done),
         ...(gated && cpu ? [cpu.next] : []),
         ...(cpu && !fatal ? [cpu.failure] : []),

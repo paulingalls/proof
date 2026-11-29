@@ -35,7 +35,7 @@ type Context = {
   logFailed: () => void;
   staged: boolean;
   parent?: string;
-  ids: string[];
+  startProvider: Providers['start'];
   store: Store;
   summary: string[];
   preview: Map<string, string>;
@@ -62,7 +62,7 @@ export async function runTask(
     logFailed,
     staged,
     parent,
-    ids,
+    startProvider,
     store,
     summary,
     preview,
@@ -113,18 +113,9 @@ export async function runTask(
         if (processes.cancelled) break;
         const provider = view.providers.get(name);
         if (!provider) throw new Error(`unknown provider '${name}'`);
-        if (staged && !providers.attemptedInstance(name, slot)) {
-          for (const dependent of ids) {
-            const selected = view.tasks.get(dependent);
-            if (!selected?.needs?.includes(name)) continue;
-            const mismatch = providerMismatch(selected, view.tree);
-            if (mismatch && !providerMismatches.has(dependent))
-              providerMismatches.set(dependent, mismatch);
-          }
-        }
         started = true;
         if (!providers.attemptedInstance(name, slot) || !providers.ready(name, slot)) suspend();
-        const ready = await providers.start(name, provider, slot);
+        const ready = await startProvider(name, provider, slot);
         const providerLane = providers.lane(name);
         if (!ready && providerLane !== undefined && slot !== undefined)
           lanes.retire(providerLane, slot);

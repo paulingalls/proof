@@ -38,8 +38,12 @@ and running `bun install` if they differ.
 
 `proof run` defaults to `os.availableParallelism()` concurrent tasks on this machine.
 `proof run --jobs 2` overrides that limit to two; resource lane limits still apply within it.
-Above one job, a task waiting on provider startup releases its job slot while retaining its
-lane slot. When its providers are ready, it reacquires a job slot before running its command.
+Above one job, a laned task waits for unlaned providers before admission, leaving its lane
+slot free for other tasks. These admission-triggered starts run one at a time, and wait for
+any unlaned provider start already in progress. They pass the host CPU gate as admissions.
+A task starting a laned provider retains its lane slot and releases its job slot while waiting;
+unlaned tasks also release their job slot during startup. When ready, an admitted task
+reacquires a job slot before running its command.
 Reacquisition bypasses the CPU gate: the task already passed it on admission. At most N task
 commands run concurrently with `--jobs N`. A `solo` task remains exclusive during startup.
 `--jobs 1` preserves serial execution and live output.
@@ -370,7 +374,8 @@ Every pending `solo` task runs first, alone, in declared order. Non-solo admissi
 recomputes lane pressure at each admission: the sum of the lane's pending task medians
 divided by its current capacity. Unlaned tasks form one group divided by `--jobs`.
 Highest pressure goes first, then longest task median, then declared order; lanes at
-capacity are skipped. Prices are frozen at run start and use the same all-time, all-host
+capacity are skipped. Tasks waiting before admission for unlaned providers still count
+toward pending lane pressure. Prices are frozen at run start and use the same all-time, all-host
 timed-green medians as `plan`. A task without a median counts as the longest known median
 across the project, or zero with no history. With no history, non-solo tasks retain declared
 order. RUN previews remain in declared order.
@@ -379,7 +384,10 @@ order. RUN previews remain in declared order.
 using a limit other than a positive safe integer is a declaration error (exit 2).
 
 Only RUN tasks take slots: each receives the lowest free nonretired index, starting at 0,
-in `PROOF_LANE_SLOT`, even without a provider. The slot is released when the task ends.
+in `PROOF_LANE_SLOT`, even without a provider. Above one job, unlaned providers settle
+before a laned task takes its slot; admission-triggered starts run one at a time. A task
+starting a laned provider keeps its slot while waiting. With `--jobs 1`, all providers start
+after task admission as usual. The slot is released when the task ends.
 PROVEN tasks take none. Unlaned and `solo` tasks receive no slot, even if the caller set it.
 A laned provider starts at most once per slot used; sequential tasks reuse its instance.
 Every instance stops together when no unfinished task needs the provider. A dependent must

@@ -21,6 +21,7 @@ type Attempt = {
   env: Record<string, string>;
   declaration: Provider;
   ready: boolean;
+  settled: boolean;
   failure?: LogResult & { code?: number; problem?: string };
   stopped: boolean;
   starting: Promise<boolean>;
@@ -65,6 +66,16 @@ export class Providers {
     return this.attempts.get(name)?.has(this.instanceSlot(name, slot)) ?? false;
   }
 
+  settled(name: string, slot?: number) {
+    return this.attempts.get(name)?.get(this.instanceSlot(name, slot))?.settled ?? false;
+  }
+
+  startingUnlaned() {
+    return this.instances().some(
+      (attempt) => this.lane(attempt.name) === undefined && !attempt.settled,
+    );
+  }
+
   live() {
     return this.instances().some((attempt) => !attempt.stopped);
   }
@@ -80,6 +91,7 @@ export class Providers {
       declaration,
       env: {},
       ready: false,
+      settled: false,
       stopped: false,
       starting: Promise.resolve(false),
     };
@@ -123,6 +135,7 @@ export class Providers {
       else if (result.error) this.report(`provider '${name}' start ready${logSuffix(result)}`);
       return result.ready;
     } finally {
+      attempt.settled = true;
       if (directory) rmSync(directory, { recursive: true, force: true });
     }
   }
