@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.39.0
+
+- Above one job, a laned task that needs an unlaned provider whose start has not settled
+  waits for that start before taking its lane slot, so the lane's other tasks keep running
+  during a long build. The run starts such providers in the background, one at a time, so
+  two heavy builds never overlap. A failed start blocks its dependents as before, a lane
+  whose slots are all retired reports exhaustion without starting the build, and solo
+  tasks, unlaned tasks and `--jobs 1` are unchanged (#74). In legacy's 2026-11-29 super,
+  journey slots sat idle for about 66 of 121 slot-minutes behind android-build and
+  ios-build starts.
+
 ## 0.38.4
 
 - A sandbox keeps a sha256 digest and the executable bit of each selected file for its
