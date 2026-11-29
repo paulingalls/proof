@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""guarded [--timeout S] [--max-gb G] -- cmd...
+
+Runs cmd, tracking every descendant by polling the process table (process groups
+are not enough: proof puts tasks and providers in their own groups). On exit,
+timeout or when the tracked set's total RSS passes the cap, SIGKILLs every tracked
+process still alive. Exit: cmd's code; 124 timeout; 125 memory cap; 126 strays.
+"""
+import os, signal, subprocess, sys, time
+
+args = sys.argv[1:]
+timeout, max_gb = 300.0, 8.0
+while args and args[0] != "--":
+    flag, value = args[0], args[1]
+    if flag == "--timeout":
+        timeout = float(value)
+    elif flag == "--max-gb":
+        max_gb = float(value)
+    else:
+        sys.exit(f"guarded: unknown flag {flag}")
+    args = args[2:]
+cmd = args[1:]
+if not cmd:
+    sys.exit(__doc__)
+
+
+def table():
+    out = subprocess.run(["ps", "-axo", "pid=,ppid=,rss="], capture_output=True, text=True).stdout
+    rows = {}
+    for line in out.splitlines():
+        pid, ppid, rss = (int(x) for x in line.split())
+        rows[pid] = (ppid, rss)
+    return rows
+
+
+child = subprocess.Popen(cmd, start_new_session=True)
+tracked = {child.pid}
+start, code = time.monotonic(), None
+while True:
+    rows = table()
+    grew = True
+    while grew:
+        grew = False
+        for pid, (ppid, _) in rows.items():
+            if ppid in tracked and pid not in tracked:
+                tracked.add(pid)
+                grew = True
+    rss_gb = sum(rows[p][1] for p in tracked if p in rows) / 1024 / 1024
+    if (rc := child.poll()) is not None:
+        code = rc
+        break
+    if time.monotonic() - start > timeout:
+        print(f"guarded: timeout after {timeout:.0f}s", file=sys.stderr)
+        code = 124
+        break
+    if rss_gb > max_gb:
+        print(f"guarded: tracked RSS {rss_gb:.1f} GB over {max_gb} GB", file=sys.stderr)
+        code = 125
+        break
+    time.sleep(0.25)
+
+alive = [p for p in tracked if p in table()]
+for pid in alive:
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+strays = [p for p in alive if p != child.pid]
+if strays and code == 0:
+    print(f"guarded: killed {len(strays)} processes left after a clean exit: {strays}", file=sys.stderr)
+    code = 126
+elif strays:
+    print(f"guarded: killed {len(strays)} tracked processes", file=sys.stderr)
+sys.exit(code)

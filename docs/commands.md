@@ -29,7 +29,8 @@ proof doctor                 store health and all declared dimension values
 proof stats [--never-green | [--since Nd] [--by <dimension>]] [--set <name>] [--json]  timings, current RUN estimate and time saved
 ```
 
-`run` exits 0 when every task is proven or green, 1 when a task is red/incomplete or a provider fails, 130/143 when interrupted;
+`run` exits 0 when every task is proven or green, 1 when a task is red/incomplete or a provider
+fails, 129 on SIGHUP or loss of its original parent, 130/143 on SIGINT/SIGTERM;
 any command exits 2 on a usage, declaration, store or log error. Interrupt exits take precedence
 over log errors, and log errors take precedence over task failures without changing recorded outcomes.
 Unknown-field errors retain their context and field name, then name the running proof version
@@ -156,7 +157,7 @@ removed too; a later green leaves the ten retained pairs alone.
 
 An artifact scan or copy failure uses the existing `; log failed: <error>` report,
 including the artifact directory and affected file when available. The task's actual
-outcome is still recorded; the command exits 2, with interruption exits 130/143 taking
+outcome is still recorded; the command exits 2, with interruption exits 129/130/143 taking
 precedence. Any partial copy remains beside its log for normal pruning.
 
 Displayed task, artifact and provider log paths are shell arguments: safe paths print unchanged;
@@ -426,7 +427,7 @@ the whole task process group, including children that ignore SIGTERM; traps do n
 The group drains before sandbox cleanup and slot release. The task records red with its
 measured elapsed seconds, retains its log, and makes `run` exit 1. Siblings and queued tasks
 continue. An interrupt already in progress takes precedence: its handler can finish beyond
-the budget and the task records incomplete with exit 130/143. Timers are cleared on completion.
+the budget and the task records incomplete with exit 129/130/143. Timers are cleared on completion.
 `timeout` does not enter keys, except that editing a selected declaration file changes its
 input bytes as usual.
 
@@ -441,8 +442,15 @@ summary: green 2, red 2, incomplete 0, proven 0, unreached 0
 Budget reds increase both done and red in `progress:` and the final tally.
 
 The first interrupt signals every active task and provider-start process group; a second
-kills every active group, including teardown. Interrupted tasks record incomplete. A sandbox
-construction failure cancels and drains siblings before returning the error; `--fresh` instead
+kills every active group, including teardown. SIGHUP forwards SIGTERM for task cleanup and
+exits 129. A run checks its original parent's PID at startup and once a second; losing that
+parent is a hangup with the same behavior. A detached caller must keep a parent alive.
+Ten seconds after a hangup, even one following SIGINT or SIGTERM, remaining active groups are
+killed. Provider teardown still runs;
+a stop command begun after that escalation is killed by 60 seconds after the hangup at the
+latest. SIGINT and SIGTERM retain their existing behavior without an automatic deadline.
+Interrupted tasks record incomplete. A sandbox construction failure cancels and drains siblings
+before returning the error; `--fresh` instead
 records that task incomplete and finishes the remaining tasks. A sandbox that cannot be removed
 adds a warning naming the task and the path left behind to the summary; it preserves
 task outcomes, earlier errors and the task-derived exit status, and other tasks continue.

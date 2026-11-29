@@ -406,9 +406,11 @@ export async function run(args: string[]) {
       ].join('\n'),
     );
     return processes.interrupted
-      ? processes.interrupted === 'SIGINT'
-        ? 130
-        : 143
+      ? processes.interrupted === 'SIGHUP'
+        ? 129
+        : processes.interrupted === 'SIGINT'
+          ? 130
+          : 143
       : logFailed
         ? 2
         : failed

@@ -127,6 +127,7 @@ for (const cwd of [repo.path, outside]) {
       '0: successful',
       '1: run red/incomplete',
       '2: usage/configuration/declaration/store/log error',
+      '129: SIGHUP or lost parent',
       '130: SIGINT',
       '143: SIGTERM',
     ])

@@ -22,6 +22,7 @@ tasks:
   test-fast:
     run: bun run test-fast
     inputs:
+      - scripts/**
       - src/**
       - test/**/*.test.ts
       - '!test/**/*.slow.test.ts'
@@ -35,6 +36,7 @@ tasks:
     run: bun run test-slow
     links: [node_modules]
     inputs:
+      - scripts/**
       - src/**
       - test/**/*.slow.test.ts
       - test/support/repo.ts

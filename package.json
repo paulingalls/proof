@@ -1,6 +1,6 @@
 {
   "name": "@pi-innovations/proof",
-  "version": "0.39.0",
+  "version": "0.39.1",
   "description": "Run only the tests a change can affect, and share proof across clones and machines.",
   "license": "MIT",
   "type": "module",
@@ -19,8 +19,8 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "prepare": "lefthook install",
-    "test-fast": "bun test --timeout=30000 --parallel=2 --path-ignore-patterns '**/*.slow.test.ts'",
-    "test-slow": "bun test --parallel --timeout=60000 .slow.test.ts"
+    "test-fast": "scripts/guarded --timeout 300 --max-gb 8 -- bun test --timeout=30000 --parallel=2 --path-ignore-patterns '**/*.slow.test.ts'",
+    "test-slow": "scripts/guarded --timeout 1800 --max-gb 16 -- bun test --parallel --timeout=60000 .slow.test.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.15",
