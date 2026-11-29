@@ -27,7 +27,11 @@ test('SIGHUP drains the task group and records incomplete with exit 129', async 
   const { child, output } = spawn(f);
   let pid: number | undefined;
   try {
-    await until(() => f.has('pid'));
+    // Under the parallel slow suite the run can take longer than until's 8 s to start.
+    await eventually(() => f.has('pid'), Date.now() + 20000).catch(async (error) => {
+      child.kill('SIGKILL');
+      throw new Error(`${error.message}: ${(await output).join('')}`);
+    });
     pid = Number(f.read('pid'));
     child.kill('SIGHUP');
     await until(() => child.exitCode !== null);
