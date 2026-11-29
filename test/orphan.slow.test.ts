@@ -7,6 +7,16 @@ import { isolatedEnv } from './support/repo';
 const cli = new URL('../src/cli.ts', import.meta.url).pathname;
 const sleeping = 'echo $$ > scratch/pid; sleep 120; :';
 
+function groupAlive(pid: number) {
+  try {
+    return alive(-pid);
+  } catch (error) {
+    // macOS can report EPERM while only zombies remain in a process group.
+    if ((error as NodeJS.ErrnoException).code === 'EPERM') return true;
+    throw error;
+  }
+}
+
 function assertIncomplete(f: ReturnType<typeof fixture>) {
   expect(f.rows()).toMatchObject([{ task: 'work', outcome: 'incomplete' }]);
   expect(f.rows('proofs')).toEqual([]);
@@ -22,7 +32,7 @@ test('SIGHUP drains the task group and records incomplete with exit 129', async 
     child.kill('SIGHUP');
     await until(() => child.exitCode !== null);
     expect(await child.exited).toBe(129);
-    expect(alive(-pid)).toBe(false);
+    expect(groupAlive(pid)).toBe(false);
     assertIncomplete(f);
   } finally {
     if (pid) killGroup(pid);
@@ -88,15 +98,15 @@ async function orphan(ignores = false, teardown = false) {
     const runPid = Number(f.read('cli-pid'));
     if (ignores) {
       await Bun.sleep(2500);
-      expect(alive(-pid)).toBe(true);
+      expect(groupAlive(pid)).toBe(true);
       expect(alive(runPid)).toBe(true);
     }
-    await eventually(() => !alive(-pid), lostAt + 15000);
+    await eventually(() => !groupAlive(pid), lostAt + 15000);
     if (teardown) {
       await eventually(() => f.has('stop-pid'), lostAt + 15000);
-      await eventually(() => !alive(-Number(f.read('stop-pid'))), lostAt + 60000);
+      await eventually(() => !groupAlive(Number(f.read('stop-pid'))), lostAt + 62000);
     }
-    await eventually(() => !alive(runPid), lostAt + (teardown ? 60000 : 15000));
+    await eventually(() => !alive(runPid), lostAt + (teardown ? 62000 : 15000));
     expect(f.read('exit')).toBe('129');
     assertIncomplete(f);
   } finally {
@@ -111,3 +121,14 @@ async function orphan(ignores = false, teardown = false) {
 }
 
 test('lost parent drains the task and records incomplete with exit 129', () => orphan(), 30000);
+
+test(
+  'lost parent escalates once after ten seconds for a task ignoring TERM and HUP',
+  () => orphan(true),
+  30000,
+);
+test(
+  'lost parent budgets hanging teardown even when it begins after escalation',
+  () => orphan(true, true),
+  75000,
+);

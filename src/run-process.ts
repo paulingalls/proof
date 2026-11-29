@@ -19,6 +19,8 @@ export class RunProcesses {
   interrupted: 'SIGINT' | 'SIGTERM' | 'SIGHUP' | undefined;
   aborted = false;
   private parentLost = false;
+  private hangupAt: number | undefined;
+  private hangupTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly parentTimer: ReturnType<typeof setInterval>;
   private readonly active = new Map<ReturnType<typeof Bun.spawn>, boolean>();
   get cancelled() {
@@ -35,6 +37,10 @@ export class RunProcesses {
       return;
     }
     this.interrupted = signal;
+    if (signal === 'SIGHUP') {
+      this.hangupAt = Date.now();
+      this.hangupTimer = setTimeout(() => this.interrupt('SIGHUP'), 10000);
+    }
     for (const [child, stopping] of this.active)
       if (!stopping) signalGroup(child.pid, signal === 'SIGHUP' ? 'SIGTERM' : signal);
   }
@@ -56,6 +62,7 @@ export class RunProcesses {
   }
   close() {
     clearInterval(this.parentTimer);
+    clearTimeout(this.hangupTimer);
     process.off('SIGHUP', this.onHup);
     process.off('SIGINT', this.onInt);
     process.off('SIGTERM', this.onTerm);
@@ -83,7 +90,13 @@ export class RunProcesses {
         stderr: capture?.fd ?? 'inherit',
       });
       const pid = child.pid;
-      if (timeout !== undefined)
+      // Teardown can begin after the ten-second escalation has already fired.
+      if (stopping && this.hangupAt !== undefined)
+        timer = setTimeout(
+          () => signalGroup(pid, 'SIGKILL'),
+          Math.max(0, this.hangupAt + 60000 - Date.now()),
+        );
+      else if (timeout !== undefined)
         timer = setTimeout(() => {
           if (this.cancelled) return;
           budgetKilled = true;
@@ -92,7 +105,7 @@ export class RunProcesses {
       this.active.set(child, stopping);
       const code = await child.exited;
       // A shell may exit before its foreground child has finished handling the signal.
-      if (budgetKilled || (this.cancelled && !stopping))
+      if (budgetKilled || (this.cancelled && (!stopping || this.hangupAt !== undefined)))
         while (signalGroup(child.pid, 0)) await Bun.sleep(10);
       completed = true;
       return { code, signal: child.signalCode, capture, budgetKilled };

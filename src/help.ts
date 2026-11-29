@@ -117,6 +117,7 @@ Exit codes:
   0: successful operation/help; plan may report RUN and still exit 0.
   1: run red/incomplete/provider failure, status with RUN, failed check/lint/doctor.
   2: usage/configuration/declaration/store/log error.
+  129: SIGHUP or lost parent during run.
   130: SIGINT during run; 143: SIGTERM during run.
 
 Installed references:
