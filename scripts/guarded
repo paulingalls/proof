@@ -2,11 +2,17 @@
 """guarded [--timeout S] [--max-gb G] -- cmd...
 
 Runs cmd, tracking every descendant by polling the process table (process groups
-are not enough: proof puts tasks and providers in their own groups). On exit,
+are not enough: proof puts tasks and providers in their own sessions). A process
+counts as a descendant if its parent is tracked or its environment carries this
+guard's GUARDED_ID: a parent that exits between polls reparents its children to
+pid 1 before the tree walk can see them, and the marker survives that. macOS
+shows the environment of bun, node and python processes but hides it for system
+binaries (/bin/sh, /bin/sleep), so those are found only through a tracked
+ancestor; one whose parent exits within a poll can still escape. On exit,
 timeout or when the tracked set's total RSS passes the cap, SIGKILLs every tracked
 process still alive. Exit: cmd's code; 124 timeout; 125 memory cap; 126 strays.
 """
-import os, signal, subprocess, sys, time
+import os, secrets, signal, subprocess, sys, time
 
 args = sys.argv[1:]
 timeout, max_gb = 300.0, 8.0
@@ -24,20 +30,31 @@ if not cmd:
     sys.exit(__doc__)
 
 
+marker = f"GUARDED_ID={secrets.token_hex(8)}"
+
+
 def table():
-    out = subprocess.run(["ps", "-axo", "pid=,ppid=,rss="], capture_output=True, text=True).stdout
-    rows = {}
+    # -E appends each process's environment (visible for this user's processes only).
+    out = subprocess.run(
+        ["ps", "-axEww", "-o", "pid=,ppid=,rss=,command="], capture_output=True, text=True
+    ).stdout
+    rows, marked = {}, set()
     for line in out.splitlines():
-        pid, ppid, rss = (int(x) for x in line.split())
-        rows[pid] = (ppid, rss)
-    return rows
+        pid, ppid, rss, *_ = line.split(None, 3)
+        rows[int(pid)] = (int(ppid), int(rss))
+        if marker in line:
+            marked.add(int(pid))
+    return rows, marked
 
 
-child = subprocess.Popen(cmd, start_new_session=True)
+child = subprocess.Popen(
+    cmd, start_new_session=True, env={**os.environ, marker.split("=")[0]: marker.split("=")[1]}
+)
 tracked = {child.pid}
 start, code = time.monotonic(), None
 while True:
-    rows = table()
+    rows, marked = table()
+    tracked |= marked
     grew = True
     while grew:
         grew = False
@@ -59,7 +76,8 @@ while True:
         break
     time.sleep(0.25)
 
-alive = [p for p in tracked if p in table()]
+rows, marked = table()
+alive = [p for p in tracked | marked if p in rows]
 for pid in alive:
     try:
         os.kill(pid, signal.SIGKILL)
