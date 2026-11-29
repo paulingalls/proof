@@ -190,9 +190,14 @@ for (const invalid of [true, false]) {
       a: laned('a', ['build']),
       b: laned('b', ['next'], 'm'),
       c: task('echo $$ > scratch/pid; exec sleep 60'),
+      // Refresh: every job held, so only the rejection handler can end the run promptly.
+      ...(invalid ? { d: task('echo $$ > scratch/pid2; exec sleep 60') } : {}),
     };
     const providers = {
-      build: { start: `${wait('pid')}; cp scratch/changed proof.yaml`, stop: build.stop },
+      build: {
+        start: `${wait(invalid ? 'pid2' : 'pid')}; ${wait('pid')}; cp scratch/changed proof.yaml`,
+        stop: build.stop,
+      },
       next: { start: 'touch scratch/second' },
     };
     const f = setup(tasks, providers);
@@ -214,11 +219,71 @@ for (const invalid of [true, false]) {
       expect(out).not.toContain('summary:');
       if (!invalid) expect(out).toContain("unknown provider 'added' at run entry");
       expect(f.has('a') || f.has('b') || f.has('second')).toBe(false);
-      expect(alive(Number(f.read('pid')))).toBe(false);
+      for (const pid of invalid ? ['pid', 'pid2'] : ['pid'])
+        expect(alive(Number(f.read(pid)))).toBe(false);
       expect(f.read('stopped')).toBe('stop\n');
     } finally {
-      if (f.has('pid')) killGroup(Number(f.read('pid')));
+      for (const pid of ['pid', 'pid2']) if (f.has(pid)) killGroup(Number(f.read(pid)));
       await stop(r.child);
     }
   }, 15000);
 }
+
+test('an exhausted lane blocks its task without starting the unlaned build', async () => {
+  const f = setup(
+    { x: laned('x', ['stack']), a: laned('a', ['build']) },
+    { stack: { lane: 'l', start: 'exit 1' }, build: { start: 'touch scratch/built' } },
+  );
+  for (const [id, seconds] of Object.entries({ x: '100', a: '1' }))
+    expect(f.repo.cli(['record', id, '--outcome', 'green', '--seconds', seconds], f.env).code).toBe(
+      0,
+    );
+  const out = await finish(spawn(f, '--jobs', '2', '--fresh'), 1);
+  expect(out).toContain("lane 'l' exhausted");
+  expect(f.has('built') || f.has('a')).toBe(false);
+}, 15000);
+
+test('solo and unlaned tasks start their unlaned providers as before', async () => {
+  const f = setup(
+    {
+      s: { ...task('touch scratch/s', ['q']), lane: 'solo' },
+      u1: task('touch scratch/u1', ['p1']),
+      u2: task('touch scratch/u2', ['p2']),
+    },
+    { q: { start: 'true' }, p1: { start: wait('release') }, p2: { start: 'touch scratch/p2' } },
+  );
+  const r = spawn(f, '--jobs', '3');
+  try {
+    await until(() => f.has('p2'));
+    f.mark('release');
+    await finish(r);
+    expect(['s', 'u1', 'u2'].every((id) => f.has(id))).toBe(true);
+  } finally {
+    await stop(r.child);
+  }
+}, 15000);
+
+test('a laned provider still starting does not hold back an unlaned build', async () => {
+  const f = setup(
+    {
+      y: { ...laned('y'), run: wait('signal-started') },
+      a: laned('a', ['b1']),
+      c: laned('c', ['signal'], 'm'),
+    },
+    {
+      b1: { start: 'touch scratch/starting' },
+      signal: { lane: 'm', start: `touch scratch/signal-started; ${wait('starting')}` },
+    },
+  );
+  for (const [id, seconds] of Object.entries({ y: '100', c: '50', a: '1' }))
+    expect(f.repo.cli(['record', id, '--outcome', 'green', '--seconds', seconds], f.env).code).toBe(
+      0,
+    );
+  const r = spawn(f, '--jobs', '3', '--fresh');
+  try {
+    await finish(r);
+    expect(f.has('a') && f.has('c')).toBe(true);
+  } finally {
+    await stop(r.child);
+  }
+}, 15000);

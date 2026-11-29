@@ -335,6 +335,7 @@ export async function run(args: string[]) {
             !processes.cancelled &&
             candidate.lane !== undefined &&
             candidate.lane !== 'solo' &&
+            !lanes.exhausted(candidate.lane) &&
             preview.get(candidate.id)?.startsWith('RUN ')
           ) {
             const task = selected.tasks.get(candidate.id);
