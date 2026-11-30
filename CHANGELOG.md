@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.39.2
+
+- `scripts/guarded` also tracks any process whose environment carries its GUARDED_ID marker,
+  so a child whose parent exits between 0.25 s polls is still killed. Before this, the orphan
+  falsifier against 0.38.4 left a `proof run` alive under the guard. macOS hides the
+  environment of system binaries (/bin/sh, /bin/sleep), so one of those whose parent exits
+  within a poll can still escape. The guard is a repo script, not part of the package (#91).
+
 ## 0.39.1
 
 - `proof run` treats SIGHUP, or the loss of the parent it started under, as an interruption.
