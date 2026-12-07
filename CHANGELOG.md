@@ -27,14 +27,14 @@
   during a long build. The run starts such providers in the background, one at a time, so
   two heavy builds never overlap. A failed start blocks its dependents as before, a lane
   whose slots are all retired reports exhaustion without starting the build, and solo
-  tasks, unlaned tasks and `--jobs 1` are unchanged (#74). In legacy's 2026-11-29 super,
+  tasks, unlaned tasks and `--jobs 1` are unchanged (#74). In one consumer's 2026-11-29 super run,
   journey slots sat idle for about 66 of 121 slot-minutes behind android-build and
   ios-build starts.
 
 ## 0.38.4
 
 - A sandbox keeps a sha256 digest and the executable bit of each selected file for its
-  after-run change check, instead of a copy of the file's bytes. A legacy push run held
+  after-run change check, instead of a copy of the file's bytes. One consumer's push run held
   680 MB of such copies across its live sandboxes. With four concurrent sandboxes each
   selecting 50 MB, the runner's peak fell from about 300 MB to 95 MB. The check's outcome is
   unchanged.

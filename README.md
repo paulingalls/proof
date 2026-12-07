@@ -32,16 +32,17 @@ trust its own declarations. Each task runs in a sandbox that holds only what it 
 so a missing dependency fails loudly instead of passing by luck. Anything proof cannot
 decide, such as a computed import or a dirty input, runs and says why. A red against a
 stored green contests the proof, and a scheduled fresh "super" run executes every task as
-the backstop. In the two application repositories it was built for, proof skips roughly
-two-thirds to three-quarters of all test time.
+the backstop. In the two application repositories it was built for, proof skips about two-thirds
+of all test time.
 
 - **Keys come from the tree, never from a diff.** The same bytes give the same key on any
   clone, branch or machine, and a key can be computed for any ref without a checkout. No
   "what changed since main?" guesswork.
-- **Measured, not promised.** Over the last 30 days, one machine's records show about 860
-  task-hours skipped against 324 run (73%) across a 589-task repo with iOS and Android
-  journeys, and 269 against 135 (66%) across a 347-task TypeScript and Python repo. Each
-  skip is priced at the task's median green time, as `proof stats` does.
+- **Measured, not promised.** Over the last 30 days, the shared store records about 1,340
+  task-hours skipped against 690 run (66%) across a 610-task repo with iOS and Android
+  journeys, and 389 against 225 (63%) across a 349-task TypeScript and Python repo, on
+  every machine that runs them. Each skip is priced at the task's median green time, as
+  `proof stats` does.
 - **Shared without a service.** Proofs live in local SQLite, or in one Postgres reached
   over your tailnet. The store holds metadata only and is a cache: losing it costs reruns,
   never correctness.
