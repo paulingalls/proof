@@ -1,42 +1,88 @@
-# proof
+```
+╭──────────────────────────────────────────────────────────────────────────╮
+│                                                                          │
+│            ██████    ██████     ██████     ██████    ███████             │
+│            ██   ██   ██   ██   ██    ██   ██    ██   ██                  │
+│            ██████    ██████    ██    ██   ██    ██   █████               │
+│            ██        ██   ██   ██    ██   ██    ██   ██                  │
+│            ██        ██   ██    ██████     ██████    ██                  │
+│                                                                          │
+│  run only what a change can affect   ·   green once, proven everywhere   │
+├┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┤
+│  $ proof plan                                                            │
+│  PROVEN lint: proven at 4f1c2e9 on build-box                             │
+│  PROVEN typecheck: proven at 4f1c2e9 on build-box                        │
+│  RUN test-fast: no proof for key                                         │
+│  PROVEN test-slow: proven at 4f1c2e9 on laptop                           │
+│  summary: RUN 1, PROVEN 3, UNREACHED 0; estimated 0.56m; unpriced 0      │
+╰──────────────────────────────────────────────────────────────────────────╯
+```
 
-`proof` tells anyone working on a repository exactly which tests and gates must
-run after a change, and which are already proven. It shares that proof across
-clones and machines, so a green result earned on one machine is reused by every
-other machine with the same tree and declared dimensions.
+**A green test result is a fact about a tree of files. proof treats it like one.**
 
-The goal: run only what a change can actually affect, and nothing extra.
-Use `proof run --since <ref>` to bound unproven work to tasks whose keys changed since
-that commit. Unchanged unproven tasks read `UNREACHED` and wait for the fresh super run;
-`proof plan --since <ref>` previews the same selection. Existing proofs still read `PROVEN`.
-The super uses `--fresh` and never `--since`. See [command details](docs/commands.md).
+Coding agents run test suites constantly: on every commit, in every worktree, on every
+machine, often against bytes that some other run already proved. proof keys each test or
+gate by the exact content it can read (its import closure, plus the fixtures, SQL and
+scripts you declare) and records every green against that key in a store shared by all
+clones and machines. Before anything runs, `proof plan` says which tasks a change can
+affect and which are already proven, and why; `proof run` then runs only those.
+
+A tool that skips tests is only worth having if its skips can be trusted, so proof does not
+trust its own declarations. Each task runs in a sandbox that holds only what it declared,
+so a missing dependency fails loudly instead of passing by luck. Anything proof cannot
+decide, such as a computed import or a dirty input, runs and says why. A red against a
+stored green contests the proof, and a scheduled fresh "super" run executes every task as
+the backstop. In the two application repositories it was built for, proof skips roughly
+two-thirds to three-quarters of all test time.
+
+- **Keys come from the tree, never from a diff.** The same bytes give the same key on any
+  clone, branch or machine, and a key can be computed for any ref without a checkout. No
+  "what changed since main?" guesswork.
+- **Measured, not promised.** Over the last 30 days, one machine's records show about 860
+  task-hours skipped against 324 run (73%) across a 589-task repo with iOS and Android
+  journeys, and 269 against 135 (66%) across a 347-task TypeScript and Python repo. Each
+  skip is priced at the task's median green time, as `proof stats` does.
+- **Shared without a service.** Proofs live in local SQLite, or in one Postgres reached
+  over your tailnet. The store holds metadata only and is a cache: losing it costs reruns,
+  never correctness.
+- **Built for agent-scale concurrency.** Parallel jobs, resource lanes for simulators and
+  devices, providers that start shared stacks once, a host-wide CPU gate so concurrent
+  runs share one machine, and runs that stop when the caller that started them dies.
+- **Built by agents, under a bar.** Claude implemented and reviewed nearly all of it as an
+  [xp-plugin](https://github.com/paulingalls/xp-plugin) team, with a human lead holding
+  the requirements: 580+ commits and 69 tagged releases in six weeks, zero runtime
+  dependencies, and this repository's own hooks gated by proof.
 
 ## How it works
 
-- **Declarations live in the repo.** `proof.yaml` (plus optional included or generated declarations)
-  says what each task depends on. TypeScript and Python inputs come from their import closures. You declare only what imports cannot see,
-  such as fixtures, SQL, spawned scripts and runtime files.
-- **A key is computed from the tree, never from a diff.** A task's key hashes its id,
-  the meaning of its declaration, the content of its tree-derived inputs, and declared dimensions. The same tree and declared dimensions give the same answer on any clone or
-  machine (OS, CPU and Bun version are deliberately not in the key), and a key can
-  be computed for any ref without a checkout.
-- **Proofs live in one shared store.** Postgres (optional) stores metadata only:
-  task, key, outcome, host, timings, dimension hashes, declared dimension values and
-  contradictions, never logs. Each machine
-  keeps a local SQLite copy of its own results.
-- **Declarations are enforced, not trusted.** Tasks run in a sandbox holding
-  their selected inputs and root `delivered` files. Missing selected inputs fail loudly.
-  An undecidable task always runs.
-- **Flakes are contested, not hidden.** A red against a stored green contests the
-  proof; a second red deletes it, and the task runs until it is green again.
+- **Declarations live in the repo.** `proof.yaml` (plus optional included or generated
+  declarations) says what each task depends on. TypeScript and Python inputs come from
+  their import closures; you declare only what imports cannot see, such as fixtures, SQL,
+  spawned scripts and runtime files.
+- **A key is computed from the tree, never from a diff.** A task's key hashes its id, the
+  meaning of its declaration, the content of its tree-derived inputs, and declared
+  dimensions. OS, CPU and Bun version are deliberately not in the key.
+- **Proofs live in one shared store.** Postgres (optional) stores metadata only: task, key,
+  outcome, host, timings, dimension hashes, declared dimension values and contradictions,
+  never logs. Each machine keeps a local SQLite copy of its own results.
+- **Declarations are enforced, not trusted.** Tasks run in a sandbox holding their selected
+  inputs and root `delivered` files. Missing selected inputs fail loudly. An undecidable
+  task always runs.
+- **Flakes are contested, not hidden.** A red against a stored green contests the proof; a
+  second red deletes it, and the task runs until it is green again.
+- **The super run is the backstop.** `proof run --fresh` executes every task regardless of
+  proof, catching anything a declaration missed. Between supers, `proof run --since <ref>`
+  bounds unproven work to tasks whose keys changed since that commit; unchanged unproven
+  tasks read `UNREACHED` and wait for the super. `proof plan --since <ref>` previews the
+  same selection.
 
 ## Install
 
-`proof` needs [Bun](https://bun.sh) 1.4.4 or later and git. It isn't published to npm; depend on a
-the latest tagged release from GitHub:
+`proof` needs [Bun](https://bun.sh) 1.4.4 or later and git. It isn't published to npm; depend on the
+latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.27.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.39.2"
 bunx proof --version
 ```
 
@@ -447,7 +493,8 @@ ADDRESS=http://127.0.0.1:5432 proof run
 ```
 
 This prints the selected task count and effective job limit, then the complete selected plan,
-then `stack-ready`, the input contents, and `stack-stopped`. A second run reuses the proof and
+then `stack-ready` and a `provider 'stack' start ready <s>s, <start>..<end>` timing line, the
+input contents, then `stack-stopped` and its `provider 'stack' stop done ...` line. A second run reuses the proof and
 starts nothing. `proof run --tasks gate` considers only that task and its providers.
 
 `start` must return when the resource is ready; a long-lived resource detaches itself.
@@ -457,6 +504,13 @@ every dependent must declare that same lane. Tasks and their provider instance r
 `PROOF_LANE_SLOT` (0 through limit minus one). PROVEN tasks take no slot and start nothing.
 Optional `stop` runs for every attempted instance after the last selected dependent,
 including on task failure, startup failure or interruption.
+
+Above one job, a long provider start does not hold the run hostage. A task waiting on a
+start gives up its job slot until the provider is ready, then takes one back before its
+command runs, so at most `--jobs` task commands run at once. A laned task that needs an
+unlaned provider (an app build, say) waits for that start before taking its lane slot, so
+the lane's other tasks keep running; proof starts such providers in the background one at
+a time, so two heavy builds never overlap.
 Providers execute through `sh -c` in the checkout with the caller's environment.
 Start and stop receive `PROOF_RUN_PID`, the invoking proof process's pid, overriding any inherited
 value; that process stays alive during provider use. Tasks do not receive it. Dependent tasks
@@ -481,7 +535,10 @@ A dirty declaration or uncomputable committed input instead prints `not recorded
 SIGINT/SIGTERM reaches the running task or start process group. No further tasks or providers
 start; pending RUN dependents of attempted providers record incomplete, and cleanup finishes
 before exit 130/143. The first signal during `stop` lets teardown finish; a second signal kills
-its running group.
+its running group. SIGHUP, or the loss of the parent process the run started under, is an
+interruption too: proof signals every group, records running tasks incomplete and exits 129,
+SIGKILLing groups still alive 10 seconds later. A run never outlives the agent or shell
+that started it; a caller that wants a detached run must keep a parent alive.
 
 Tasks may declare `timeout: 900` to limit the command to 900 seconds. The optional field
 accepts whole seconds from 1 to 2147483; without it there is no budget. Timing starts when
@@ -524,6 +581,14 @@ for live combined stdout/stderr. Above one job, output appears in completed task
 resource lanes still cap admission within the job limit. Before the plan and execution,
 `run: <n> tasks, jobs <j>` prints the selected count (including PROVEN and UNREACHED)
 and effective limit, even for empty selections or limits above the task count.
+
+Tasks declaring the reserved `lane: solo` run first, alone, in declared order. The rest
+start by lane pressure (pending median time divided by lane capacity; unlaned tasks divided
+by `--jobs`), then longest median, then declared order, so the longest lane starts first.
+Above one job, a host CPU gate also limits admissions: it samples whole-host CPU each
+second and slows admission past half the capacity (`os.availableParallelism()`, or
+`PROOF_CPUS`), so separate proof runs on one machine share it. PROVEN tasks bypass the
+gate. See [scheduling](docs/commands.md) for the exact bands.
 
 Run mode (`--fresh`, `--staged` or `--since <ref>`), `--strict-inputs`, `--jobs N`
 and `--set <name>` may appear in any order, for example
@@ -598,45 +663,44 @@ then runs:
 bun --no-env-file src/cli.ts run --jobs 2 --set push
 ```
 
-A cold commit executes lint, typecheck and fast tests. Push reuses those staged
-proofs after commit and executes only slow tests; the next push reuses all four.
-With proofs seeded, a README-only commit runs no task. Editing `docs/store.md`
-selects slow tests because they execute its setup example. Test edits rerun lint
-and typecheck; fast and slow test inventories select their respective test task.
-The sprint gate retains `bun install --frozen-lockfile`.
+A cold commit executes lint, typecheck and fast tests. Push reuses those staged proofs
+after commit and executes only slow tests; the next push reuses all four. A README-only
+commit runs no task. Editing `docs/store.md` selects slow tests because they execute its
+setup example. Test edits rerun lint and typecheck; fast and slow test inventories select
+their respective test task. The sprint gate retains `bun install --frozen-lockfile`.
 
-Measured once per workload and job count on this arm64 Mac with Bun 1.4.4 on
-October 30, 2026 (PDT), at tree/index `6a1e482`. Each cold workload used an empty
-isolated SQLite store and configuration; push after commit reused that job count's
-staged commit proofs. These CLI workload times exclude hook secret scanning and the
-pre-commit declaration lint. Suite parallelism stayed unchanged: 71 fast and 225 slow tests.
+Both test scripts run under [`scripts/guarded`](scripts/guarded), which kills every
+descendant on exit, timeout or memory cap. It is a repository script, not part of the
+package: proof's own suite spawns many `proof run` processes against synthetic
+repositories, and one runaway sweep is enough to exhaust a shared machine.
 
-Commands measured with `N=1` and `N=2`:
+## How it was built
 
-```sh
-bun --no-env-file src/cli.ts run --staged --jobs N --set commit
-bun --no-env-file src/cli.ts run --jobs N --set push
-```
+proof went from a design doc to daily use in two application repositories in about six
+weeks. The work ran as an Extreme Programming team of coding agents under
+[xp-plugin](https://github.com/paulingalls/xp-plugin). Each card named an outcome and the
+command that proves it, traced to the owner's [requirements](docs/2026-10-30-proof-requirements.md).
+A planner planned it and a fresh agent reviewed the plan, an executor built it in its own
+worktree, and a reviewer with none of the executor's context attacked the diff before it
+landed. The two consumer repositories'
+agents filed what they hit (a false red, a 25-minute setup stall, a memory spike, a run
+orphaned by a killed harness), and each became a card with a command that failed before
+the fix and passes after it. The [changelog](CHANGELOG.md) records every release, with the
+measurement that motivated it.
 
-| Workload | Jobs 1 seconds | Jobs 2 seconds | Starting load, 1 / 2 | RUN tasks |
-| --- | ---: | ---: | ---: | --- |
-| Cold commit | 29.57 | 32.58 | 179.08 / 29.42 | lint, typecheck, test-fast |
-| Cold push | 77.19 | 54.16 | 68.55 / 22.04 | lint, typecheck, test-fast, test-slow |
-| Push after staged commit proofs | 47.45 | 55.37 | 123.25 / 22.83 | test-slow |
-
-All six historical runs exited green with the listed result rows. Commit now uses machine
-parallelism by default; its hook command is unchanged. Push retains its explicit two jobs.
-After staged proofs, only one RUN task remained and the two-job measurement was slower.
-The changing shared-host load prevents a controlled speedup claim. These observations are
-not timing guarantees.
+The project holds itself to a short list of constraints: zero runtime dependencies, fail
+loud and never skip silently, test behavior at the outermost boundary once, files capped
+at 500 lines, and no consumer vocabulary in the core.
 
 ## Status
 
-Pre-alpha. TypeScript on Bun, zero runtime dependencies, MIT. The `proof` bin starts with
-`env -S`, which BusyBox (Alpine) lacks.
+Pre-alpha, and in daily use. TypeScript on Bun, zero runtime dependencies, MIT. The `proof`
+bin starts with `env -S`, which BusyBox (Alpine) lacks.
 
 ## Docs
 
+- [Commands](docs/commands.md): every flag, output line and exit code.
+- [Shared store](docs/store.md): Postgres over Tailscale, executed by the test suite.
 - [Requirements](docs/2026-10-30-proof-requirements.md): the owner's decisions. Where the other docs conflict with these, these win.
 - [Design](docs/2026-10-29-test-proof-design.md): inventory, measurements, model, CLI, and build-vs-adopt.
 - [Adversarial review](docs/2026-10-29-test-proof-design-answers.md): answers to the design's open questions.
