@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { closeSync, openSync } from 'node:fs';
 import { join } from 'node:path';
-import { alive, fixture, killGroup, spawn, task, until } from './support/jobs';
+import { alive, fixture, killGroup, spawn, task } from './support/jobs';
 import { isolatedEnv } from './support/repo';
 
 const cli = new URL('../src/cli.ts', import.meta.url).pathname;
@@ -34,7 +34,11 @@ test('SIGHUP drains the task group and records incomplete with exit 129', async 
     });
     pid = Number(f.read('pid'));
     child.kill('SIGHUP');
-    await until(() => child.exitCode !== null);
+    // Groups alive 10 s after a hangup are SIGKILLed; wait past that bound, not until's 8 s.
+    await eventually(() => child.exitCode !== null, Date.now() + 15000).catch(async (error) => {
+      child.kill('SIGKILL');
+      throw new Error(`${error.message}: ${(await output).join('')}`);
+    });
     expect(await child.exited).toBe(129);
     expect(groupAlive(pid)).toBe(false);
     assertIncomplete(f);
