@@ -694,7 +694,7 @@ at 500 lines, and no consumer vocabulary in the core.
 
 ## Status
 
-Pre-alpha, and in daily use. TypeScript on Bun, zero runtime dependencies, MIT. The `proof`
+Pre-alpha, and in daily use. TypeScript on Bun, zero runtime dependencies, [MIT](LICENSE). The `proof`
 bin starts with `env -S`, which BusyBox (Alpine) lacks.
 
 ## Docs
