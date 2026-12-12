@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.39.3
+
+- Sandboxes and generated-declaration folders record the creating proof pid in a sibling
+  `.owner` file. Before its first scratch allocation, proof reaps folders whose owners
+  have died and unmarked folders older than 24 hours. Live owners are kept across clones;
+  cleanup failures warn and scanning continues. Folder names stay unchanged (#94).
+
 ## 0.39.2
 
 - `scripts/guarded` also tracks any process whose environment carries its GUARDED_ID marker,

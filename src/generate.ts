@@ -2,7 +2,6 @@ import {
   appendFileSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -12,7 +11,6 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { statePath } from './config';
 import type { Task } from './declarations';
@@ -22,6 +20,7 @@ import { select } from './key';
 import { Capture, logSuffix } from './logs';
 import { BASE_ENV } from './providers';
 import { inspectLinks, Sandbox } from './sandbox';
+import { Scratch } from './scratch';
 import { workspaces } from './workspaces';
 import { refuseDuplicateKeys } from './yaml-keys';
 
@@ -96,7 +95,7 @@ function attempt(
     throw new Error(`proof.yaml generate: log failed: ${error}`);
   }
   let sandbox: Sandbox | undefined;
-  let output: string | undefined;
+  let output: Scratch | undefined;
   let closed = false;
   let temporary: string | undefined;
   try {
@@ -157,8 +156,8 @@ function attempt(
     );
     if (inspection.escapes.length) throw new Error(inspection.escapes.join('; '));
     sandbox.link(decl.links ?? [], inspection);
-    output = mkdtempSync(join(tmpdir(), 'proof-declarations-'));
-    const env: Record<string, string> = { PROOF_DECLARATIONS: output };
+    output = new Scratch('proof-declarations-');
+    const env: Record<string, string> = { PROOF_DECLARATIONS: output.path };
     for (const name of BASE_ENV) {
       const value = process.env[name];
       if (value !== undefined) env[name] = value;
@@ -187,7 +186,7 @@ function attempt(
         }
       }
     }
-    walk(output);
+    walk(output.path);
     if (!generated.length) throw new Error('no *.yaml output');
     generated.sort(([a], [b]) => a.localeCompare(b));
     mkdirSync(cache, { recursive: true });
@@ -214,7 +213,7 @@ function attempt(
   } finally {
     if (temporary) rmSync(temporary, { force: true });
     sandbox?.close();
-    if (output) rmSync(output, { recursive: true, force: true });
+    output?.close();
   }
 }
 

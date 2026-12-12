@@ -2,18 +2,16 @@ import {
   chmodSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { type RefTree, readBlobs } from './git';
 import { reclaim } from './memory';
+import { Scratch } from './scratch';
 
 type File = { bytes: Buffer; executable: boolean };
 
@@ -237,7 +235,8 @@ export function inspectLinks(
 }
 
 export class Sandbox {
-  readonly path = mkdtempSync(join(tmpdir(), 'proof-sandbox-'));
+  private readonly scratch = new Scratch('proof-sandbox-');
+  readonly path = this.scratch.path;
   readonly root = realpathSync(this.path);
   private readonly files = new Map<string, { digest: string; executable: boolean } | undefined>();
 
@@ -362,6 +361,6 @@ export class Sandbox {
   }
 
   close() {
-    rmSync(this.path, { recursive: true, force: true });
+    this.scratch.close();
   }
 }
