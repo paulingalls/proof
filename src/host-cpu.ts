@@ -15,6 +15,7 @@ const snapshot = () => cpus().map(({ times }) => ({ ...times }));
 export class HostCpu {
   private reading?: { busy: number; start: number };
   private lastAdmission = -Infinity;
+  private holdReported = false;
   private error?: Error;
   private notify!: () => void;
   next!: Promise<void>;
@@ -90,8 +91,18 @@ export class HostCpu {
     return busy <= this.capacity / 2 || (busy < this.capacity && start >= this.lastAdmission);
   }
 
+  reportHold(task: string, active: number) {
+    if (!this.reading) throw new Error('host CPU hold requires a reading');
+    if (this.holdReported) return;
+    console.log(
+      `host CPU: holding ${task}; busy ${this.reading.busy.toFixed(1)} of ${this.capacity} CPUs, ${active} running`,
+    );
+    this.holdReported = true;
+  }
+
   admitted() {
     this.lastAdmission = performance.now();
+    this.holdReported = false;
   }
 
   close() {

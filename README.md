@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.39.3"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.39.4"
 bunx proof --version
 ```
 
@@ -607,6 +607,10 @@ Above one job, a host CPU gate also limits admissions: it samples whole-host CPU
 second and slows admission past half the capacity (`os.availableParallelism()`, or
 `PROOF_CPUS`), so separate proof runs on one machine share it. PROVEN tasks bypass the
 gate. See [scheduling](docs/commands.md) for the exact bands.
+When the gate holds a task, stdout prints
+`host CPU: holding <task>; busy <b> of <capacity> CPUs, <n> running`, with busy CPUs
+to one decimal. A persistent hold prints once until a task admission or an unlaned
+provider start resets reporting; the next hold then prints again.
 
 Run mode (`--fresh`, `--staged` or `--since <ref>`), `--strict-inputs`, `--jobs N`
 and `--set <name>` may appear in any order, for example
