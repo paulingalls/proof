@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.39.4
+
+- The host CPU gate reports held tasks on stdout, including busy CPUs to one decimal,
+  capacity and running task count. Persistent holds print once until the next admission.
+
 ## 0.39.3
 
 - Sandboxes and generated-declaration folders record the creating proof pid in a sibling

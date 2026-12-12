@@ -327,6 +327,7 @@ export async function run(args: string[]) {
           const candidate = pending[next] as (typeof pending)[number];
           const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
           if (!proven && cpu && !cpu.permits(active.size)) {
+            cpu.reportHold(candidate.id, active.size);
             gated = true;
             break;
           }
