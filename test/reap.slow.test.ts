@@ -36,12 +36,14 @@ test('scratch allocation reaps dead owners and old unmarked folders, warning and
       child.exited,
     ]);
     const path = f.read('path').trim();
+    const byName = (paths: string[], value: (path: string) => boolean[]) =>
+      Object.fromEntries(paths.map((path) => [basename(path), value(path)]));
+    const state = (path: string) => [existsSync(path), existsSync(`${path}.owner`)];
     expect(
       {
         code,
-        removed: removed.map((path) => [existsSync(path), existsSync(`${path}.owner`)]),
-        kept: kept.map((path) => existsSync(path)),
-        liveMarkers: [kept[0], kept[2]].map((path) => existsSync(`${path}.owner`)),
+        removed: byName(removed, state),
+        kept: byName(kept, state),
         warning: err.includes(`warning: scratch cleanup failed for ${stuck};`),
         cause: /EACCES|EPERM|ENOTEMPTY/.test(err),
         stuck: [existsSync(stuck), existsSync(`${stuck}.owner`)],
@@ -52,9 +54,8 @@ test('scratch allocation reaps dead owners and old unmarked folders, warning and
       out + err,
     ).toEqual({
       code: 0,
-      removed: removed.map(() => [false, false]),
-      kept: kept.map(() => true),
-      liveMarkers: [true, true],
+      removed: byName(removed, () => [false, false]),
+      kept: byName(kept, (path) => [true, path.includes('live00')]),
       warning: true,
       cause: true,
       stuck: [true, true],
