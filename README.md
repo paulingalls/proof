@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.39.2"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.39.3"
 bunx proof --version
 ```
 
@@ -539,7 +539,24 @@ before exit 130/143. The first signal during `stop` lets teardown finish; a seco
 its running group. SIGHUP, or the loss of the parent process the run started under, is an
 interruption too: proof signals every group, records running tasks incomplete and exits 129,
 SIGKILLing groups still alive 10 seconds later. A run never outlives the agent or shell
-that started it; a caller that wants a detached run must keep a parent alive.
+that started it while proof can handle the interruption; a caller that wants a detached
+run must keep a parent alive.
+
+Task sandboxes (`proof-sandbox-` plus six alphanumeric characters) and generator output
+folders (`proof-declarations-` plus six alphanumeric characters) live in the system
+temporary directory. Each has a sibling `<folder>.owner` containing the creating proof
+process's pid; normal cleanup removes the folder and marker. Before its first scratch
+allocation, each proof process scans that directory once, removing folders whose recorded
+pid is dead, keeping those with a live owner, and removing unmarked folders only when
+their mtime is older than 24 hours. Empty, unreadable or invalid markers use the same age
+bound. A cleanup failure warns on stderr with the path and cause, and scanning continues;
+allocation failures still fail the command. Commands that allocate no scratch folder do
+not trigger cleanup.
+
+SIGKILL, a crash or a reboot prevents proof's normal cleanup. Detached task groups may
+survive a killed proof; their results can never be recorded, so the next allocating proof
+may delete their folder to make them fail rather than run on. Pid reuse can retain a dead
+folder until the reused pid exits.
 
 Tasks may declare `timeout: 900` to limit the command to 900 seconds. The optional field
 accepts whole seconds from 1 to 2147483; without it there is no budget. Timing starts when

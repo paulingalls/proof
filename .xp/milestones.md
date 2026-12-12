@@ -19,4 +19,4 @@ Candidates: host-CPU admission gate (#74 card c: os.cpus() idle sampling, one ad
 
 ## No runaway processes
 Goal: Paul, 2026-11-29: "this crash can never happen again".
-Measure: ps -axo ppid=,command= | awk '$1==1 && /src\/cli\.ts|proof run/ {n++} END {print "orphaned proof runs: " n+0}'
+Measure: ps -axo ppid=,command= | awk '$1==1 && /src\/cli\.ts|proof run/ {n++} END {printf "orphaned proof runs: %d; ", n+0}'; sh -c 'd=$(bun -e "console.log(require(\"os\").tmpdir())"); n=0; for f in "$d"/proof-sandbox-?????? "$d"/proof-declarations-??????; do [ -d "$f" ] || continue; p=$(cat "$f.owner" 2>/dev/null); ps -p "${p:-0}" >/dev/null 2>&1 || n=$((n+1)); done; echo "scratch folders without a live owner: $n"'

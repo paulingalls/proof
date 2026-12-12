@@ -40,7 +40,13 @@ test('SIGHUP drains the task group and records incomplete with exit 129', async 
       throw new Error(`${error.message}: ${(await output).join('')}`);
     });
     expect(await child.exited).toBe(129);
-    expect(groupAlive(pid)).toBe(false);
+    // A survivor seen once at land (2026-12-12) left no trace; name what is still in the group.
+    const survivors = () =>
+      Bun.spawnSync(['ps', '-axo', 'pid=,pgid=,stat=,command='])
+        .stdout.toString()
+        .split('\n')
+        .filter((line) => line.trim().split(/\s+/)[1] === String(pid));
+    expect(groupAlive(pid), survivors().join('\n')).toBe(false);
     assertIncomplete(f);
   } finally {
     if (pid) killGroup(pid);
