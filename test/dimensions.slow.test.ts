@@ -25,7 +25,7 @@ function fixture(source = doc({ tool: 'printf demo' })) {
     using db = new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
     return db.query(`SELECT * FROM ${table} ORDER BY task`).all() as Record<string, unknown>[];
   };
-  return { repo, cli, rows };
+  return { repo, cli, rows, env };
 }
 
 test('dimension declarations validate every reader and included, unselected tasks', () => {
@@ -103,14 +103,18 @@ test('commands are lazy and cached throughout plan, run and stored-proof why', (
   expect(f.rows()).toHaveLength(3);
 });
 
-for (const output of ['printf raw-marker; printf raw-error >&2; exit 1', 'true', "printf '  \\n'"])
+for (const [output, reason] of [
+  ['printf raw-marker; printf raw-error >&2; exit 1', 'command exited 1'],
+  ['true', 'empty output'],
+  ["printf '  \\n'", 'empty output'],
+])
   test(`unavailable dimensions run without publication: ${output}`, () => {
     const tasks = { native: task(['tool']), second: task(['tool']), plain: task() };
     const f = fixture(doc({ tool: `echo hit >> .git/counter; ${output}` }, tasks));
     for (const args of [['plan'], ['why', 'native'], ['run', '--jobs', '2']]) {
       f.repo.write('.git/counter', '');
       const out = f.cli(args);
-      expect(out).toContain("dimension 'tool'");
+      expect(out).toContain(`dimension 'tool': ${reason}`);
       expect(out).toContain(args[0] === 'run' ? 'not recorded' : 'undecidable');
       expect(out).not.toContain('raw-');
       expect(Bun.file(join(f.repo.path, '.git/counter')).size).toBe(4);
@@ -120,11 +124,118 @@ for (const output of ['printf raw-marker; printf raw-error >&2; exit 1', 'true',
   });
 
 test('doctor reports every dimension value and failure before exiting', () => {
-  const f = fixture(doc({ first: 'printf demo', broken: 'exit 1', last: 'printf last-value' }, {}));
+  const f = fixture(
+    doc(
+      {
+        first: 'printf demo',
+        broken: 'exit 1',
+        seven: 'exit 7',
+        big: 'exit 137',
+        term: 'kill -TERM $$',
+        last: 'printf last-value',
+      },
+      {},
+    ),
+  );
   const report = f.cli(['doctor'], 1);
   expect(report).toContain('Dimension first: demo');
-  expect(report).toContain("Dimension broken: unavailable (dimension 'broken': command failed)");
+  for (const [name, reason] of [
+    ['broken', 'command exited 1'],
+    ['seven', 'command exited 7'],
+    ['big', 'command exited 137'],
+    ['term', 'command killed by SIGTERM'],
+  ])
+    expect(report).toContain(`Dimension ${name}: unavailable (dimension '${name}': ${reason})`);
   expect(report).toContain('Dimension last: last-value');
   f.repo.commit({ 'proof.yaml': doc({ tool: 'printf demo' }) });
   expect(f.cli(['doctor'])).toContain('Dimension tool: demo');
 });
+
+test('a timed out dimension kills its descendants and runs without publication', async () => {
+  const command = `trap '' TERM; echo hit >> .git/counter; echo $$ > .git/parent.pid
+printf raw-marker; printf raw-error >&2
+sh .git/child.sh &
+wait`;
+  const f = fixture(
+    doc(
+      { tool: command },
+      {
+        native: task(['tool']),
+        second: task(['tool']),
+        plain: task(),
+      },
+    ),
+  );
+  f.repo.write(
+    '.git/child.sh',
+    `trap '' TERM
+echo $$ > .git/child.pid
+sh .git/grandchild.sh &
+wait`,
+  );
+  f.repo.write(
+    '.git/grandchild.sh',
+    `trap '' TERM
+echo $$ > .git/grandchild.pid
+touch .git/ready
+exec sleep 300`,
+  );
+  const files = ['parent', 'child', 'grandchild'].map((name) =>
+    Bun.file(join(f.repo.path, `.git/${name}.pid`)),
+  );
+  const signal = (pid: number, sig: NodeJS.Signals | 0) => {
+    try {
+      process.kill(pid, sig);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
+      throw error;
+    }
+  };
+  const until = async (ready: () => boolean | Promise<boolean>, ms: number) => {
+    const deadline = Date.now() + ms;
+    while (!(await ready())) {
+      if (Date.now() >= deadline) throw new Error('dimension test deadline exceeded');
+      await Bun.sleep(50);
+    }
+  };
+  const start = Date.now();
+  const proc = f.repo.spawnCli(['run', '--jobs', '2'], f.env);
+  const output = Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+  let exited = false;
+  const exit = proc.exited.then((code) => {
+    exited = true;
+    return code;
+  });
+  let pids: number[] = [];
+  try {
+    await until(() => Bun.file(join(f.repo.path, '.git/ready')).exists(), 5_000);
+    pids = await Promise.all(files.map(async (file) => Number((await file.text()).trim())));
+    for (const pid of pids) expect(pid).toBeGreaterThan(1);
+    await until(() => exited, 75_000 - (Date.now() - start));
+    expect(await exit).toBe(0);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(60_000);
+    expect(Date.now() - start).toBeLessThan(75_000);
+    const out = (await output).join('');
+    expect(out).toContain("dimension 'tool': command timed out after 60s");
+    for (const name of ['native', 'second']) {
+      expect(out).toContain(
+        `green ${name}; not recorded: dimension 'tool': command timed out after 60s`,
+      );
+    }
+    expect(out).not.toContain('raw-');
+    expect(await Bun.file(join(f.repo.path, '.git/counter')).text()).toBe('hit\n');
+    for (const table of ['results', 'proofs'])
+      expect(f.rows(table).map((row) => row.task)).toEqual(['plain']);
+    await until(() => pids.every((pid) => !signal(pid, 0)), 2_000);
+  } finally {
+    pids = await Promise.all(
+      files.map(async (file) => ((await file.exists()) ? Number((await file.text()).trim()) : 0)),
+    );
+    if (pids[0] && pids[0] > 1) signal(-pids[0], 'SIGKILL');
+    for (const pid of pids) if (pid > 1) signal(pid, 'SIGKILL');
+    if (!exited) proc.kill('SIGKILL');
+    await until(() => exited, 3_000);
+    await output;
+  }
+}, 90_000);

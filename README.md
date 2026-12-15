@@ -443,8 +443,11 @@ exempt:
   Repeated or reordered task dimensions also preserve proof. Definitions belong at the root;
   undeclared names fail declaration validation, even in unselected tasks.
 
-  Nonzero exits or empty trimmed output make the task undecidable, naming the dimension;
-  it runs and publishes nothing. Successful trimmed dimension values are stored per result
+  Nonzero exits, signals, timeouts or empty trimmed output make the task undecidable, naming
+  the dimension with `command exited <code>`, `command killed by <signal>`,
+  `command timed out after 60s` or `empty output`; it runs and publishes nothing.
+  Each distinct command has a 60-second deadline; a timeout kills its whole process group.
+  Successful trimmed dimension values are stored per result
   by `record` and `run`, for `stats --by tool`. A dimension declares a non-secret fact:
   it must not print a secret, even when its command reads ambient env. Task env and dotenv
   values remain excluded from the store. General command output stays out of diagnostics
