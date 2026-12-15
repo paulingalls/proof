@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.5
+
+- Unavailable dimensions report their exit status or signal. A dimension command that hangs
+  times out after 60 seconds and its whole process group is killed; dependent tasks run
+  without recording results or publishing proofs. Failed command output stays private.
+
 ## 0.39.4
 
 - The host CPU gate reports held tasks on stdout, including busy CPUs to one decimal,
