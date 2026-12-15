@@ -152,7 +152,7 @@ test('doctor reports every dimension value and failure before exiting', () => {
 });
 
 test('a timed out dimension kills its descendants and runs without publication', async () => {
-  const command = `echo hit >> .git/counter; echo $$ > .git/parent.pid
+  const command = `trap '' TERM; echo hit >> .git/counter; echo $$ > .git/parent.pid
 printf raw-marker; printf raw-error >&2
 sh .git/child.sh &
 wait`;

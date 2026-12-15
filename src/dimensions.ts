@@ -19,7 +19,7 @@ export function dimension(name: string, command: string) {
     }
     const value = result.stdout.toString().trim();
     resolved = result.exitedDueToTimeout
-      ? { failure: 'command timed out after 60s' }
+      ? { failure: `command timed out after ${timeout / 1000}s` }
       : result.signalCode
         ? { failure: `command killed by ${result.signalCode}` }
         : !result.success
