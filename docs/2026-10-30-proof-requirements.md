@@ -135,8 +135,9 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     `why` identifies received files as `super-only`. The first adoption changes affected
     keys; `carry: true` with `rekey --apply` may migrate unchanged inputs under the existing
     carry rules. Inputs changed since the green refuse with `input changed`.
-    A repo listing its flows narrows design case 6 (a flow edit runs its journeys);
-    confirm its expected set with Paul when that declaration lands, per section 2.
+    A repo listing its flows narrows design case 6 (a flow edit runs its journeys).
+    Paul, 2026-12-15: a super-only flow edit runs nothing and waits for the super; an edit
+    to any other flow still runs its journeys.
 - **R4. Providers govern lifecycle, never keys.** Providers are the shared stack, a test database, the iOS app
   build and the web export. They start only when some RUN task needs them. A task's key holds the task's own
   inputs, never a provider's whole input set. A stack gate's inputs include a coarse named set `$stack` (the
