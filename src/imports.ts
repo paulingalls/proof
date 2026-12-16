@@ -124,8 +124,8 @@ function resolvedFile(view: Source, path: string): ResolvedFile {
             if (spec.startsWith('/') || spec.startsWith('file:'))
               throw new Error('local import not followed');
             item.target = spec.startsWith('.')
-              ? local.resolve(posix.join(posix.dirname(path), spec), deps)
-              : local.bare(path, edge, deps);
+              ? local.resolve(posix.join(posix.dirname(path), spec.replace(/\?.*$/, '')), deps)
+              : local.bare(path, { ...edge, specifier: spec.replace(/\?.*$/, '') }, deps);
             item.deps = [...deps];
             if (!item.target && spec.startsWith('.'))
               item.error = `${path}: import '${spec}': Error: unresolved import`;

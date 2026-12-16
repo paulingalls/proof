@@ -438,6 +438,8 @@ test('import-looking strings and templates add no edges', () => {
 
 test('type-only forms keep edges without breaking type identifiers or aliases', () => {
   const codes = [
+    "await import('./leaf?tag');",
+    "await import('@ws/lib?tag');",
     "export type A = import('./leaf').T;",
     `const s = \`\${import('./leaf')}\`;`,
     `const s = \`\${require('./leaf')}\`;`,
@@ -474,6 +476,8 @@ test('type-only forms keep edges without breaking type identifiers or aliases', 
     Object.fromEntries(codes.map((_, i) => [`case${i}`, task(`src/case${i}.tsx`)])),
     {
       ...Object.fromEntries(codes.map((code, i) => [`src/case${i}.tsx`, code])),
+      'package.json': '{"name":"root","workspaces":["packages/*"]}',
+      'packages/lib/package.json': '{"name":"@ws/lib","main":"../../src/leaf.ts"}',
       'src/leaf.ts': 'export type T = number; export type U = T; export default 1;',
     },
   );
