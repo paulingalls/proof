@@ -180,6 +180,30 @@ test('workspace module errors name omitted export targets on the first red', () 
   }
 });
 
+test('strict relative Bun module errors name the omitted file', () => {
+  const f = fixture(
+    {
+      relative: {
+        run: `'${process.execPath}' --no-env-file src/lib/user.ts`,
+        inputs: ['src/lib/user.ts'],
+      },
+    },
+    {},
+    {
+      'src/lib/user.ts': "import { id } from '../id'; console.log(id);",
+      'src/id.ts': 'export const id = 1;',
+    },
+  );
+  const declaration = JSON.parse(f.repo.git('show', 'HEAD:proof.yaml'));
+  declaration.delivered = ['**'];
+  f.repo.commit({ 'proof.yaml': JSON.stringify(declaration) });
+  const result = f.run('--strict-inputs', '--tasks', 'relative');
+  expect(result.code, result.err + result.out).toBe(0);
+  expect(result.out).toContain('declaration gap relative: src/id.ts');
+  expect(result.out).not.toContain('unidentified');
+  expect(f.rows().map((row) => row.outcome)).toEqual(['green']);
+});
+
 test('Bun resolver blocks use only their sandbox importer; git reds explain the checkout', () => {
   const f = fixture(
     {

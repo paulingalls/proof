@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.39.9
+
+- A Python import closure no longer treats a tracked module inside a `python-path` root, such
+  as `src/weave/types.py`, as shadowing a top-level import like `import types`; names outside
+  every root keep the shadowing hint (#76).
+- A strict red whose log reads `Cannot find module '<relative>' from '<importer>'` names the
+  omitted file as its declaration gap instead of `unidentified` (#75).
+
 ## 0.39.8
 
 - On macOS, when a task command ends (green, red, budget or interrupt), proof kills processes

@@ -66,6 +66,54 @@ test('Python default roots and ordered explicit roots follow transitive imports'
   });
 });
 
+test('nested Python names inside roots do not shadow external imports', () => {
+  const r = fixture(
+    {
+      inside: task('src/entry.py', ['src']),
+      outside: task('src/entry.py', ['lib']),
+      root: task('src/entry.py', ['.']),
+    },
+    {
+      'src/entry.py': 'import types',
+      'src/weave/__init__.py': '',
+      'src/weave/types.py': '',
+    },
+  );
+  const rows = plan(r);
+  const outside = rows.find((row) => row.task === 'outside');
+  expect(outside?.key).toBeUndefined();
+  expect(outside?.reason).toContain("import 'types'");
+  expect(outside?.reason).toContain('tracked src/weave/types.py');
+  const keys = () =>
+    plan(r)
+      .filter((row) => row.task !== 'outside')
+      .map((row) => row.key);
+  const before = keys();
+  expect(before).toEqual([
+    expect.stringMatching(/^[a-f0-9]{64}$/),
+    expect.stringMatching(/^[a-f0-9]{64}$/),
+  ]);
+  r.commit({ 'src/weave/types.py': '# changed\n' });
+  expect(keys()).toEqual(before);
+  r.commit({ 'src/entry.py': 'import types\n# changed\n' });
+  for (const [i, key] of keys().entries()) expect(key).not.toBe(before[i]);
+});
+
+test('an outside Python name survives an inside candidate and a sibling root prefix', () => {
+  const r = fixture(
+    { a: task('src/entry.py', ['src']) },
+    {
+      'src/entry.py': 'import types',
+      'src-extra/types.py': '',
+      'src/weave/__init__.py': '',
+      'src/weave/types.py': '',
+    },
+  );
+  const row = plan(r).find((row) => row.task === 'a');
+  expect(row?.key).toBeUndefined();
+  expect(row?.reason).toContain('tracked src-extra/types.py');
+});
+
 test('python-path rejects non-Python entries and malformed directory lists', () => {
   for (const roots of [[], '', ['/tmp'], ['..'], ['a/../b'], ['.git'], [''], [3]]) {
     const r = fixture({ a: task('t.py', roots) }, { 't.py': '' });
