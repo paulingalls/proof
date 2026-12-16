@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.39.4"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.39.6"
 bunx proof --version
 ```
 
