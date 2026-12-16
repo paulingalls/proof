@@ -478,14 +478,18 @@ test('type-only forms keep edges without breaking type identifiers or aliases', 
       ...Object.fromEntries(codes.map((code, i) => [`src/case${i}.tsx`, code])),
       'package.json': '{"name":"root","workspaces":["packages/*"]}',
       'packages/lib/package.json': '{"name":"@ws/lib","main":"../../src/leaf.ts"}',
-      'src/leaf.ts': 'export type T = number; export type U = T; export default 1;',
+      'src/leaf.ts':
+        '#!/usr/bin/env bun\nexport type T = number; export type U = T; export default 1;',
     },
   );
   const env = state();
   const before = plan(r, env);
   for (const row of before)
     expect(row.key, codes[Number(row.task.slice(4))]).toMatch(/^[a-f0-9]{64}$/);
-  r.commit({ 'src/leaf.ts': 'export type T = string; export type U = T; export default 2;' });
+  r.commit({
+    'src/leaf.ts':
+      '#!/usr/bin/env bun\nexport type T = string; export type U = T; export default 2;',
+  });
   for (const [i, row] of plan(r, env).entries()) {
     expect(row.key, codes[i] + row.reason).toMatch(/^[a-f0-9]{64}$/);
     expect(row.key, codes[i]).not.toBe(before[i]?.key);

@@ -95,6 +95,7 @@ export function scan(text: string, loader: Loader) {
   let result = scans.get(id);
   if (!result) {
     try {
+      text = text.replace(/^#!/, '//');
       const extra = supplement(text, loader);
       result = {
         edges: [
