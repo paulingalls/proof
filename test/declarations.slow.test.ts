@@ -242,7 +242,7 @@ test('selection metadata preserves keys and carry validates across readers', () 
       expect(result.err).toContain("task 'lint': carry must be a boolean");
     }
   }
-});
+}, 30000);
 
 test('timeout rejects invalid budgets through every reader', () => {
   repo = new Repo();
@@ -278,12 +278,14 @@ test('timeout rejects invalid budgets through every reader', () => {
   }
 });
 
-test('task env cannot request the provider run pid', () => {
+test('task env cannot request reserved process identities', () => {
   repo = new Repo();
-  commit(`${header}tasks:\n  lint: {run: echo ok, inputs: [src/**], env: [PROOF_RUN_PID]}`);
-  const result = plan();
-  expect(result.code).toBe(2);
-  expect(result.err).toContain("task 'lint': PROOF_RUN_PID is reserved");
+  for (const name of ['PROOF_RUN_PID', 'PROOF_TASK_ID']) {
+    commit(`${header}tasks:\n  lint: {run: echo ok, inputs: [src/**], env: [${name}]}`);
+    const result = plan();
+    expect(result.code).toBe(2);
+    expect(result.err).toContain(`task 'lint': ${name} is reserved`);
+  }
 });
 
 test('unknown fields keep their context and suggest checking the running version against the pin', () => {

@@ -393,7 +393,7 @@ PROVEN tasks take none. Unlaned and `solo` tasks receive no slot, even if the ca
 A laned provider starts at most once per slot used; sequential tasks reuse its instance.
 Every instance stops together when no unfinished task needs the provider. A dependent must
 use its provider's declared lane; a provider on an unknown lane or `solo` is invalid.
-Task `env` cannot declare `PROOF_LANE_SLOT` or `PROOF_RUN_PID`.
+Task `env` cannot declare `PROOF_LANE_SLOT`, `PROOF_RUN_PID` or `PROOF_TASK_ID`.
 
 A failed laned start (including rejected exports) retires its slot and records that task
 incomplete. Later RUN tasks use healthy slots; admission capacity drops by one per retired
@@ -418,6 +418,15 @@ Task lanes, provider lanes and effective limits are read once when the run start
 proof identity: slots, provider instances and limits do not change keys; changing them preserves proofs, except for a task selecting `proof.yaml`,
 whose bytes enter its key. Limits apply per `proof run`; separate invocations do not share
 capacity. Per-host locking across clones (design §4.11) remains a milestone Candidate.
+
+After every task command ends, including completion, budget expiry and interruption,
+proof reads the macOS process table once and SIGKILLs processes carrying that command's
+random, reserved `PROOF_TASK_ID` environment marker. It waits for those processes to
+disappear before returning and prints `killed <n> processes left by <task>` on stdout
+when the count is positive. Cleanup leaves the task outcome unchanged. The marker never
+enters keys or stored results. Providers receive no task marker: their detached resources
+live until `stop`. macOS hides some system binaries' environments; those processes can
+escape this cleanup.
 
 A task's optional `timeout: 1` gives its command one second from spawn. Only whole seconds
 from 1 to 2147483 are accepted; any other value is a declaration error for every reader

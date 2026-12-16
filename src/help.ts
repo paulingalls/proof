@@ -108,6 +108,10 @@ Configuration environment:
   PROOF_LANES=name=N,...: override declared lane limits for a run.
 
 Supplied environment (not configuration switches):
+  PROOF_TASK_ID: reserved random task-only cleanup marker; never keyed or stored.
+    On completion/cancellation macOS kills visible marked processes; outcomes unchanged.
+    Prints killed <n> processes left by <task>; hidden environments can escape.
+    Providers are unmarked and their detached resources live until stop.
   PROOF_RUN_PID: proof process pid for provider start/stop; unavailable to tasks.
   PROOF_LANE_SLOT: zero-based slot for laned tasks and provider start/stop.
   PROOF_PROVIDER_ENV: start-only path to the provider environment export file.

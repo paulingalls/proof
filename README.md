@@ -530,7 +530,7 @@ keys or store records, so
 clones with different resource addresses can share proofs. Tasks without `needs: [stack]` receive
 none of its exports. Empty files preserve the existing lifecycle. See [the export rules](docs/commands.md#provider-environment)
 for names, conflicts and privacy. Included tasks use the root provider names;
-unknown names are declaration errors. `PROOF_LANE_SLOT` and `PROOF_RUN_PID` are reserved in task `env` and provider
+unknown names are declaration errors. `PROOF_TASK_ID` is also reserved in task `env`. `PROOF_LANE_SLOT` and `PROOF_RUN_PID` are reserved in task `env` and provider
 exports. `PROOF_LANES=ios=1 proof run --jobs 3` replaces the declared limit for that invocation;
 see [lane scheduling and failures](docs/commands.md#provider-environment) for details.
 
@@ -564,6 +564,15 @@ SIGKILL, a crash or a reboot prevents proof's normal cleanup. Detached task grou
 survive a killed proof; their results can never be recorded, so the next allocating proof
 may delete their folder to make them fail rather than run on. Pid reuse can retain a dead
 folder until the reused pid exits.
+
+After every task command ends, including completion, budget expiry and interruption,
+proof reads the macOS process table once and SIGKILLs processes carrying that command's
+random, reserved `PROOF_TASK_ID` environment marker. It waits for those processes to
+disappear before returning and prints `killed <n> processes left by <task>` on stdout
+when the count is positive. Cleanup leaves the task outcome unchanged. The marker never
+enters keys or stored results. Providers receive no task marker: their detached resources
+live until `stop`. macOS hides some system binaries' environments; those processes can
+escape this cleanup.
 
 Tasks may declare `timeout: 900` to limit the command to 900 seconds. The optional field
 accepts whole seconds from 1 to 2147483; without it there is no budget. Timing starts when
