@@ -419,14 +419,14 @@ proof identity: slots, provider instances and limits do not change keys; changin
 whose bytes enter its key. Limits apply per `proof run`; separate invocations do not share
 capacity. Per-host locking across clones (design §4.11) remains a milestone Candidate.
 
-After every task command ends, including completion, budget expiry and interruption,
-proof reads the macOS process table once and SIGKILLs processes carrying that command's
-random, reserved `PROOF_TASK_ID` environment marker. It waits for those processes to
-disappear before returning and prints `killed <n> processes left by <task>` on stdout
-when the count is positive. Cleanup leaves the task outcome unchanged. The marker never
-enters keys or stored results. Providers receive no task marker: their detached resources
-live until `stop`. macOS hides some system binaries' environments; those processes can
-escape this cleanup.
+On macOS, after every task command ends, including completion, budget expiry and interruption,
+proof reads the process table once and SIGKILLs processes carrying that command's
+random, reserved `PROOF_TASK_ID` environment marker. It returns once each is gone or a zombie
+(a zombie holds no ports or files; an unseen parent may never reap it) and prints
+`killed <n> processes left by <task>` on stdout when the count is positive. Cleanup leaves the
+task outcome unchanged. The marker never enters keys or stored results. Providers receive no
+task marker: their detached resources live until `stop`. macOS hides some system binaries'
+environments; those processes can escape this cleanup. Other platforms do not sweep.
 
 A task's optional `timeout: 1` gives its command one second from spawn. Only whole seconds
 from 1 to 2147483 are accepted; any other value is a declaration error for every reader

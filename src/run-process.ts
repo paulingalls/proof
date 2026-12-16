@@ -33,16 +33,13 @@ async function killMarkedProcesses(marker: string) {
       if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
     }
   }
-  for (const pid of killed) {
-    for (;;) {
-      try {
-        process.kill(pid, 0);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-        break;
-      }
-      await Bun.sleep(10);
-    }
+  // A zombie has released its ports and files; its parent may live on unseen and never reap it.
+  while (killed.length) {
+    const ps = Bun.spawn(['ps', '-o', 'stat=', '-p', killed.join(',')], { stdout: 'pipe' });
+    const states = (await new Response(ps.stdout).text()).split('\n').filter(Boolean);
+    await ps.exited;
+    if (states.every((state) => state.trim().startsWith('Z'))) break;
+    await Bun.sleep(10);
   }
   return killed.length;
 }
@@ -141,7 +138,7 @@ export class RunProcesses {
       // A shell may exit before its foreground child has finished handling the signal.
       if (budgetKilled || (this.cancelled && (!stopping || this.hangupAt !== undefined)))
         while (signalGroup(child.pid, 0)) await Bun.sleep(10);
-      if (marker) {
+      if (marker && process.platform === 'darwin') {
         const count = await killMarkedProcesses(marker);
         if (count) console.log(`killed ${count} processes left by ${identity?.task}`);
       }
