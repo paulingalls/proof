@@ -149,9 +149,6 @@ test('computed calls and unresolved imports are undecidable with file and expres
       {
         'src/a.tsx': code,
         'src/bad.ts': 'export const = ;',
-        'src/pkg/package.json': '{"main":"main.ts"}',
-        'src/pkg/main.ts': 'export {};',
-        'src/pkg/index.ts': 'export {};',
       },
     );
     const row = plan(r)[0];
