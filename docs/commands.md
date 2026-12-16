@@ -421,8 +421,7 @@ capacity. Per-host locking across clones (design §4.11) remains a milestone Can
 
 On macOS, after every task command ends, including completion, budget expiry and interruption,
 proof reads the process table once and SIGKILLs processes carrying that command's
-random, reserved `PROOF_TASK_ID` environment marker. It returns once each is gone or a zombie
-(a zombie holds no ports or files; an unseen parent may never reap it) and prints
+random, reserved `PROOF_TASK_ID` environment marker. It prints
 `killed <n> processes left by <task>` on stdout when the count is positive. Cleanup leaves the
 task outcome unchanged. The marker never enters keys or stored results. Providers receive no
 task marker: their detached resources live until `stop`. macOS hides some system binaries'

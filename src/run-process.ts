@@ -33,14 +33,6 @@ async function killMarkedProcesses(marker: string) {
       if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
     }
   }
-  // A zombie has released its ports and files; its parent may live on unseen and never reap it.
-  while (killed.length) {
-    const ps = Bun.spawn(['ps', '-o', 'stat=', '-p', killed.join(',')], { stdout: 'pipe' });
-    const states = (await new Response(ps.stdout).text()).split('\n').filter(Boolean);
-    await ps.exited;
-    if (states.every((state) => state.trim().startsWith('Z'))) break;
-    await Bun.sleep(10);
-  }
   return killed.length;
 }
 
