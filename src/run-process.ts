@@ -138,7 +138,7 @@ export class RunProcesses {
       // A shell may exit before its foreground child has finished handling the signal.
       if (budgetKilled || (this.cancelled && (!stopping || this.hangupAt !== undefined)))
         while (signalGroup(child.pid, 0)) await Bun.sleep(10);
-      if (marker && process.platform === 'darwin') {
+      if (marker) {
         const count = await killMarkedProcesses(marker);
         if (count) console.log(`killed ${count} processes left by ${identity?.task}`);
       }
