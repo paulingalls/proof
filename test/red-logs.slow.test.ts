@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { fixture, spawn, stop, task, until, wait } from './support/jobs';
+import { fixture, stop, task, until, wait } from './support/jobs';
 import { Postgres } from './support/postgres';
 
 function logPath(out: string, id: string, outcome = 'red') {
@@ -17,6 +17,20 @@ function logPath(out: string, id: string, outcome = 'red') {
   return path;
 }
 
+function commandBytes(bytes: string) {
+  expect(bytes).toMatch(/\nhost load \d+\.\d -> \d+\.\d on \d+ CPUs\n$/);
+  return bytes.replace(/\nhost load .*\n$/, '');
+}
+
+function reading(out: string, id: string, outcome = 'red', capacity = '64') {
+  const line = out.split('\n').find((line) => line.startsWith(`${outcome} ${id};`));
+  const match = line?.match(
+    new RegExp(`; (host load \\d+\\.\\d -> \\d+\\.\\d on ${capacity} CPUs); log: `),
+  );
+  expect(match, out).not.toBeNull();
+  return match?.[1] as string;
+}
+
 test('red bytes survive sandbox and worktree removal; green leaves no file', () => {
   const f = fixture({
     red: {
@@ -27,7 +41,7 @@ test('red bytes survive sandbox and worktree removal; green leaves no file', () 
   });
   const worktree = join(f.directory(), 'checkout');
   f.repo.git('worktree', 'add', '--detach', worktree, 'HEAD');
-  const result = f.repo.cli(['run'], f.env, worktree);
+  const result = f.repo.cli(['run', '--jobs', '1'], { ...f.env, PROOF_CPUS: '64' }, worktree);
   expect(result.code, result.err).toBe(1);
   expect(result.err).toBe('');
   const path = logPath(result.out, 'red');
@@ -40,8 +54,9 @@ test('red bytes survive sandbox and worktree removal; green leaves no file', () 
   );
   const bytes = readFileSync(path, 'utf8');
   const sandbox = bytes.split('\n')[2] as string;
-  expect(bytes).toBe(`out\nerr\n${sandbox}\ntail`);
-  expect(result.out.split(bytes)).toHaveLength(2);
+  expect(bytes).toBe(`out\nerr\n${sandbox}\ntail\n${reading(result.out, 'red')}\n`);
+  expect(result.out.split(`out\nerr\n${sandbox}\ntail`)).toHaveLength(2);
+  expect(result.out).toContain('green green; proof published\n');
   expect(existsSync(sandbox)).toBe(false);
   expect(existsSync(join(f.env.PROOF_STATE_DIR, 'logs/jobs/tasks/green'))).toBe(false);
   expect(readdirSync(join(f.env.PROOF_STATE_DIR, 'logs'))).toEqual(['jobs']);
@@ -72,6 +87,9 @@ test('serial stdout and stderr arrive live exactly once', async () => {
     expect(await child.exited).toBe(0);
     await reading;
     expect(await err).toBe('');
+    expect(out).not.toContain('host load ');
+    expect(out).toContain('green a; proof published\n');
+    expect(existsSync(join(f.env.PROOF_STATE_DIR, 'logs/jobs/tasks/a'))).toBe(false);
     for (const marker of ['live-out\n', 'live-err\n']) expect(out.split(marker)).toHaveLength(2);
   } finally {
     f.mark('release');
@@ -125,7 +143,11 @@ setInterval(() => {}, 100);`,
       omitted: 'yes',
     },
   );
-  const { child, output } = spawn(f, '--jobs', '1');
+  const child = f.repo.spawnCli(['run', '--jobs', '1'], { ...f.env, PROOF_CPUS: '64' });
+  const output = Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
   try {
     await until(() => f.has('ready'));
     child.kill('SIGTERM');
@@ -137,7 +159,9 @@ setInterval(() => {}, 100);`,
     expect(out).toContain(`; log: ${path}; artifacts: ${path.slice(0, -4)}`);
     const bytes = readFileSync(path, 'utf8');
     const sandbox = bytes.split('\n')[0] as string;
-    expect(bytes).toBe(`${sandbox}\ncat: omitted: No such file or directory\nready\nhandled\n`);
+    expect(bytes).toBe(
+      `${sandbox}\ncat: omitted: No such file or directory\nready\nhandled\n${reading(out, 'a', 'incomplete')}\n`,
+    );
     expect(existsSync(sandbox)).toBe(false);
     expect(out.split('\n').find((line) => line.startsWith('incomplete a;'))).not.toContain(
       'not delivered',
@@ -165,10 +189,13 @@ test('parallel captures separate a red from a green', () => {
       ]),
     ),
   );
-  const result = f.run('--jobs', '2');
+  const result = f.repo.cli(['run', '--jobs', '2'], { ...f.env, PROOF_CPUS: '64' });
   expect(result.code, result.err + result.out).toBe(1);
   expect(result.err).toBe('');
-  expect(readFileSync(logPath(result.out, 'red'), 'utf8')).toBe('red-outred-err');
+  expect(readFileSync(logPath(result.out, 'red'), 'utf8')).toBe(
+    `red-outred-err\n${reading(result.out, 'red')}\n`,
+  );
+  expect(result.out).toContain('green green; proof published\n');
   for (const id of ['red', 'green'])
     expect(result.out).toContain(`--- ${id}\n${id}-out${id}-err\n`);
   expect(existsSync(join(f.env.PROOF_STATE_DIR, 'logs/jobs/tasks/green'))).toBe(false);
@@ -195,7 +222,7 @@ test('each task keeps its newest ten reds and a later green preserves them', () 
   expect(existsSync(paths[0] as string)).toBe(false);
   expect(existsSync((paths[0] as string).slice(0, -4))).toBe(false);
   for (let n = 1; n < paths.length; n++) {
-    expect(readFileSync(paths[n] as string, 'utf8')).toBe(`run-${n + 1}\n`);
+    expect(`${commandBytes(readFileSync(paths[n] as string, 'utf8'))}\n`).toBe(`run-${n + 1}\n`);
     expect(readFileSync(join((paths[n] as string).slice(0, -4), 'diagnostic'), 'utf8')).toBe(
       `run-${n + 1}\n`,
     );
@@ -227,7 +254,7 @@ test('provider retention cannot prune a task with the same printed label', () =>
     expect(result.code, result.err).toBe(1);
     expect(result.out).toContain("provider 'stack' start failed: exit 1; log: ");
   }
-  expect(readFileSync(path, 'utf8')).toBe('task-diagnostic\n');
+  expect(commandBytes(readFileSync(path, 'utf8'))).toBe('task-diagnostic');
 });
 
 test('captures finalized in the same millisecond retain distinct bytes', () => {
@@ -248,7 +275,10 @@ test('captures finalized in the same millisecond retain distinct bytes', () => {
   }
   expect(paths.every((path) => path.includes('/20261031T120000123Z-'))).toBe(true);
   expect(paths[0]).not.toBe(paths[1]);
-  expect(paths.map((path) => readFileSync(path, 'utf8'))).toEqual(['first\n', 'second\n']);
+  expect(paths.map((path) => commandBytes(readFileSync(path, 'utf8')))).toEqual([
+    'first',
+    'second',
+  ]);
 });
 
 test('project and task ids remain distinct single safe path segments', () => {
@@ -272,7 +302,7 @@ test('project and task ids remain distinct single safe path segments', () => {
       const path = paths[i] as string;
       expect(path.startsWith(`${directory}/`)).toBe(true);
       expect(path.slice(directory.length + 1).split('/')).toHaveLength(3);
-      expect(readFileSync(path, 'utf8')).toBe(ids[i] as string);
+      expect(commandBytes(readFileSync(path, 'utf8'))).toBe(ids[i] as string);
     }
   }
 });
@@ -283,7 +313,9 @@ test('log finalization failure reports exit 2 while recording the actual red', (
   writeFileSync(join(f.env.PROOF_STATE_DIR, 'logs/jobs/tasks/a'), 'obstruction');
   const result = f.run();
   expect(result.code).toBe(2);
-  expect(result.out).toMatch(/red a; log failed: .*EEXIST/);
+  expect(result.out).toMatch(
+    /red a; host load \d+\.\d -> \d+\.\d on \d+ CPUs; log failed: .*EEXIST/,
+  );
   expect(result.out).not.toContain('; log:');
   expect(f.rows().map((r) => r.outcome)).toEqual(['red']);
 });
@@ -298,7 +330,7 @@ test('retained private bytes and paths never enter either store', async () => {
     const result = f.repo.cli(['run'], { ...f.env, PROOF_STORE });
     expect(result.code, result.err + result.out).toBe(1);
     const path = logPath(result.out, 'a');
-    expect(readFileSync(path, 'utf8')).toBe(`${marker}\n`);
+    expect(commandBytes(readFileSync(path, 'utf8'))).toBe(marker);
     expect(f.rows().map((r) => r.outcome)).toEqual(['red']);
     const shared = (await sql`SELECT outcome FROM results`) as { outcome: string }[];
     expect(Array.from(shared, (row) => row.outcome)).toEqual(['red']);
@@ -311,6 +343,7 @@ test('retained private bytes and paths never enter either store', async () => {
         const rows = JSON.stringify(db.query(`SELECT * FROM "${name}"`).all());
         expect(rows).not.toContain(marker);
         expect(rows).not.toContain(path);
+        expect(rows).not.toContain('host load ');
       }
     } finally {
       db.close();
@@ -320,6 +353,7 @@ test('retained private bytes and paths never enter either store', async () => {
       const rows = JSON.stringify(await sql.unsafe(`SELECT * FROM "${tablename}"`));
       expect(rows).not.toContain(marker);
       expect(rows).not.toContain(path);
+      expect(rows).not.toContain('host load ');
     }
   } finally {
     await pg.close();
@@ -341,11 +375,13 @@ test('task and provider log arguments round-trip through sh and zsh', () => {
     const directory = join(state, 'logs/jobs', kind);
     const path = join(directory, readdirSync(directory)[0] as string);
     expect(argument).toBe(`'${path.replaceAll("'", "'\"'\"'")}'`);
+    if (kind.startsWith('tasks'))
+      expect(commandBytes(readFileSync(path, 'utf8'))).toBe('task-bytes');
     for (const shell of ['sh', 'zsh']) {
       const read = Bun.spawnSync([shell, '-c', `cat ${argument}`]);
       expect(read.exitCode, read.stderr.toString()).toBe(0);
       expect(read.stdout.toString()).toBe(
-        kind.startsWith('tasks') ? 'task-bytes' : 'provider-bytes',
+        kind.startsWith('tasks') ? readFileSync(path, 'utf8') : 'provider-bytes',
       );
     }
   }
