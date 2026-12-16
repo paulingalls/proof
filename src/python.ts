@@ -141,17 +141,21 @@ function pythonScan(source: string) {
   return { imports, reason };
 }
 
-const indexes = new WeakMap<Source, Map<string, string>>();
+const indexes = new WeakMap<Source, Map<string, Set<string>>>();
 function localNames(view: Source) {
   const prior = indexes.get(view);
   if (prior) return prior;
-  const names = new Map<string, string>();
+  const names = new Map<string, Set<string>>();
+  const add = (name: string, path: string) => {
+    if (!names.has(name)) names.set(name, new Set());
+    names.get(name)?.add(path);
+  };
   for (const path of view.paths) {
     if (!path.endsWith('.py')) continue;
-    names.set(posix.basename(path, '.py'), path);
+    add(posix.basename(path, '.py'), path);
     let dir = posix.dirname(path);
     while (dir !== '.') {
-      names.set(posix.basename(dir), dir);
+      add(posix.basename(dir), dir);
       dir = posix.dirname(dir);
     }
   }
@@ -276,7 +280,13 @@ export function pythonClosure(entry: string, view: Source, roots = [posix.dirnam
         if (!module || (!edge.name.replaceAll('.', '') && !module.files.length && missingChild))
           reason ??= `${path}: import '${specifier}': unresolved relative import`;
       } else if (!module) {
-        const local = localNames(view).get(edge.name.split('.')[0] as string);
+        const candidates = localNames(view).get(edge.name.split('.')[0] as string);
+        const local = [...(candidates ?? [])].find(
+          (candidate) =>
+            !roots.some(
+              (root) => root === '.' || candidate === root || candidate.startsWith(`${root}/`),
+            ),
+        );
         if (local)
           reason ??= `${path}: import '${edge.name}': unresolved; tracked ${local} (add its root to python-path, or rename the shadowing file)`;
       }

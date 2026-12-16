@@ -61,6 +61,26 @@ export function redDiagnostics(path: string, root: string, tree: RefTree, select
     const file = relative(root, resolve(cwd, candidate));
     if (tree.files.has(file) && !selected.has(file)) omitted.add(file);
   };
+  const addRelativeModule = (specifier: string, importer: string) => {
+    const local = relative(root, importer);
+    if (
+      !isAbsolute(importer) ||
+      local === '..' ||
+      local.startsWith('../') ||
+      isAbsolute(local) ||
+      !/^\.\.?\//.test(specifier)
+    )
+      return;
+    try {
+      const file = workspaces(source(tree)).resolve(
+        relative(root, resolve(dirname(importer), specifier)),
+        new Set(),
+      );
+      if (file && tree.files.has(file) && !selected.has(file)) omitted.add(file);
+    } catch {
+      // Resolution is optional diagnostic evidence; the original red remains authoritative.
+    }
+  };
   for (const line of content.split('\n')) {
     if (filterCwd && /^\s+\S/.test(line)) {
       for (const filter of line.trim().split(/\s+/)) addPath(filter, filterCwd);
@@ -88,34 +108,21 @@ export function redDiagnostics(path: string, root: string, tree: RefTree, select
     const at = /^\s+at (\/.*)/.exec(line);
     if (at && unresolved) {
       const importer = (at[1] as string).replace(/:\d+(?::\d+)?$/, '');
-      const local = relative(root, importer);
-      if (
-        local !== '..' &&
-        !local.startsWith('../') &&
-        !isAbsolute(local) &&
-        /^\.\.?\//.test(unresolved)
-      ) {
-        try {
-          const file = workspaces(source(tree)).resolve(
-            relative(root, resolve(dirname(importer), unresolved)),
-            new Set(),
-          );
-          if (file && tree.files.has(file) && !selected.has(file)) omitted.add(file);
-        } catch {
-          // Resolution is optional diagnostic evidence; the original red remains authoritative.
-        }
-      }
+      addRelativeModule(unresolved, importer);
       unresolved = undefined;
     }
-    for (const match of line.matchAll(/Cannot find (?:module|package) (['"])(.*?)\1/g)) {
+    for (const match of line.matchAll(
+      /Cannot find (?:module|package) (['"])(.*?)\1(?: from (['"])(.*?)\3)?/g,
+    )) {
+      const specifier = match[2] ?? '';
+      if (/^\.\.?\//.test(specifier)) {
+        if (match[4]) addRelativeModule(specifier, match[4]);
+        continue;
+      }
       const resolver = workspaces(source(tree));
       for (const kind of ['import', 'require'] as const) {
         try {
-          const target = resolver.bare(
-            'package.json',
-            { specifier: match[2] ?? '', kind },
-            new Set(),
-          );
+          const target = resolver.bare('package.json', { specifier, kind }, new Set());
           if (target && tree.files.has(target) && !selected.has(target)) omitted.add(target);
         } catch {
           // Resolution is optional diagnostic evidence; the original red remains authoritative.
