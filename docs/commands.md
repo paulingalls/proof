@@ -426,6 +426,8 @@ random, reserved `PROOF_TASK_ID` environment marker. It prints
 task outcome unchanged. The marker never enters keys or stored results. Providers receive no
 task marker: their detached resources live until `stop`. macOS hides some system binaries'
 environments; those processes can escape this cleanup.
+A host-wide daemon a task starts and other tasks share (an `adb start-server`, say) inherits
+the marker and dies with the task that started it: start it from a provider without `stop` instead.
 
 A task's optional `timeout: 1` gives its command one second from spawn. Only whole seconds
 from 1 to 2147483 are accepted; any other value is a declaration error for every reader
