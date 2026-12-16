@@ -294,7 +294,9 @@ git add proof.yaml input packages/shared/package.json\n`,
   expect(run.code, run.out + run.err).toBe(0);
   expect(run.out.match(/captured-export/g)).toHaveLength(2);
   expect(run.out).not.toContain('replacement-');
-  expect(f.rows('results')).toMatchObject([
+  expect(
+    f.rows('results').sort((a, b) => String(a.task).localeCompare(String(b.task))),
+  ).toMatchObject([
     { task: 'first', outcome: 'green', commit: `${parent} (staged)` },
     { task: 'second', outcome: 'green', commit: `${parent} (staged)` },
   ]);
