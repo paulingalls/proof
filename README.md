@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.39.6"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.39.7"
 bunx proof --version
 ```
 
@@ -184,7 +184,10 @@ exempt:
   `extends` the way Bun does. An import proof can't follow, such as a computed `import()`, makes
   the task undecidable, so it always runs and says why. Text in strings, templates and comments
   is not an import. A query suffix such as `?tag` in `await import('./leaf?tag')` is dropped
-  before resolving, as Bun does; a leading `#!` line is accepted. A computed call inside a
+  before resolving, as Bun does. A template such as ``await import(`./leaf?case=${n}`)``
+  follows the literal prefix before the first `?` when that prefix contains neither `${` nor
+  a backslash; interpolation before the query stays undecidable. A leading `#!` line is
+  accepted. A computed call inside a
   template's `${}` is not seen and leaves the task decidable; literal imports there are still followed.
 
   Ordinary globs consider tracked paths and untracked paths that Git does not ignore. An ignored literal
