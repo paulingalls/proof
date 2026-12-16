@@ -2,6 +2,72 @@ import { expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { alive, fixture, killGroup, spawn, stop, task, until, wait } from './support/jobs';
 
+const escapedFiles = {
+  'escape.ts': `
+    const child = Bun.spawn([process.execPath, 'linger.ts'], {
+      detached: true, stdio: ['ignore', 'ignore', 'ignore'],
+    });
+    child.unref();
+    while (!(await Bun.file('scratch/escaped').exists())) await Bun.sleep(10);
+  `,
+  'linger.ts': `
+    await Bun.write('scratch/escaped', String(process.pid));
+    setInterval(() => {}, 1000);
+  `,
+};
+const launchEscaped = `'${process.execPath}' escape.ts`;
+function killEscaped(f: ReturnType<typeof fixture>) {
+  if (f.has('escaped')) killGroup(Number(f.read('escaped')));
+}
+
+for (const budget of [true, false]) {
+  test(`escaped task child dies after ${budget ? 'budget' : 'green exit'}`, async () => {
+    const f = fixture(
+      {
+        escaped: {
+          ...task(`${launchEscaped}; ${budget ? wait('never') : 'true'}`),
+          inputs: ['input', '*.ts'],
+          ...(budget ? { timeout: 1 } : {}),
+        },
+      },
+      {},
+      escapedFiles,
+    );
+    const { child, output } = spawn(f);
+    try {
+      await until(() => child.exitCode !== null);
+      expect(await child.exited).toBe(budget ? 1 : 0);
+      expect(alive(Number(f.read('escaped')))).toBe(false);
+      expect((await output)[0]).toContain('killed 1 processes left by escaped');
+      expect(f.rows()).toMatchObject([{ outcome: budget ? 'red' : 'green' }]);
+    } finally {
+      await stop(child).finally(() => killEscaped(f));
+    }
+  });
+}
+
+test('provider detached child survives until stop', async () => {
+  const f = fixture(
+    { observe: task('kill -0 $(cat scratch/escaped)', ['stack']) },
+    {
+      stack: {
+        start: launchEscaped,
+        stop: 'kill -0 $(cat scratch/escaped) && kill -KILL $(cat scratch/escaped)',
+      },
+    },
+    escapedFiles,
+  );
+  const { child, output } = spawn(f);
+  try {
+    await until(() => child.exitCode !== null);
+    expect(await child.exited).toBe(0);
+    await until(() => !alive(Number(f.read('escaped'))));
+    expect((await output)[0]).not.toContain('processes left by');
+  } finally {
+    await stop(child).finally(() => killEscaped(f));
+  }
+});
+
 test('budgets kill entire groups as red without cancelling other tasks', async () => {
   const f = fixture({
     over: {
@@ -41,6 +107,7 @@ test('budgets kill entire groups as red without cancelling other tasks', async (
     ).toBeGreaterThanOrEqual(1);
     expect(readdirSync(f.env.TMPDIR)).toEqual([]);
   } finally {
+    killEscaped(f);
     if (f.has('leader')) killGroup(Number(f.read('leader')));
     await stop(child).finally(() => {
       if (child.exitCode === null) child.kill('SIGKILL');
@@ -49,15 +116,20 @@ test('budgets kill entire groups as red without cancelling other tasks', async (
 });
 
 test('interrupt lets a handler finish beyond its budget and records incomplete', async () => {
-  const f = fixture({
-    active: {
-      ...task(
-        `echo $$ > scratch/leader; trap 'touch scratch/received; ${wait('release')}; touch scratch/finished; exit 0' INT; touch scratch/ready; while :; do sleep 0.01; done`,
-      ),
-      timeout: 1,
+  const f = fixture(
+    {
+      active: {
+        ...task(
+          `${launchEscaped}; echo $$ > scratch/leader; trap 'touch scratch/received; ${wait('release')}; touch scratch/finished; exit 0' INT; touch scratch/ready; while :; do sleep 0.01; done`,
+        ),
+        inputs: ['input', '*.ts'],
+        timeout: 1,
+      },
+      queued: task('touch scratch/queued'),
     },
-    queued: task('touch scratch/queued'),
-  });
+    {},
+    escapedFiles,
+  );
   const { child, output } = spawn(f, '--jobs', '1');
   try {
     await until(() => f.has('ready'));
@@ -67,12 +139,15 @@ test('interrupt lets a handler finish beyond its budget and records incomplete',
     f.mark('release');
     await until(() => child.exitCode !== null);
     expect(await child.exited).toBe(130);
+    expect(alive(Number(f.read('escaped')))).toBe(false);
+    expect((await output)[0]).toContain('killed 1 processes left by active');
     expect(f.has('finished')).toBe(true);
     expect(f.has('queued')).toBe(false);
     expect(f.rows()).toMatchObject([{ task: 'active', outcome: 'incomplete' }]);
     expect((await output).join('')).not.toContain('killed at budget');
     expect(readdirSync(f.env.TMPDIR)).toEqual([]);
   } finally {
+    killEscaped(f);
     if (f.has('leader')) killGroup(Number(f.read('leader')));
     await stop(child).finally(() => {
       if (child.exitCode === null) child.kill('SIGKILL');

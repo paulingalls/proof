@@ -263,7 +263,7 @@ export function declarations(tree: RefTree, working = false) {
       }
       if (env?.some((name) => name.includes(':')))
         throw new Error(`${label}: env name must not contain ':'`);
-      for (const name of ['PROOF_LANE_SLOT', 'PROOF_RUN_PID'])
+      for (const name of ['PROOF_LANE_SLOT', 'PROOF_RUN_PID', 'PROOF_TASK_ID'])
         if (env?.includes(name)) throw new Error(`${label}: ${name} is reserved`);
       const artifacts =
         'artifacts' in task ? filePatterns(task.artifacts, `${label} artifacts`) : undefined;

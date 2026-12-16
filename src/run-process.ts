@@ -15,6 +15,27 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0) {
   }
 }
 
+async function killMarkedProcesses(marker: string) {
+  const table = Bun.spawn(['ps', '-axEww', '-o', 'pid=,command='], {
+    stdout: 'pipe',
+    stderr: 'inherit',
+  });
+  const rows = await new Response(table.stdout).text();
+  if ((await table.exited) !== 0) throw new Error('failed to read task process table');
+  const killed: number[] = [];
+  for (const row of rows.split('\n')) {
+    if (!row.split(/\s+/).includes(`PROOF_TASK_ID=${marker}`)) continue;
+    const pid = Number(row.trim().split(/\s+/)[0]);
+    try {
+      process.kill(pid, 'SIGKILL');
+      killed.push(pid);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    }
+  }
+  return killed.length;
+}
+
 export class RunProcesses {
   interrupted: 'SIGINT' | 'SIGTERM' | 'SIGHUP' | undefined;
   aborted = false;
@@ -78,6 +99,7 @@ export class RunProcesses {
   ) {
     if (this.cancelled && !stopping) return { code: 1, signal: 'SIGKILL' as const };
     const capture = identity ? new Capture(identity) : undefined;
+    const marker = identity?.kind === 'tasks' ? crypto.randomUUID() : undefined;
     let child: ReturnType<typeof Bun.spawn> | undefined;
     let completed = false;
     let budgetKilled = false;
@@ -86,7 +108,7 @@ export class RunProcesses {
       child = Bun.spawn(['sh', '-c', command], {
         detached: true,
         cwd,
-        env,
+        env: marker ? { ...env, PROOF_TASK_ID: marker } : env,
         stdout: capture?.fd ?? 'inherit',
         stderr: capture?.fd ?? 'inherit',
       });
@@ -108,6 +130,10 @@ export class RunProcesses {
       // A shell may exit before its foreground child has finished handling the signal.
       if (budgetKilled || (this.cancelled && (!stopping || this.hangupAt !== undefined)))
         while (signalGroup(child.pid, 0)) await Bun.sleep(10);
+      if (marker) {
+        const count = await killMarkedProcesses(marker);
+        if (count) console.log(`killed ${count} processes left by ${identity?.task}`);
+      }
       completed = true;
       return { code, signal: child.signalCode, capture, budgetKilled };
     } finally {
