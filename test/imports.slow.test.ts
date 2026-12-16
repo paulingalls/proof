@@ -136,7 +136,7 @@ test('computed calls and unresolved imports are undecidable with file and expres
   for (const [code, word] of [
     ['const x = <div/>; require(name)', 'name'],
     ['import(name)', 'name'],
-    ['import(`./${name}?x`)', '`./${name}?x`'],
+    [`import(\`./\${name}?x\`)`, `\`./\${name}?x\``],
     ["const s = `require(other)`; const t = 'import(other)';\nimport(name)", 'name'],
     ["require('./lib/' + name)", "'./lib/' + name"],
     [`import(\`./\${name}\`)`, `\${name}`],
@@ -437,7 +437,7 @@ test('import-looking strings and templates add no edges', () => {
 test('type-only forms keep edges without breaking type identifiers or aliases', () => {
   const codes = [
     "await import('./leaf?tag');",
-    'await import(`./leaf?case=${n}`);',
+    `await import(\`./leaf?case=\${n}\`);`,
     "await import('@ws/lib?tag');",
     "export type A = import('./leaf').T;",
     `const s = \`\${import('./leaf')}\`;`,

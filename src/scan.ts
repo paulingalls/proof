@@ -75,8 +75,11 @@ function supplement(text: string, loader: Loader) {
     );
   };
   function add(value: string, kind: Edge['kind']) {
-    if (value.includes('\\') || value.includes('${')) reason ??= `ambiguous import ${value}`;
-    else edges.push({ specifier: value.slice(1, -1), kind });
+    const query = value.startsWith('`') ? value.indexOf('?') : -1;
+    const specifier = query < 0 ? value.slice(1, -1) : value.slice(1, query);
+    if (specifier.includes('\\') || specifier.includes('${'))
+      reason ??= `ambiguous import ${value}`;
+    else edges.push({ specifier, kind });
   }
   let ranges: [number, number][] | undefined;
   for (const match of text.matchAll(call())) {
