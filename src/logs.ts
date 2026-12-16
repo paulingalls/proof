@@ -230,6 +230,7 @@ export class Capture {
   finish(
     outcome: 'green' | 'red' | 'incomplete',
     sandbox?: { root: string; patterns: string[] },
+    finalLine?: string,
   ): LogResult {
     let path: string | undefined;
     let artifacts: string | undefined;
@@ -237,6 +238,17 @@ export class Capture {
     try {
       if (outcome === 'green') unlinkSync(this.path);
       else {
+        if (finalLine !== undefined) {
+          const fd = openSync(this.path, 'r+');
+          try {
+            const size = fstatSync(fd).size;
+            const last = Buffer.alloc(1);
+            if (size) readSync(fd, last, 0, 1, size - 1);
+            writeSync(fd, `${size && last[0] !== 10 ? '\n' : ''}${finalLine}\n`, size);
+          } finally {
+            closeSync(fd);
+          }
+        }
         const directory = join(
           this.root,
           segment(this.identity.project),

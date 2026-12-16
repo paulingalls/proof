@@ -197,7 +197,7 @@ test('parallel captures separate a red from a green', () => {
   );
   expect(result.out).toContain('green green; proof published\n');
   for (const id of ['red', 'green'])
-    expect(result.out).toContain(`--- ${id}\n${id}-out${id}-err\n`);
+    expect(result.out.split(`--- ${id}\n${id}-out${id}-err\n`)).toHaveLength(2);
   expect(existsSync(join(f.env.PROOF_STATE_DIR, 'logs/jobs/tasks/green'))).toBe(false);
   expect(readdirSync(join(f.env.PROOF_STATE_DIR, 'logs'))).toEqual(['jobs']);
 });
