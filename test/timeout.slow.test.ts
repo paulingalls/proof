@@ -41,8 +41,7 @@ for (const budget of [true, false]) {
       expect((await output)[0]).toContain('killed 1 processes left by escaped');
       expect(f.rows()).toMatchObject([{ outcome: budget ? 'red' : 'green' }]);
     } finally {
-      await stop(child);
-      killEscaped(f);
+      await stop(child).finally(() => killEscaped(f));
     }
   });
 }
@@ -65,8 +64,7 @@ test('provider detached child survives until stop', async () => {
     await until(() => !alive(Number(f.read('escaped'))));
     expect((await output)[0]).not.toContain('processes left by');
   } finally {
-    await stop(child);
-    killEscaped(f);
+    await stop(child).finally(() => killEscaped(f));
   }
 });
 

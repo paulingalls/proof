@@ -15,6 +15,38 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0) {
   }
 }
 
+async function killMarkedProcesses(marker: string) {
+  const table = Bun.spawn(['ps', '-axEww', '-o', 'pid=,command='], {
+    stdout: 'pipe',
+    stderr: 'inherit',
+  });
+  const rows = await new Response(table.stdout).text();
+  if ((await table.exited) !== 0) throw new Error('failed to read task process table');
+  const killed: number[] = [];
+  for (const row of rows.split('\n')) {
+    if (!row.split(/\s+/).includes(`PROOF_TASK_ID=${marker}`)) continue;
+    const pid = Number(row.trim().split(/\s+/)[0]);
+    try {
+      process.kill(pid, 'SIGKILL');
+      killed.push(pid);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    }
+  }
+  for (const pid of killed) {
+    for (;;) {
+      try {
+        process.kill(pid, 0);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+        break;
+      }
+      await Bun.sleep(10);
+    }
+  }
+  return killed.length;
+}
+
 export class RunProcesses {
   interrupted: 'SIGINT' | 'SIGTERM' | 'SIGHUP' | undefined;
   aborted = false;
@@ -110,36 +142,8 @@ export class RunProcesses {
       if (budgetKilled || (this.cancelled && (!stopping || this.hangupAt !== undefined)))
         while (signalGroup(child.pid, 0)) await Bun.sleep(10);
       if (marker) {
-        const table = Bun.spawn(['ps', '-axEww', '-o', 'pid=,command='], {
-          stdout: 'pipe',
-          stderr: 'inherit',
-        });
-        const rows = await new Response(table.stdout).text();
-        if ((await table.exited) !== 0) throw new Error('failed to read task process table');
-        const killed: number[] = [];
-        for (const row of rows.split('\n')) {
-          if (!row.split(/\s+/).includes(`PROOF_TASK_ID=${marker}`)) continue;
-          const pid = Number(row.trim().split(/\s+/)[0]);
-          try {
-            process.kill(pid, 'SIGKILL');
-            killed.push(pid);
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-          }
-        }
-        for (const pid of killed) {
-          for (;;) {
-            try {
-              process.kill(pid, 0);
-            } catch (error) {
-              if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-              break;
-            }
-            await Bun.sleep(10);
-          }
-        }
-        if (killed.length)
-          console.log(`killed ${killed.length} processes left by ${identity?.task}`);
+        const count = await killMarkedProcesses(marker);
+        if (count) console.log(`killed ${count} processes left by ${identity?.task}`);
       }
       completed = true;
       return { code, signal: child.signalCode, capture, budgetKilled };
