@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.39.7
+
+- A template-literal import whose `${…}` appears only after its first `?`, such as
+  `` import(`../api?case=${n}`) ``, follows its literal prefix instead of reading ambiguous.
+
 ## 0.39.6
 
 - Import closures drop a `?…` suffix before resolving a literal relative or bare
