@@ -453,11 +453,11 @@ the budget and the task records incomplete with exit 129/130/143. Timers are cle
 input bytes as usual.
 
 For example, a timed `over` task beside an untimed task and two quick tasks,
-with a fixture `PROOF_CPUS` override, produced:
+run with `PROOF_CPUS=16`, produced:
 
 ```text
 progress: 1/4 done; green 0, red 1, incomplete 0, proven 0, unreached 0; task over
-red over; killed at budget after 1 seconds; host load 14.7 -> 14.6 on 9007199254740991 CPUs; log: /absolute/state/logs/jobs/tasks/over/<timestamp>-<uuid>-<key>-red.log
+red over; killed at budget after 1 seconds; host load 14.7 -> 14.6 on 16 CPUs; log: /absolute/state/logs/jobs/tasks/over/<timestamp>-<uuid>-<key>-red.log
 summary: green 2, red 2, incomplete 0, proven 0, unreached 0
 ```
 
