@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.6
+
+- Import closures drop a `?…` suffix before resolving a literal relative or bare
+  specifier, as Bun does, so `import('./x?tag')` follows `./x`; `#…` is unchanged.
+  A traced file starting with a `#!` line now parses instead of reading undecidable.
+
 ## 0.39.5
 
 - Unavailable dimensions report their exit status or signal. A dimension command that hangs
