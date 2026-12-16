@@ -1,5 +1,7 @@
+import { loadavg } from 'node:os';
 import type { Task } from './declarations';
 import type { RefTree } from './git';
+import { hostCapacity } from './host-cpu';
 import { selection } from './key';
 import { logSuffix, notDelivered, redDiagnostics } from './logs';
 import { BASE_ENV, type Providers } from './providers';
@@ -82,6 +84,8 @@ export async function runAttempt({
     Object.assign(env, providers.environment(task.needs ?? [], slot));
     if (slot !== undefined) env.PROOF_LANE_SLOT = String(slot);
     const started = performance.now();
+    const capacity = hostCapacity();
+    const startLoad = loadavg()[0] as number;
     const result = await processes.execute(
       task.run,
       sandbox.path,
@@ -90,6 +94,7 @@ export async function runAttempt({
       { project, kind: 'tasks', task: id, key, live },
       task.timeout,
     );
+    const endLoad = loadavg()[0] as number;
     outcome = processes.cancelled
       ? 'incomplete'
       : result.budgetKilled
@@ -100,8 +105,16 @@ export async function runAttempt({
             ? 'green'
             : 'red';
     seconds = (performance.now() - started) / 1000;
+    const reading =
+      result.capture && outcome !== 'green'
+        ? `host load ${startLoad.toFixed(1)} -> ${endLoad.toFixed(1)} on ${capacity} CPUs`
+        : undefined;
     const retained =
-      result.capture?.finish(outcome, { root: sandbox.root, patterns: task.artifacts ?? [] }) ?? {};
+      result.capture?.finish(
+        outcome,
+        { root: sandbox.root, patterns: task.artifacts ?? [] },
+        reading,
+      ) ?? {};
     if (retained.error) logFailed();
     const hints =
       outcome === 'red' && retained.path
@@ -114,6 +127,7 @@ export async function runAttempt({
         : '') +
       notDelivered(omitted) +
       (hints.git ? '; the sandbox is not a git checkout' : '') +
+      (reading ? `; ${reading}` : '') +
       logSuffix(retained);
   }
   return { outcome, seconds, unbuilt, log, omitted, delivered };

@@ -164,7 +164,18 @@ Displayed task, artifact and provider log paths are shell arguments: safe paths 
 paths with spaces, parentheses or other shell metacharacters print in single quotes, with
 embedded apostrophes escaped as `'"'"'`. Paste the argument after `cat` in sh or zsh.
 An unterminated task output gets a display newline so progress starts on its own line;
-retained log bytes stay unchanged.
+the original command bytes are preserved in the retained log, followed by a separated
+final diagnostic line.
+
+Executed red and incomplete tasks, in serial and parallel modes, append
+`; host load <start> -> <end> on <C> CPUs` before `; log:` (or `; log failed:`),
+after any budget or diagnostic hints. The readings are the one-minute host load,
+with one decimal, sampled just before and after task execution. Capacity is
+`PROOF_CPUS` when set, otherwise the host's available parallelism, including at `--jobs 1`.
+The retained task log ends with the identical `host load <start> -> <end> on <C> CPUs`
+line and a newline; a separator newline is added only if the command's nonempty output
+lacks one. This trailer is not displayed as command output. Green output and provider
+and generator log contents are unchanged; host load is not stored in either proof store.
 
 A red task's summary can append `; not delivered: omitted` before its log path when
 an explicit missing-file diagnostic names a tracked path outside that task's selection.
@@ -441,11 +452,12 @@ the budget and the task records incomplete with exit 129/130/143. Timers are cle
 `timeout` does not enter keys, except that editing a selected declaration file changes its
 input bytes as usual.
 
-For example, a timed `over` task beside an untimed task and two quick tasks produced:
+For example, a timed `over` task beside an untimed task and two quick tasks,
+run with `PROOF_CPUS=16`, produced:
 
 ```text
-progress: 2/4 done; green 1, red 1, incomplete 0, proven 0, unreached 0; task over
-red over; killed at budget after 1 seconds; log: /absolute/state/logs/jobs/tasks/over/<timestamp>-<uuid>-<key>-red.log
+progress: 1/4 done; green 0, red 1, incomplete 0, proven 0, unreached 0; task over
+red over; killed at budget after 1 seconds; host load 14.7 -> 14.6 on 16 CPUs; log: /absolute/state/logs/jobs/tasks/over/<timestamp>-<uuid>-<key>-red.log
 summary: green 2, red 2, incomplete 0, proven 0, unreached 0
 ```
 

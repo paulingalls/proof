@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.39.10
+
+- A red or incomplete task's result line ends its reasons with
+  `; host load <start> -> <end> on <C> CPUs`: the one-minute load average just before and
+  just after its command, and the CPU capacity (`PROOF_CPUS` or the host's parallelism).
+  The retained log's last line carries the same reading. Green lines are unchanged (#104).
+
 ## 0.39.9
 
 - A Python import closure no longer treats a tracked module inside a `python-path` root, such
