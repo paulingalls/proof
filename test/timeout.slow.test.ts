@@ -94,7 +94,7 @@ test('budgets kill entire groups as red without cancelling other tasks', async (
       /red over; killed at budget after 1 seconds; (host load \d+\.\d -> \d+\.\d on \d+ CPUs); log: (.*)\n/,
     );
     expect(load, out).not.toBeNull();
-    expect(readFileSync(load?.[2] as string, 'utf8')).toEndWith(`${load?.[1]}\n`);
+    expect(readFileSync(load?.[2] as string, 'utf8')).toBe(`${load?.[1]}\n`);
     expect(out).toMatch(
       /^progress: [12]\/4 done; green [01], red 1, incomplete 0, proven 0, unreached 0; task over$/m,
     );
