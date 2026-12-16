@@ -484,8 +484,10 @@ test('type-only forms keep edges without breaking type identifiers or aliases', 
   );
   const env = state();
   const before = plan(r, env);
-  for (const row of before)
+  for (const row of before) {
+    expect(row.reason).toBe('no proof for key');
     expect(row.key, codes[Number(row.task.slice(4))]).toMatch(/^[a-f0-9]{64}$/);
+  }
   r.commit({
     'src/leaf.ts':
       '#!/usr/bin/env bun\nexport type T = string; export type U = T; export default 2;',
