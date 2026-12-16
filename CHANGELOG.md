@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.39.8
+
+- On macOS, when a task command ends (green, red, budget or interrupt), proof kills processes
+  it left behind that escaped its process group, such as Playwright's `webServer`, and prints
+  `killed <n> processes left by <task>`. Outcomes are unchanged; providers are not swept.
+  `PROOF_TASK_ID` is reserved in task `env`.
+
 ## 0.39.7
 
 - A template-literal import whose `${…}` appears only after its first `?`, such as
