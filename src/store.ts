@@ -1,3 +1,7 @@
+import { lookup, type Proof } from './store-proof';
+
+export { lookup } from './store-proof';
+
 import { redacted, storeConfig } from './config';
 import { postgres, UnreachableStore } from './postgres';
 import { sqlite, sqlitePath } from './sqlite';
@@ -13,14 +17,6 @@ export interface Backend {
   close(): Promise<void>;
   remote: boolean;
 }
-type Proof = {
-  result_id: number | string;
-  commit: string;
-  host: string;
-  finished_at: string;
-  red_commit: string | null;
-  red_host: string | null;
-};
 
 export function localDay(date = new Date()) {
   return `${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -450,31 +446,4 @@ export class Store {
       throw result.reason;
     }
   }
-}
-
-export async function lookup(
-  project: string,
-  task: string,
-  key: string,
-  query: Query,
-  local: boolean,
-) {
-  const [proof] = await query<Proof>(
-    `
-      SELECT p.result_id, r."commit", r.host, r.finished_at,
-        ${local ? 'COALESCE(red."commit", o.red_commit)' : 'red."commit"'} AS red_commit,
-        ${local ? 'COALESCE(red.host, o.red_host)' : 'red.host'} AS red_host
-      FROM proofs p JOIN results r
-      ON r.id = p.result_id AND r.project = p.project AND r.task = p.task
-      LEFT JOIN contradictions c ON c.project = p.project AND c.task = p.task AND c.key = p.key
-        AND c.green_result = p.result_id AND c.deleted_proof = 0
-      LEFT JOIN results red ON red.id = c.red_result
-      ${local ? 'LEFT JOIN observed_contests o ON o.result_id = p.result_id' : ''}
-      WHERE p.project = ? AND p.task = ? AND p.key = ?
-    `,
-    project,
-    task,
-    key,
-  );
-  return proof;
 }
