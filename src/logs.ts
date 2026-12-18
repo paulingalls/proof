@@ -45,6 +45,26 @@ export function logSuffix(result: LogResult) {
       : '';
 }
 
+export function newestRedLog(project: string, task: string, key: string) {
+  const directory = logDirectory(resolve(statePath(), 'logs'), project, 'tasks', task);
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
+    throw error;
+  }
+  const name = names
+    .filter((name) => name.endsWith(`-${key.slice(0, 8)}-red.log`))
+    .sort()
+    .at(-1);
+  return name ? logSuffix({ path: join(directory, name) }) : '';
+}
+
+function logDirectory(root: string, project: string, kind: string, task: string) {
+  return join(root, segment(project), kind, segment(task));
+}
+
 export function redDiagnostics(path: string, root: string, tree: RefTree, selected: Set<string>) {
   let content: string;
   try {
@@ -249,11 +269,11 @@ export class Capture {
             closeSync(fd);
           }
         }
-        const directory = join(
+        const directory = logDirectory(
           this.root,
-          segment(this.identity.project),
+          this.identity.project,
           this.identity.kind,
-          segment(this.identity.task),
+          this.identity.task,
         );
         mkdirSync(directory, { recursive: true, mode: 0o700 });
         const timestamp = new Date().toISOString().replace(/[-:.]/g, '');

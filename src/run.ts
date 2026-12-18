@@ -14,7 +14,7 @@ import { localDay, Store } from './store';
 import { pricesFor } from './timing';
 
 export const runUsage =
-  'usage: proof run [--fresh | --staged | --since <ref>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>]';
+  'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>]';
 
 export async function run(args: string[]) {
   const strictInputs = args.includes('--strict-inputs');
@@ -22,6 +22,7 @@ export async function run(args: string[]) {
   args = args.filter((arg) => arg !== '--strict-inputs');
   let mode: string | undefined;
   let sinceRef: string | undefined;
+  let rerunReason: string | undefined;
   let jobs = availableParallelism();
   let set: string | undefined;
   let requested: string[] = [];
@@ -35,12 +36,16 @@ export async function run(args: string[]) {
       mode = arg;
       if (arg !== '--since') continue;
     }
-    if (arg === '--since' || arg === '--jobs' || arg === '--set') {
+    if (arg === '--since' || arg === '--jobs' || arg === '--set' || arg === '--rerun-red') {
       const value = args[++i];
       if (!value || value.startsWith('-')) throw new Error(runUsage);
       if (arg === '--since') sinceRef = value;
       else if (arg === '--set') set = value;
-      else {
+      else if (arg === '--rerun-red') {
+        if (!value.trim() || /[\r\n]/.test(value) || [...value].length > 200)
+          throw new Error(runUsage);
+        rerunReason = value;
+      } else {
         jobs = Number(value);
         if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(jobs)) throw new Error(runUsage);
       }
@@ -51,6 +56,7 @@ export async function run(args: string[]) {
       break;
     } else throw new Error(runUsage);
   }
+  if (mode === '--fresh' && rerunReason !== undefined) throw new Error(runUsage);
   const capacity = hostCapacity();
   const fresh = mode === '--fresh';
   const staged = mode === '--staged';
@@ -159,6 +165,7 @@ export async function run(args: string[]) {
         undefined,
         fresh,
         since,
+        rerunReason,
       );
       cpu?.check();
       preview.set(id, renderDecision(row));
@@ -226,6 +233,7 @@ export async function run(args: string[]) {
           fresh,
           strictInputs,
           since,
+          rerunReason,
           live: jobs === 1,
           logFailed: () => {
             logFailed = true;

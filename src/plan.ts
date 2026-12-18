@@ -4,6 +4,7 @@ import { generate } from './generate';
 import { dirtyPaths, RefTree, resolveRef } from './git';
 import { source } from './imports';
 import { key, selection } from './key';
+import { newestRedLog } from './logs';
 import { inspectLinks } from './sandbox';
 import { localDay, Store } from './store';
 import { estimate, format, pricesFor } from './timing';
@@ -129,6 +130,7 @@ export async function decide(
   inspection = inspectTaskLinks(decl, tree, dirty),
   fresh = false,
   since?: Since,
+  rerunReason?: string,
 ) {
   const links = [
     ...(inspection.trusted.length ? [`trusted links: ${inspection.trusted.join(', ')}`] : []),
@@ -138,8 +140,14 @@ export async function decide(
     .join('');
   const decision = await decideProof();
   return {
+    rerunReason: undefined as string | undefined,
     ...decision,
-    reason: decision.reason + links,
+    reason:
+      decision.reason +
+      links +
+      (decision.state === 'REFUSED' && 'key' in decision
+        ? newestRedLog(project, task, decision.key)
+        : ''),
     ...(decision.state === 'RUN' && decl.needs?.length ? { providers: decl.needs } : {}),
   };
   async function decideProof() {
@@ -150,33 +158,39 @@ export async function decide(
       return { task, state: 'RUN', reason: `undecidable: ${current.reason}` };
     const identity = { task, key: current.key };
     if (inspection.escapes.length) return { ...identity, state: 'RUN', reason: 'untrusted links' };
-    if (fresh) return { ...identity, state: 'RUN', reason: 'fresh execution requested' };
-    const proof = await store.proof(project, task, current.key);
-    if (proof?.red_commit)
-      return {
-        ...identity,
-        state: 'RUN',
-        reason: `contested: red at ${proof.red_commit} on ${proof.red_host} after green`,
-      };
-    if (proof)
+    const proof = fresh ? undefined : await store.proof(project, task, current.key);
+    if (proof && !proof.red_commit)
       return {
         ...identity,
         state: 'PROVEN',
         reason: `proven at ${proof.commit} on ${proof.host} ${proof.finished_at}`,
       };
-    const comparison = since?.compare(task, current.key) ?? {
-      state: 'RUN',
-      reason: 'no proof for key',
-    };
+    const comparison = fresh
+      ? { state: 'RUN', reason: 'fresh execution requested' }
+      : proof?.red_commit
+        ? {
+            state: 'RUN',
+            reason: `contested: red at ${proof.red_commit} on ${proof.red_host} after green`,
+          }
+        : (since?.compare(task, current.key) ?? { state: 'RUN', reason: 'no proof for key' });
     if (comparison.state === 'UNREACHED') return { ...identity, ...comparison };
     const newest = await store.newestResult(project, task, current.key);
-    if (newest?.outcome === 'red')
+    if (newest?.outcome === 'red' && !fresh && !proof && rerunReason === undefined)
       return {
         ...identity,
         state: 'REFUSED',
         reason: `no input changed since red at ${newest.commit} on ${newest.host} ${newest.finished_at}`,
       };
-    return { ...identity, ...comparison };
+    return {
+      ...identity,
+      ...comparison,
+      rerunReason:
+        newest?.outcome === 'red'
+          ? fresh
+            ? 'fresh: scheduled fresh run'
+            : rerunReason
+          : undefined,
+    };
   }
 }
 

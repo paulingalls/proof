@@ -10,7 +10,7 @@ function logPath(out: string, id: string, outcome = 'red') {
     .split('\n')
     .find((line) => line.startsWith(`${outcome} ${id};`) && line.includes('; log: '));
   expect(line, out).toBeDefined();
-  const path = line?.split('; log: ')[1]?.split('; artifacts: ')[0];
+  const path = line?.split('; log: ')[1]?.split('; artifacts: ')[0]?.split('; rerun of red: ')[0];
   if (!path) throw new Error(`missing log path: ${out}`);
   expect(isAbsolute(path)).toBe(true);
   expect(path).toMatch(new RegExp(`-${outcome}\\.log$`));
@@ -214,7 +214,7 @@ test('each task keeps its newest ten reds and a later green preserves them', () 
   const paths: string[] = [];
   for (let n = 1; n <= 11; n++) {
     f.repo.write('scratch/control', `run-${n}\n`);
-    const result = f.run('--tasks', 'a');
+    const result = f.run(...(n > 1 ? ['--rerun-red', 'inspect retention'] : []), '--tasks', 'a');
     expect(result.code).toBe(1);
     paths.push(logPath(result.out, 'a'));
   }
@@ -239,7 +239,7 @@ test('each task keeps its newest ten reds and a later green preserves them', () 
     ).size,
   ).toBe(1);
   f.mark('succeed');
-  expect(f.run('--tasks', 'a').code).toBe(0);
+  expect(f.run('--rerun-red', 'verify recovery', '--tasks', 'a').code).toBe(0);
   expect(readdirSync(join(f.env.PROOF_STATE_DIR, 'logs/jobs/tasks/a'))).toHaveLength(20);
 });
 
@@ -266,10 +266,13 @@ test('captures finalized in the same millisecond retain distinct bytes', () => {
   const paths: string[] = [];
   for (const diagnostic of ['first', 'second']) {
     f.repo.write('scratch/control', `${diagnostic}\n`);
-    const result = f.repo.cli(['run'], {
-      ...f.env,
-      BUN_OPTIONS: `--preload=${join(f.repo.path, 'scratch/clock.ts')}`,
-    });
+    const result = f.repo.cli(
+      ['run', ...(diagnostic === 'second' ? ['--rerun-red', 'inspect capture'] : [])],
+      {
+        ...f.env,
+        BUN_OPTIONS: `--preload=${join(f.repo.path, 'scratch/clock.ts')}`,
+      },
+    );
     expect(result.code, result.err).toBe(1);
     paths.push(logPath(result.out, 'a'));
   }

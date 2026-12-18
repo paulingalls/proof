@@ -241,3 +241,18 @@ for (const flag of ['assume-unchanged', 'skip-worktree']) {
     });
   }
 }
+
+test('the exempt contested execution deletes proof on red and the next selection refuses', () => {
+  const { repo, env, record, db, proof } = setup();
+  record('red');
+  const second = repo.cli(['run', '--jobs', '1'], env);
+  expect(second.code).toBe(1);
+  expect(second.out).toContain('RUN lint: contested:');
+  expect(second.out).toContain('red lint');
+  expect(proof()).toEqual([]);
+  const before = db.query('SELECT id FROM results').all();
+  const refused = repo.cli(['run'], env);
+  expect(refused.code).toBe(1);
+  expect(refused.out).toContain('REFUSED lint: no input changed since red at');
+  expect(db.query('SELECT id FROM results').all()).toEqual(before);
+});

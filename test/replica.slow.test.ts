@@ -432,3 +432,34 @@ for (const failure of ['schema', 'authentication', 'query']) {
     }
   });
 }
+
+test('newest eligible result reads shared history without importing and compares both clocks', async () => {
+  const { repo, a, b, sql, record } = await setup();
+  record('red');
+  const remoteOnly = repo.cli(['plan'], b);
+  expect(remoteOnly.out).toContain('REFUSED lint');
+  const empty = new Database(join(b.PROOF_STATE_DIR, 'proof.db'));
+  try {
+    expect(empty.query('SELECT * FROM results').all()).toEqual([]);
+  } finally {
+    empty.close();
+  }
+  const db = new Database(join(a.PROOF_STATE_DIR, 'proof.db'));
+  try {
+    await sql`UPDATE results SET outcome = 'green', finished_at = '2026-01-01'`;
+    db.exec("UPDATE results SET finished_at = '2026-02-01'");
+    expect(repo.cli(['plan'], a).out).toContain('REFUSED lint');
+    await sql`UPDATE results SET finished_at = '2026-03-01'`;
+    expect(repo.cli(['plan'], a).out).toContain('RUN lint: no proof for key');
+    postgres.stop();
+    try {
+      const offline = repo.cli(['plan'], a);
+      fallback(offline);
+      expect(offline.out).toContain('REFUSED lint');
+    } finally {
+      await postgres.restart();
+    }
+  } finally {
+    db.close();
+  }
+});

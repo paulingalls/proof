@@ -301,7 +301,7 @@ test('another clone observes a super deletion and remembers it offline', async (
   expect(red.code).toBe(1);
   expect(red.out).toContain('deleted proof shared task');
   expect(red.out).not.toContain('deleted proof local');
-  expect(f.cli('plan').out).toContain('RUN task');
+  expect(f.cli('plan').out).toContain('REFUSED task');
   expect(f.rows('results')).toHaveLength(1);
   expect(f.rows('proofs')).toHaveLength(1);
   expect(await database.sql`SELECT * FROM proofs`).toHaveLength(0);
@@ -332,7 +332,7 @@ test('offline fresh red deletes locally and vetoes a still-green remote until cl
     expect(red.err.match(/using this machine/g)).toHaveLength(1);
     expect(f.rows('proofs')).toEqual([]);
     expect(f.rows('contradictions')).toMatchObject([{ kind: 'super', deleted_proof: 1 }]);
-    expect(f.cli('plan').out).toContain('RUN task');
+    expect(f.cli('plan').out).toContain('REFUSED task');
   } finally {
     await postgres.restart();
   }
@@ -396,5 +396,39 @@ test('lost shared commit reports local deletion only and preserves its veto', as
     child.kill('SIGKILL');
     await child.exited;
     await done;
+  }
+});
+
+test('fresh annotates red reruns, including contested reds, in both stores', async () => {
+  const database = await postgres.database();
+  const f = fixture(database.PROOF_STORE);
+  f.commit({
+    red: { run: 'true', inputs: ['input'] },
+    contested: { run: 'true', inputs: ['input'] },
+    first: { run: 'true', inputs: ['input'] },
+  });
+  f.seed('red', 'red');
+  f.seed('contested');
+  f.seed('contested', 'red');
+  const result = f.cli('run', '--fresh', '--jobs', '1');
+  expect(result.code).toBe(0);
+  for (const id of ['red', 'contested'])
+    expect(result.out).toContain(
+      `green ${id}; proof published; shared; rerun of red: fresh: scheduled fresh run\n`,
+    );
+  const db = new Database(join(f.env.PROOF_STATE_DIR, 'proof.db'));
+  try {
+    const expected = ['red', 'contested', 'first'].map((task) => ({
+      task,
+      rerun_reason: task === 'first' ? null : 'fresh: scheduled fresh run',
+    }));
+    expect(
+      db.query('SELECT task, rerun_reason FROM results WHERE id > 3 ORDER BY id').all(),
+    ).toEqual(expected);
+    expect(
+      await database.sql`SELECT task, rerun_reason FROM results WHERE id > 3 ORDER BY id`,
+    ).toEqual(expected);
+  } finally {
+    db.close();
   }
 });

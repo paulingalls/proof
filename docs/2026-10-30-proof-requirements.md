@@ -227,9 +227,16 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   - `proof flakes` ranks tasks by contradictions.
   - A flake is re-run alone; never serialise a whole tier for one flake.
   - Logs stay on the machine: they may hold private data, so they never reach either store (R13).
+  - **Amendment, Paul, 2026-12-17:** once no proof remains, a newest clean red at the
+    unchanged key is REFUSED. The contested execution above stays exempt. Only clean
+    green/red history counts; incomplete and manual results contest nothing, so a clean
+    red followed only by incomplete results stays REFUSED. Dirty or undecidable keys run.
 - **R10. The super test is the backstop.** It runs every task fresh, and records each task's result
   independently so one red doesn't hide others. A fresh red against a stored green for the same key deletes
   that green everywhere and records a contradiction. Its greens publish proofs under R8, like any other run.
+  - **Amendment, Paul, 2026-12-17:** `--fresh` is exempt from unchanged-red refusal.
+    When it reruns a red key, its result stores `fresh: scheduled fresh run` as rerun_reason.
+    Consumer run-set names grant no exemption; those sets must use `--fresh`.
 - **R11. Running-stack reuse is modelled.** A run brings the stack up once for all its stack tasks. A stack
   already running is reused only if its identity matches the current tree's.
   - Paul, 2026-11-01: a provider declaring `lane:` starts once per slot in use; a provider
@@ -256,6 +263,9 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     result. This is a scoped exception for dimension stdout declaring facts, not general command
     output. A dimension must not print a secret, even when reading ambient env. Task env values,
     dotenv values, logs and general command output remain excluded; never env values.
+  - **Amendment, Paul, 2026-12-17:** an explicit `--rerun-red "<reason>"` permits an
+    unchanged-red rerun. Its one-line reason (nonblank, at most 200 Unicode code points)
+    is shared result metadata in nullable `results.rerun_reason`; logs remain local.
 - **R14. A local fallback.** Each machine keeps a local SQLite replica of its own results. When the store is
   unreachable, `plan` falls back to that machine's own proofs, otherwise runs everything, and says so loudly.
 - **R15. The store absorbs the history** that app-a scatters today: per-task timings, flake history,
@@ -269,6 +279,12 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   - `why <task>` shows the key's parts and which inputs changed since the newest proof
   - `run` exits nonzero on red or interruption, not on undecidable alone: it runs in commit hooks, where the
     tree is dirty by default, so an undecidable task that ran green is reported, never failed (Paul, 2026-10-30).
+  - **Amendment, Paul, 2026-12-17:** REFUSED appears in plan and status. Run starts
+    nothing and records nothing for a refusal, continues the selection, exits nonzero and
+    counts refused separately from red. The reason names the red's commit, host and time,
+    plus the newest retained matching local red log when present. Plan counts REFUSED;
+    `--since` UNREACHED wins. `--rerun-red` does not force PROVEN or UNREACHED work;
+    invalid reasons or combining it with `--fresh` are usage errors.
 - **R17. Concurrency across clones and hosts:** two runs of the same key may both execute, and the store keeps
   both results. A proof is written atomically, and readers never see a half-written one.
 

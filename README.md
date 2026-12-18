@@ -14,7 +14,7 @@
 │  PROVEN typecheck: proven at 4f1c2e9 on build-box                        │
 │  RUN test-fast: no proof for key                                         │
 │  PROVEN test-slow: proven at 4f1c2e9 on laptop                           │
-│  summary: RUN 1, PROVEN 3, UNREACHED 0; estimated 0.56m; unpriced 0      │
+│  summary: RUN 1, PROVEN 3, UNREACHED 0, REFUSED 0; estimated 0.56m; unpriced 0      │
 ╰──────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -585,6 +585,18 @@ execution and prevent publishing proof for the pre-start view (under `--staged`,
 `proof plan --json` remains an array of task decisions. RUN rows with needs also have
 `"providers":["stack"]`; their distinct union is the set a run would start. PROVEN rows and
 provider-free tasks have no `providers` field. Neither plan form starts resources.
+
+An unchanged clean red with no surviving proof is `REFUSED`: no task or provider starts,
+other selected tasks continue, and run exits 1 with a separate `refused` count. Fixing the
+cause or adding logging to selected inputs changes the key. To rerun for another reason:
+
+```sh
+proof run --rerun-red "stack stall" --tasks check
+```
+
+The one-line reason is shared result metadata (at most 200 characters). A contested proof
+still gets its R9 execution; `--fresh` is exempt and records `fresh: scheduled fresh run`
+when rerunning a red key. See [command details](docs/commands.md) for precedence and logs.
 
 ## Commands
 

@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Postgres } from './support/postgres';
@@ -129,3 +129,133 @@ for (const jobs of ['1', '2']) {
     }
   });
 }
+
+test('refusal ends with the newest retained red log for this key', () => {
+  const f = fixture();
+  expect(f.cli('record', 'check', '--outcome', 'red').code).toBe(0);
+  const db = f.db();
+  try {
+    const { key } = db.query('SELECT key FROM results').get() as { key: string };
+    const dir = join(f.env.PROOF_STATE_DIR, 'logs/rerun/tasks/check');
+    mkdirSync(dir, { recursive: true });
+    const newest = join(dir, `20261217T120000Z-new-${key.slice(0, 8)}-red.log`);
+    for (const path of [
+      newest,
+      join(dir, `20261216T120000Z-old-${key.slice(0, 8)}-red.log`),
+      join(dir, '20261218T120000Z-other-00000000-red.log'),
+      join(dir, `20261219T120000Z-interrupted-${key.slice(0, 8)}-incomplete.log`),
+    ])
+      writeFileSync(path, 'private');
+    for (const args of [['plan'], ['run', '--tasks', 'check']]) {
+      const result = f.cli(...args);
+      expect(
+        result.out
+          .split('\n')
+          .filter((line) => line.startsWith('REFUSED check:'))
+          .every((line) => line.endsWith(`; log: ${newest}`)),
+      ).toBe(true);
+      expect(result.out).toContain(`; log: ${newest}\n`);
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('explicit reasons survive both stores and end green and red result lines', async () => {
+  const { PROOF_STORE, sql } = await postgres.database();
+  const f = fixture(PROOF_STORE);
+  expect(f.cli('record', 'check', '--outcome', 'red').code).toBe(0);
+  writeFileSync(join(f.control, 'fail'), 'fail');
+  const red = f.cli('run', '--rerun-red', 'stack stall', '--tasks', 'check');
+  expect(red.code).toBe(1);
+  expect(red.out).toMatch(/red check;.*; log: .*; rerun of red: stack stall\n/);
+  rmSync(join(f.control, 'fail'));
+  const green = f.cli('run', '--rerun-red', 'x'.repeat(200), '--tasks', 'check');
+  expect(green.code).toBe(0);
+  expect(green.out).toContain(
+    `green check; proof published; shared; rerun of red: ${'x'.repeat(200)}\n`,
+  );
+  const db = f.db();
+  try {
+    const expected = [null, 'stack stall', 'x'.repeat(200)].map((rerun_reason) => ({
+      rerun_reason,
+    }));
+    expect(db.query('SELECT rerun_reason FROM results ORDER BY id').all()).toEqual(expected);
+    expect(await sql`SELECT rerun_reason FROM results ORDER BY id`).toEqual(expected);
+    const proven = f.cli('run', '--rerun-red', 'unused', '--tasks', 'check');
+    expect(proven.code).toBe(0);
+    expect(proven.out).toContain('PROVEN check');
+    expect(db.query('SELECT id FROM results').all()).toHaveLength(3);
+  } finally {
+    db.close();
+  }
+});
+
+test('invalid reasons fail before execution or opening a store', () => {
+  const f = fixture();
+  for (const args of [
+    ['--rerun-red'],
+    ['--rerun-red', ''],
+    ['--rerun-red', '  '],
+    ['--rerun-red', 'a\nb'],
+    ['--rerun-red', 'a\rb'],
+    ['--rerun-red', 'x'.repeat(201)],
+    ['--rerun-red', '-reason'],
+    ['--rerun-red', 'a', '--rerun-red', 'b'],
+    ['--fresh', '--rerun-red', 'a'],
+  ]) {
+    const result = f.cli('run', ...args);
+    expect(result.code).toBe(2);
+    expect(result.err).toContain('usage: proof run');
+    expect(existsSync(join(f.env.PROOF_STATE_DIR, 'proof.db'))).toBe(false);
+    for (const marker of ['task', 'provider', 'other'])
+      expect(existsSync(join(f.control, marker))).toBe(false);
+  }
+});
+
+for (const history of [
+  'incomplete',
+  'dirty red',
+  'red then incomplete',
+  'red then dirty',
+  'red then manual',
+]) {
+  test(`only eligible clean history governs refusal: ${history}`, () => {
+    const f = fixture();
+    if (history.startsWith('red then'))
+      expect(f.cli('record', 'check', '--outcome', 'red').code).toBe(0);
+    if (history.includes('dirty')) f.repo.write('input', 'dirty');
+    expect(
+      f.cli('record', 'check', '--outcome', history.includes('incomplete') ? 'incomplete' : 'red')
+        .code,
+    ).toBe(0);
+    f.repo.git('restore', 'input');
+    const db = f.db();
+    try {
+      if (history.endsWith('manual')) db.exec("UPDATE results SET outcome = 'manual' WHERE id = 2");
+      const refused = history.startsWith('red then');
+      const result = f.cli('run', '--tasks', 'check');
+      expect(result.code).toBe(refused ? 1 : 0);
+      expect(result.out).toContain(`${refused ? 'REFUSED' : 'RUN'} check`);
+      expect(existsSync(join(f.control, 'task'))).toBe(!refused);
+    } finally {
+      db.close();
+    }
+  });
+}
+
+test('selected changes run; unrelated dirt does not bypass refusal', () => {
+  const f = fixture();
+  expect(f.cli('record', 'check', '--outcome', 'red').code).toBe(0);
+  f.repo.write('notes', 'unrelated dirt');
+  expect(f.cli('run', '--tasks', 'check').out).toContain('REFUSED check');
+  f.repo.write('input', 'dirty');
+  const dirty = f.cli('run', '--tasks', 'check');
+  expect(dirty.code).toBe(0);
+  expect(dirty.out).toContain("undecidable: dirty input 'input'");
+  expect(dirty.out).not.toContain('rerun of red:');
+  f.repo.commit({ input: 'changed' });
+  const changed = f.cli('run', '--tasks', 'check');
+  expect(changed.code).toBe(0);
+  expect(changed.out).not.toContain('rerun of red:');
+});
