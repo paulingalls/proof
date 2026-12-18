@@ -141,7 +141,7 @@ test('second red deletes the proof despite intervening incomplete, then green re
     { green_result: 2, red_result: 3, kind: 'ordinary', deleted_proof: 0 },
     { green_result: 2, red_result: 5, kind: 'ordinary', deleted_proof: 1 },
   ]);
-  plan('RUN lint: no proof for key');
+  plan('REFUSED lint: no input changed since red at');
   plan('PROVEN lint', other);
   record('red');
   expect(contradictions()).toHaveLength(2);
@@ -176,7 +176,7 @@ test('dirty input reds store history only; unrelated dirtiness still contests an
   expect(db.query('SELECT outcome, dirty FROM results WHERE id > 1').all()).toEqual(
     [1, 1, 0, 0].map((dirty) => ({ outcome: 'red', dirty })),
   );
-  plan('RUN lint: no proof for key');
+  plan('REFUSED lint: no input changed since red at');
 });
 
 test('a red under a dirty declaration contests nothing', () => {
@@ -241,3 +241,18 @@ for (const flag of ['assume-unchanged', 'skip-worktree']) {
     });
   }
 }
+
+test('the exempt contested execution deletes proof on red and the next selection refuses', () => {
+  const { repo, env, record, db, proof } = setup();
+  record('red');
+  const second = repo.cli(['run', '--jobs', '1'], env);
+  expect(second.code).toBe(1);
+  expect(second.out).toContain('RUN lint: contested:');
+  expect(second.out).toContain('red lint');
+  expect(proof()).toEqual([]);
+  const before = db.query('SELECT id FROM results').all();
+  const refused = repo.cli(['run'], env);
+  expect(refused.code).toBe(1);
+  expect(refused.out).toContain('REFUSED lint: no input changed since red at');
+  expect(db.query('SELECT id FROM results').all()).toEqual(before);
+});

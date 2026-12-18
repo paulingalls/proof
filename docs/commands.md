@@ -19,7 +19,7 @@ proof help [<command>]       general help or one command's usage
 proof plan [--since <ref>] [--set <name>] [--json]  what must run, and why
 proof why <task>            current key parts and changes since the newest proof
 proof status --ref <ref> [--set <name>] [--json]  proof state at a committed ref
-proof run [--fresh | --staged | --since <ref>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>]  run tasks and record each result
+proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>]  run tasks and record each result
 proof record <task> --outcome green|red|incomplete [--seconds N]
 proof invalidate --task <t> [--key k | --all]  delete proofs with a manual audit
 proof flakes [--since Nd]    tasks ranked by ordinary contradictions
@@ -29,13 +29,47 @@ proof doctor                 store health and all declared dimension values
 proof stats [--never-green | [--since Nd] [--by <dimension>]] [--set <name>] [--json]  timings, current RUN estimate and time saved
 ```
 
-`run` exits 0 when every task is proven or green, 1 when a task is red/incomplete or a provider
+`run` exits 0 when every task is proven or green, 1 when a task is red/incomplete/refused or a provider
 fails, 129 on SIGHUP or loss of its original parent, 130/143 on SIGINT/SIGTERM;
 any command exits 2 on a usage, declaration, store or log error. Interrupt exits take precedence
 over log errors, and log errors take precedence over task failures without changing recorded outcomes.
 Unknown-field errors retain their context and field name, then name the running proof version
 and suggest checking `proof --version` against the proof dependency pin in `package.json`
 and running `bun install` if they differ.
+
+When no proof remains and the newest clean green/red result at the current key is red,
+`plan`, `status` and `run` print:
+
+```text
+REFUSED check: no input changed since red at <commit> on <host> <time>
+```
+
+If this machine retains a matching red log, the line ends `; log: <path>` with the newest
+matching path. A refused task starts no provider, device or sandbox, records nothing and
+counts separately from red. Other selected tasks continue; run exits 1. Progress and final
+run tallies include `refused N` after red when nonzero; plan always includes `REFUSED N`.
+Refused tasks contribute neither RUN time estimates nor unpriced RUN counts.
+
+Change selected inputs to act on the failure, or supply an explicit reason:
+
+```sh
+proof run --rerun-red "stack stall" --tasks check
+```
+
+The reason is stored verbatim in `results.rerun_reason` locally and in the shared store.
+The result line ends `; rerun of red: stack stall`, after any log or artifact path. Reasons
+must be nonblank, single-line text of at most 200 Unicode code points; CR, LF, a leading
+`-`, missing values and duplicate flags exit 2 before anything starts. The flag only
+annotates a RUN whose newest eligible result is red; it does not force PROVEN or UNREACHED
+work. `--fresh --rerun-red` is a usage error.
+
+R9's first contested execution remains exempt: the retained proof wins over refusal until
+a second red deletes it. `--fresh` always runs and stores the fixed reason
+`fresh: scheduled fresh run` when rerunning a red key. Incomplete, manual and dirty results
+never count as eligible history: incomplete-only or dirty-red-only history runs, while a
+clean red followed only by incomplete results remains REFUSED. Dirty selected inputs,
+dirty declarations and undecidable keys still run. With `--since`, an UNREACHED decision
+wins over red history. Logs remain local; only the explicit reason is new shared metadata.
 
 `proof run` defaults to `os.availableParallelism()` concurrent tasks on this machine.
 `proof run --jobs 2` overrides that limit to two; resource lane limits still apply within it.
@@ -86,7 +120,7 @@ stderr see no TTY. Above 1, each task's stdout and stderr appear together on std
 order. Both streams write to one capture file to preserve their write order.
 
 Before the decision preview and any provider or task starts, stdout prints
-`run: <n> tasks, jobs <j>`. The count includes every selected task, including PROVEN and
+`run: <n> tasks, jobs <j>`. The count includes every selected task, including PROVEN, REFUSED and
 UNREACHED tasks; jobs is the effective limit, even when larger than the selection.
 Empty selections print `run: 0 tasks, jobs <j>` before the all-zero summary. For example,
 a one-task selection on a 16-core machine starts with `run: 1 tasks, jobs 16`;
@@ -623,9 +657,9 @@ Each row has `task`, `state` and `reason`. A decidable row also has `key`, the
 64-character lowercase hexadecimal key that `run` records, even when no proof exists.
 An undecidable row omits `key` and explains the cause in `reason`.
 RUN rows with `needs` also include `providers`, the names a run would start;
-PROVEN and UNREACHED rows and tasks without needs omit `providers`.
+PROVEN, REFUSED and UNREACHED rows and tasks without needs omit `providers`.
 
-Plain `plan` ends with RUN, PROVEN and UNREACHED counts and an estimate for only the
+Plain `plan` ends with RUN, PROVEN, UNREACHED and REFUSED counts and an estimate for only the
 selected RUN tasks. It uses the same all-time timed-green medians as `stats`, including
 zero-second and dirty results. It sums unrounded task seconds, then prints minutes rounded
 to two decimal places. These are summed task minutes, not a prediction of parallel elapsed
@@ -641,7 +675,7 @@ proof plan
 ```text
 RUN text: no proof for key
 RUN audit: no proof for key
-summary: RUN 2, PROVEN 0, UNREACHED 0; estimated 0.33m; unpriced 1
+summary: RUN 2, PROVEN 0, UNREACHED 0, REFUSED 0; estimated 0.33m; unpriced 1
 ```
 
 For a committed `text` task selecting `src/text.ts`, using a fresh store with no proofs:
@@ -756,7 +790,7 @@ bunx proof status --ref release --json
 Rows use the same format as `plan`: PROVEN names the proof's commit, host and time; RUN explains
 `no proof for key`, a contested proof or an undecidable key. JSON has the same row shape as
 `plan --json`. Status exits 0 when every selected task is PROVEN (including a ref with no tasks), 1 when
-any selected task is RUN, and 2 for an unknown ref, invalid declarations, usage or store error. An
+any selected task is RUN or REFUSED, and 2 for an unknown ref, invalid declarations, usage or store error. An
 unreachable store uses the local replica and reports the fallback on stderr, keeping JSON
 stdout parseable.
 

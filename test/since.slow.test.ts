@@ -279,3 +279,18 @@ test('dimension commands compare now at both refs, including changed commands', 
   expect(s.cli('run', '--since', base).out).toContain('green reached');
   expect(existsSync(join(s.dir, 'reached'))).toBe(true);
 });
+
+test('reached red refuses while unreached red remains unreached even with an override', () => {
+  const s = scene();
+  s.repo.commit({ reached: 'new' });
+  for (const id of ['reached', 'unreached'])
+    expect(s.cli('record', id, '--outcome', 'red').code).toBe(0);
+  const result = s.cli('run', '--since', s.base);
+  expect(result.code).toBe(1);
+  expect(result.out).toContain('REFUSED reached');
+  expect(result.out).toContain('UNREACHED unreached');
+  const override = s.cli('run', '--since', s.base, '--rerun-red', 'diagnose');
+  expect(override.code).toBe(0);
+  expect(override.out).toContain('UNREACHED unreached');
+  expect(existsSync(join(s.dir, 'unreached'))).toBe(false);
+});

@@ -1,0 +1,54 @@
+import type { Query } from './store';
+
+export type Proof = {
+  result_id: number | string;
+  commit: string;
+  host: string;
+  finished_at: string;
+  red_commit: string | null;
+  red_host: string | null;
+};
+
+export async function lookup(
+  project: string,
+  task: string,
+  key: string,
+  query: Query,
+  local: boolean,
+) {
+  const [proof] = await query<Proof>(
+    `
+      SELECT p.result_id, r."commit", r.host, r.finished_at,
+        ${local ? 'COALESCE(red."commit", o.red_commit)' : 'red."commit"'} AS red_commit,
+        ${local ? 'COALESCE(red.host, o.red_host)' : 'red.host'} AS red_host
+      FROM proofs p JOIN results r
+      ON r.id = p.result_id AND r.project = p.project AND r.task = p.task
+      LEFT JOIN contradictions c ON c.project = p.project AND c.task = p.task AND c.key = p.key
+        AND c.green_result = p.result_id AND c.deleted_proof = 0
+      LEFT JOIN results red ON red.id = c.red_result
+      ${local ? 'LEFT JOIN observed_contests o ON o.result_id = p.result_id' : ''}
+      WHERE p.project = ? AND p.task = ? AND p.key = ?
+    `,
+    project,
+    task,
+    key,
+  );
+  return proof;
+}
+
+export async function newestResult(project: string, task: string, key: string, query: Query) {
+  const [result] = await query<{
+    outcome: 'green' | 'red';
+    commit: string;
+    host: string;
+    finished_at: string;
+  }>(
+    `SELECT outcome, "commit", host, finished_at FROM results
+    WHERE project = ? AND task = ? AND key = ? AND dirty = 0 AND outcome IN ('green', 'red')
+    ORDER BY finished_at DESC, id DESC LIMIT 1`,
+    project,
+    task,
+    key,
+  );
+  return result;
+}

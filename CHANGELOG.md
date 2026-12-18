@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.40.0
+
+- `proof run` refuses a task that has no proof and whose newest clean result at its current
+  key is red: `REFUSED <task>: no input changed since red at <commit> on <host> <time>`, plus
+  `; log: <path>` when this machine still has that red's log. A refused task starts nothing and
+  records nothing. The rest of the selection runs, the summary counts `refused N`, and the run
+  exits 1. `plan` and `status` show REFUSED rows too (#107).
+- `--rerun-red "<reason>"` overrides a refusal. The reason must be one line of at most 200
+  characters. It is stored on the result, in the local and shared stores, and ends the result
+  line as `; rerun of red: <reason>`. `--fresh` is exempt: when it reruns a red key, it stores
+  `fresh: scheduled fresh run`.
+- R9's contested run stays exempt. Incomplete and manual results never trigger a refusal. Dirty
+  or undecidable keys run as before.
+- The store gains a nullable `results.rerun_reason` column and a `results(project, task, key)`
+  index. The schema stays at version 2, so 0.39.x clients keep working against an upgraded store.
+
 ## 0.39.10
 
 - A red or incomplete task's result line ends its reasons with

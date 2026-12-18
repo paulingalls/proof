@@ -300,7 +300,7 @@ test('fresh reds still reject carried proofs', async () => {
   await seed(f);
   f.cli(['rekey', '--apply']);
   f.cli(['run', '--fresh', '--tasks', 'mixed'], 1, { FAIL: 'yes' });
-  expect(f.plan().find((r) => r.task === 'mixed')?.state).toBe('RUN');
+  expect(f.plan().find((r) => r.task === 'mixed')?.state).toBe('REFUSED');
   expect(f.cli(['rekey', '--apply'])).toContain('destination rejected');
   f.cli(['run', '--fresh', '--tasks', 'mixed']);
   expect(f.plan().find((r) => r.task === 'mixed')?.state).toBe('PROVEN');

@@ -17,7 +17,7 @@ import { Sandbox } from './sandbox';
 import type { Store } from './store';
 
 export type TaskResult = {
-  outcome: 'green' | 'red' | 'incomplete' | 'proven' | 'unreached';
+  outcome: 'green' | 'red' | 'incomplete' | 'proven' | 'unreached' | 'refused';
   notRecorded: boolean;
   quiet?: boolean;
   gaps?: string[];
@@ -31,6 +31,7 @@ type Context = {
   fresh: boolean;
   strictInputs: boolean;
   since?: Since;
+  rerunReason?: string;
   live: boolean;
   logFailed: () => void;
   staged: boolean;
@@ -58,6 +59,7 @@ export async function runTask(
     fresh,
     strictInputs,
     since,
+    rerunReason,
     live,
     logFailed,
     staged,
@@ -95,6 +97,7 @@ export async function runTask(
     inspection,
     fresh,
     since,
+    rerunReason,
   );
   if (processes.cancelled && !providers.attempted(task.needs ?? [])) return;
   const printRevision = () => {
@@ -138,10 +141,16 @@ export async function runTask(
         inspection,
         fresh,
         since,
+        rerunReason,
       );
       printRevision();
     }
     const { tree, project, dirty, declaration } = view;
+    if (decision.state === 'REFUSED') {
+      summary.push(renderDecision(decision));
+      fail();
+      return { outcome: 'refused', notRecorded: false };
+    }
     if (decision.state === 'UNREACHED') {
       summary.push(renderDecision(decision));
       return { outcome: 'unreached', notRecorded: false };
@@ -266,17 +275,18 @@ export async function runTask(
             current.env,
             current.dimensionValues,
             fresh ? 'super' : 'ordinary',
+            decision.rerunReason,
           );
           sharing = stored.sharing;
           if (stored.deletedLocal) summary.push(`deleted proof local ${id} ${current.key}`);
           if (stored.deletedShared) summary.push(`deleted proof shared ${id} ${current.key}`);
         }
         summary.push(
-          `${outcome} ${id}${exhausted ? `; ${exhausted}` : unbuilt ? `; sandbox failed: ${unbuilt}` : unpublished ? `; no proof published: ${unpublished}` : outcome === 'green' ? '; proof published' : ''}${providerReason}${sharing === 'local' ? '' : `; ${sharing}`}${log}`,
+          `${outcome} ${id}${exhausted ? `; ${exhausted}` : unbuilt ? `; sandbox failed: ${unbuilt}` : unpublished ? `; no proof published: ${unpublished}` : outcome === 'green' ? '; proof published' : ''}${providerReason}${sharing === 'local' ? '' : `; ${sharing}`}${log}${decision.rerunReason === undefined ? '' : `; rerun of red: ${decision.rerunReason}`}`,
         );
       } else
         summary.push(
-          `${outcome} ${id}; not recorded: ${current.reason}${exhausted ? `; ${exhausted}` : ''}${providerReason}${escapes.length ? `; ${escapes.join('; ')}` : ''}${log}`,
+          `${outcome} ${id}; not recorded: ${current.reason}${exhausted ? `; ${exhausted}` : ''}${providerReason}${escapes.length ? `; ${escapes.join('; ')}` : ''}${log}${decision.rerunReason === undefined ? '' : `; rerun of red: ${decision.rerunReason}`}`,
         );
       return { outcome, notRecorded: current.key === undefined, gaps };
     } finally {

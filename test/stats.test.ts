@@ -54,9 +54,11 @@ test('only final PROVEN decisions increment one daily row; plan and fresh do not
   expect(cli('plan').code).toBe(0);
   expect(cli('plan', '--json').code).toBe(0);
   expect(skips()).toEqual(first);
-  expect(cli('run').code).toBe(1);
+  const refused = cli('run');
+  expect(refused.code).toBe(1);
+  expect(refused.out).toContain('REFUSED b');
   expect(skips()).toEqual(first.map((row) => ({ ...row, count: 2 })));
-  expect(history.query("SELECT * FROM results WHERE task = 'b'").all()).toHaveLength(2);
+  expect(history.query("SELECT * FROM results WHERE task = 'b'").all()).toHaveLength(1);
   expect(cli('record', 'b', '--outcome', 'green').code).toBe(0);
   expect(cli('run', '--tasks', 'a').code).toBe(0);
   expect(skips()).toEqual(first.map((row) => ({ ...row, count: 3 })));

@@ -26,7 +26,7 @@ const commands: Record<string, [string, string]> = {
   doctor: [doctorUsage, 'Check store health and declared dimension values.'],
   run: [
     runUsage,
-    'Run selected tasks with machine parallelism by default; --jobs 1 streams live. Above 1, host CPU admission gating uses PROOF_CPUS capacity. --strict-inputs audits undeclared reads.',
+    'Run selected tasks with machine parallelism by default; --jobs 1 streams live. Above 1, host CPU admission gating uses PROOF_CPUS capacity. --strict-inputs audits undeclared reads. Unchanged reds are REFUSED; --rerun-red <reason> overrides, and --fresh is exempt.',
   ],
   record: [recordUsage, 'Record an externally obtained task result.'],
   rekey: [
@@ -118,8 +118,8 @@ Supplied environment (not configuration switches):
   PROOF_DECLARATIONS: generator-only empty output directory for *.yaml declarations.
 
 Exit codes:
-  0: successful operation/help; plan may report RUN and still exit 0.
-  1: run red/incomplete/provider failure, status with RUN, failed check/lint/doctor.
+  0: successful operation/help; plan may report RUN or REFUSED and still exit 0.
+  1: run red/incomplete/refused/provider failure, status with RUN or REFUSED, failed check/lint/doctor.
   2: usage/configuration/declaration/store/log error.
   129: SIGHUP or lost parent during run.
   130: SIGINT during run; 143: SIGTERM during run.
