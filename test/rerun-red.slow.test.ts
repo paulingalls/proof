@@ -141,7 +141,10 @@ test('refusal ends with the newest retained red log for this key', () => {
     const newest = join(dir, `20261217T120000Z-new-${key.slice(0, 8)}-red.log`);
     for (const path of [
       newest,
-      join(dir, `20261216T120000Z-old-${key.slice(0, 8)}-red.log`),
+      // APFS lists names in hash order; eight older logs make an unsorted pick miss the newest.
+      ...Array.from({ length: 8 }, (_, day) =>
+        join(dir, `2026120${day + 1}T120000Z-old${day}-${key.slice(0, 8)}-red.log`),
+      ),
       join(dir, '20261218T120000Z-other-00000000-red.log'),
       join(dir, `20261219T120000Z-interrupted-${key.slice(0, 8)}-incomplete.log`),
     ])
