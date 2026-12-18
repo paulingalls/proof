@@ -164,7 +164,7 @@ test('staged red retains ordinary contest and recovery rules despite checkout di
   expect(f.cli('run', '--staged').code).toBe(1);
   expect(f.rows('results')).toMatchObject([{ outcome: 'red', dirty: 0 }]);
   rmSync(join(f.control, 'red'));
-  expect(f.cli('run', '--staged').code).toBe(0);
+  expect(f.cli('run', '--staged', '--rerun-red', 'verify recovery').code).toBe(0);
   f.repo.git('commit', '-qm', 'target');
   f.repo.git('restore', 'input');
   expect(f.cli('record', 'task', '--outcome', 'red').code).toBe(0);
@@ -178,7 +178,7 @@ test('staged red retains ordinary contest and recovery rules despite checkout di
   ]);
   expect(new Set(f.rows('results').map((row) => row.key)).size).toBe(1);
   rmSync(join(f.control, 'red'));
-  expect(f.cli('run', '--staged').code).toBe(0);
+  expect(f.cli('run', '--staged', '--rerun-red', 'verify recovery').code).toBe(0);
   f.repo.git('restore', 'input');
   expect(f.cli('record', 'task', '--outcome', 'red').code).toBe(0);
   f.repo.write('input', 'working');

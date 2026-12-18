@@ -215,7 +215,7 @@ test('source contests, destination vetoes and remote-only unshared reds block pu
     expect(r.out, kind).toContain(
       kind === 'source' || kind === 'unshared' ? 'contested: 1' : 'destination rejected: 1',
     );
-    expect(f.plan().state).toBe('RUN');
+    expect(f.plan().state).toBe(kind === 'red' ? 'REFUSED' : 'RUN');
     expect(await remote.sql`SELECT * FROM proofs WHERE key != ${source}`).toHaveLength(0);
   }
 });

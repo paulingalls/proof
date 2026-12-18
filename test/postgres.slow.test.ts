@@ -189,7 +189,7 @@ test('contested transitions retain the same contradiction anchors and incomplete
   record('red');
   plan('contested:');
   record('red');
-  plan('RUN lint: no proof');
+  plan('REFUSED lint: no input changed since red at');
   const results = await sql`SELECT id, outcome FROM results ORDER BY id`;
   const contradictions =
     await sql`SELECT green_result, red_result, kind, deleted_proof FROM contradictions ORDER BY id`;
@@ -382,7 +382,7 @@ for (const outcome of ['green', 'red', 'initialize']) {
         { green_result: results[0].id, red_result: results[1].id, deleted_proof: 0 },
         { green_result: results[0].id, red_result: results[2].id, deleted_proof: 1 },
       ]);
-      plan('RUN lint: no proof');
+      plan('REFUSED lint: no input changed since red at');
     } else expect(results.map((r: { outcome: string }) => r.outcome)).toEqual(['green', 'green']);
   });
 }

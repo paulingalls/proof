@@ -94,7 +94,7 @@ for (const [name, scopeLink] of [
     expect(result.out).toContain('hidden.txt');
     expect(result.out).toContain('red linked');
     expect(result.out).not.toContain('; proof published');
-    expect(plan().state).toBe('RUN');
+    expect(plan().state).toBe('REFUSED');
   });
 }
 

@@ -43,7 +43,7 @@ test('jobs requires one positive safe integer', () => {
     const result = f.run(...args);
     expect(result.code).toBe(2);
     expect(result.err).toContain(
-      'usage: proof run [--fresh | --staged | --since <ref>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>]',
+      'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>]',
     );
   }
   for (let invocation = 0; invocation < 2; invocation++) {
