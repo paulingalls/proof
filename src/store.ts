@@ -189,14 +189,15 @@ export class Store {
     envHashes: [string, string][],
     dimensionValues: [string, string][],
     mode: 'ordinary' | 'super' = 'ordinary',
+    rerunReason?: string,
   ): Promise<{ sharing: Sharing; deletedLocal: boolean; deletedShared: boolean }> {
     const finishedAt = new Date().toISOString();
     const write = async (backend: Backend) =>
       backend.transaction(JSON.stringify([project, task, key]), async (query) => {
         const [result] = await query<{ id: number | string }>(
           `
-        INSERT INTO results (project, task, key, outcome, seconds, host, "commit", dirty, finished_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+        INSERT INTO results (project, task, key, outcome, seconds, host, "commit", dirty, finished_at, rerun_reason)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
       `,
           project,
           task,
@@ -207,6 +208,7 @@ export class Store {
           commit,
           Number(dirty),
           finishedAt,
+          rerunReason ?? null,
         );
         if (!result) throw new Error('store did not return the inserted result');
         for (const [name, value] of dimensionValues)

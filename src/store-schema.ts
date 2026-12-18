@@ -17,6 +17,22 @@ export async function initialize(backend: Backend) {
           outcome TEXT NOT NULL, seconds DOUBLE PRECISION, host TEXT NOT NULL, "commit" TEXT NOT NULL,
           dirty INTEGER NOT NULL, finished_at TEXT NOT NULL
         )`);
+    const column = await query(
+      backend.remote
+        ? "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'results' AND column_name = 'rerun_reason'"
+        : "SELECT name FROM pragma_table_info('results') WHERE name = 'rerun_reason'",
+    );
+    if (!column.length)
+      await query(
+        `ALTER TABLE results ADD COLUMN ${backend.remote ? 'IF NOT EXISTS ' : ''}rerun_reason TEXT`,
+      );
+    const index = await query(
+      backend.remote
+        ? "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'results_task_key'"
+        : "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'results_task_key'",
+    );
+    if (!index.length)
+      await query('CREATE INDEX IF NOT EXISTS results_task_key ON results (project, task, key)');
     await query(`CREATE TABLE IF NOT EXISTS dimension_values (
       result_id ${reference} NOT NULL REFERENCES results(id), name TEXT NOT NULL,
       value TEXT NOT NULL, PRIMARY KEY (result_id, name)
