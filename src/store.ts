@@ -1,4 +1,4 @@
-import { lookup, type Proof } from './store-proof';
+import { lookup, newestResult, type Proof } from './store-proof';
 
 export { lookup } from './store-proof';
 
@@ -120,6 +120,19 @@ export class Store {
       }
     }
     return lookup(project, task, key, this.local.query, true);
+  }
+
+  async newestResult(project: string, task: string, key: string) {
+    const local = await newestResult(project, task, key, this.local.query);
+    if (this.remote && !this.offline) {
+      try {
+        const shared = await newestResult(project, task, key, this.remote.query);
+        if (shared && (!local || shared.finished_at > local.finished_at)) return shared;
+      } catch (error) {
+        this.fallback(error);
+      }
+    }
+    return local;
   }
 
   async proofHistory(project: string, task: string) {

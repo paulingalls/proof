@@ -141,7 +141,7 @@ test('second red deletes the proof despite intervening incomplete, then green re
     { green_result: 2, red_result: 3, kind: 'ordinary', deleted_proof: 0 },
     { green_result: 2, red_result: 5, kind: 'ordinary', deleted_proof: 1 },
   ]);
-  plan('RUN lint: no proof for key');
+  plan('REFUSED lint: no input changed since red at');
   plan('PROVEN lint', other);
   record('red');
   expect(contradictions()).toHaveLength(2);
@@ -176,7 +176,7 @@ test('dirty input reds store history only; unrelated dirtiness still contests an
   expect(db.query('SELECT outcome, dirty FROM results WHERE id > 1').all()).toEqual(
     [1, 1, 0, 0].map((dirty) => ({ outcome: 'red', dirty })),
   );
-  plan('RUN lint: no proof for key');
+  plan('REFUSED lint: no input changed since red at');
 });
 
 test('a red under a dirty declaration contests nothing', () => {

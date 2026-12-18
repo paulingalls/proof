@@ -84,7 +84,7 @@ export async function planTree(
       const proven = rows.filter((row) => row.state === 'PROVEN').length;
       const unreached = rows.filter((row) => row.state === 'UNREACHED').length;
       summarize(
-        `summary: RUN ${running.length}, PROVEN ${proven}, UNREACHED ${unreached}; estimated ${format(cost.seconds / 60)}m; unpriced ${cost.unpriced.length}`,
+        `summary: RUN ${running.length}, PROVEN ${proven}, UNREACHED ${unreached}, REFUSED ${rows.filter((row) => row.state === 'REFUSED').length}; estimated ${format(cost.seconds / 60)}m; unpriced ${cost.unpriced.length}`,
       );
     }
     return rows;
@@ -164,10 +164,19 @@ export async function decide(
         state: 'PROVEN',
         reason: `proven at ${proof.commit} on ${proof.host} ${proof.finished_at}`,
       };
-    return {
-      ...identity,
-      ...(since?.compare(task, current.key) ?? { state: 'RUN', reason: 'no proof for key' }),
+    const comparison = since?.compare(task, current.key) ?? {
+      state: 'RUN',
+      reason: 'no proof for key',
     };
+    if (comparison.state === 'UNREACHED') return { ...identity, ...comparison };
+    const newest = await store.newestResult(project, task, current.key);
+    if (newest?.outcome === 'red')
+      return {
+        ...identity,
+        state: 'REFUSED',
+        reason: `no input changed since red at ${newest.commit} on ${newest.host} ${newest.finished_at}`,
+      };
+    return { ...identity, ...comparison };
   }
 }
 

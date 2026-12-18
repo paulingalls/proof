@@ -40,7 +40,7 @@ test('empty store plans every declared task with its reason', () => {
   expect(result).toEqual({
     code: 0,
     err: '',
-    out: 'RUN lint: no proof for key\nRUN docs-check: no proof for key\nsummary: RUN 2, PROVEN 0, UNREACHED 0; estimated 0m; unpriced 2\n',
+    out: 'RUN lint: no proof for key\nRUN docs-check: no proof for key\nsummary: RUN 2, PROVEN 0, UNREACHED 0, REFUSED 0; estimated 0m; unpriced 2\n',
   });
 });
 
@@ -189,7 +189,7 @@ test('JSON emits the same decisions as plain plan with exactly the public fields
       .join(''),
   ).toBe(plain.out.split('summary:')[0]);
   expect(plain.out.trim().split('\n').at(-1)).toBe(
-    'summary: RUN 1, PROVEN 1, UNREACHED 0; estimated 0m; unpriced 1',
+    'summary: RUN 1, PROVEN 1, UNREACHED 0, REFUSED 0; estimated 0m; unpriced 1',
   );
 });
 
@@ -416,26 +416,28 @@ test('plan prices only selected RUN rows, including keyless and zero-second hist
       .split('\n')
       .at(-1);
   expect(summary('--set', 'push')).toBe(
-    'summary: RUN 1, PROVEN 3, UNREACHED 0; estimated 0m; unpriced 1',
+    'summary: RUN 1, PROVEN 3, UNREACHED 0, REFUSED 0; estimated 0m; unpriced 1',
   );
   expect(summary('--since', 'HEAD', '--set', 'push')).toBe(
-    'summary: RUN 0, PROVEN 3, UNREACHED 1; estimated 0m; unpriced 0',
+    'summary: RUN 0, PROVEN 3, UNREACHED 1, REFUSED 0; estimated 0m; unpriced 0',
   );
   expect(summary('--set', 'other')).toBe(
-    'summary: RUN 0, PROVEN 1, UNREACHED 0; estimated 0m; unpriced 0',
+    'summary: RUN 0, PROVEN 1, UNREACHED 0, REFUSED 0; estimated 0m; unpriced 0',
   );
   repo.write('src/a.ts', 'dirty');
   expect(summary('--set', 'push')).toBe(
-    'summary: RUN 3, PROVEN 1, UNREACHED 0; estimated 0.33m; unpriced 1',
+    'summary: RUN 3, PROVEN 1, UNREACHED 0, REFUSED 0; estimated 0.33m; unpriced 1',
   );
   repo.commit({ 'src/a.ts': 'changed' });
   expect(summary('--set', 'push')).toBe(
-    'summary: RUN 3, PROVEN 1, UNREACHED 0; estimated 0.33m; unpriced 1',
+    'summary: RUN 3, PROVEN 1, UNREACHED 0, REFUSED 0; estimated 0.33m; unpriced 1',
   );
   expect(summary('--since', 'HEAD', '--set', 'push')).toBe(
-    'summary: RUN 0, PROVEN 1, UNREACHED 3; estimated 0m; unpriced 0',
+    'summary: RUN 0, PROVEN 1, UNREACHED 3, REFUSED 0; estimated 0m; unpriced 0',
   );
   repo.commit({ 'proof.yaml': '{"version":1,"project":"example","tasks":{}}' });
-  expect(summary()).toBe('summary: RUN 0, PROVEN 0, UNREACHED 0; estimated 0m; unpriced 0');
+  expect(summary()).toBe(
+    'summary: RUN 0, PROVEN 0, UNREACHED 0, REFUSED 0; estimated 0m; unpriced 0',
+  );
   expect(repo.cli(['plan', '--json'], env).out).toBe('[]\n');
 });

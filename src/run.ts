@@ -76,6 +76,7 @@ export async function run(args: string[]) {
   const counts: Record<TaskResult['outcome'], number> = {
     green: 0,
     red: 0,
+    refused: 0,
     incomplete: 0,
     proven: 0,
     unreached: 0,
@@ -84,6 +85,7 @@ export async function run(args: string[]) {
   let notRecorded = 0;
   const tally = () =>
     Object.entries(counts)
+      .filter(([outcome, count]) => outcome !== 'refused' || count > 0)
       .map(([outcome, count]) => `${outcome} ${count}`)
       .join(', ') + (notRecorded ? `, not recorded ${notRecorded}` : '');
   let failed = false;

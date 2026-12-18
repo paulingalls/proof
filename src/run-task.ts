@@ -17,7 +17,7 @@ import { Sandbox } from './sandbox';
 import type { Store } from './store';
 
 export type TaskResult = {
-  outcome: 'green' | 'red' | 'incomplete' | 'proven' | 'unreached';
+  outcome: 'green' | 'red' | 'incomplete' | 'proven' | 'unreached' | 'refused';
   notRecorded: boolean;
   quiet?: boolean;
   gaps?: string[];
@@ -142,6 +142,11 @@ export async function runTask(
       printRevision();
     }
     const { tree, project, dirty, declaration } = view;
+    if (decision.state === 'REFUSED') {
+      summary.push(renderDecision(decision));
+      fail();
+      return { outcome: 'refused', notRecorded: false };
+    }
     if (decision.state === 'UNREACHED') {
       summary.push(renderDecision(decision));
       return { outcome: 'unreached', notRecorded: false };

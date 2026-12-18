@@ -35,3 +35,20 @@ export async function lookup(
   );
   return proof;
 }
+
+export async function newestResult(project: string, task: string, key: string, query: Query) {
+  const [result] = await query<{
+    outcome: 'green' | 'red';
+    commit: string;
+    host: string;
+    finished_at: string;
+  }>(
+    `SELECT outcome, "commit", host, finished_at FROM results
+    WHERE project = ? AND task = ? AND key = ? AND dirty = 0 AND outcome IN ('green', 'red')
+    ORDER BY finished_at DESC, id DESC LIMIT 1`,
+    project,
+    task,
+    key,
+  );
+  return result;
+}
