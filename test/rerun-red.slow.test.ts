@@ -250,12 +250,12 @@ test('selected changes run; unrelated dirt does not bypass refusal', () => {
   f.repo.write('notes', 'unrelated dirt');
   expect(f.cli('run', '--tasks', 'check').out).toContain('REFUSED check');
   f.repo.write('input', 'dirty');
-  const dirty = f.cli('run', '--tasks', 'check');
+  const dirty = f.cli('run', '--rerun-red', 'unused', '--tasks', 'check');
   expect(dirty.code).toBe(0);
   expect(dirty.out).toContain("undecidable: dirty input 'input'");
   expect(dirty.out).not.toContain('rerun of red:');
   f.repo.commit({ input: 'changed' });
-  const changed = f.cli('run', '--tasks', 'check');
+  const changed = f.cli('run', '--rerun-red', 'unused', '--tasks', 'check');
   expect(changed.code).toBe(0);
   expect(changed.out).not.toContain('rerun of red:');
 });
