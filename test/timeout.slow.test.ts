@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { alive, fixture, killGroup, spawn, stop, task, until, wait } from './support/jobs';
 
 const escapedFiles = {
@@ -91,7 +91,7 @@ test('budgets kill entire groups as red without cancelling other tasks', async (
     expect(err).toBe('');
     expect(out.match(/killed at budget/g)).toHaveLength(1);
     const load = out.match(
-      /red over; killed at budget after 1 seconds; (host load \d+\.\d -> \d+\.\d on \d+ CPUs); log: (.*)\n/,
+      /red over; killed at budget after 1 seconds; peak \d+\.\d GB; (host load \d+\.\d -> \d+\.\d on \d+ CPUs); log: (.*)\n/,
     );
     expect(load, out).not.toBeNull();
     expect(readFileSync(load?.[2] as string, 'utf8')).toBe(`${load?.[1]}\n`);
@@ -128,18 +128,41 @@ test('interrupt lets a handler finish beyond its budget and records incomplete',
         ),
         inputs: ['input', '*.ts'],
         timeout: 1,
+        ...{ 'max-gb': 1 },
       },
       queued: task('touch scratch/queued'),
     },
     {},
     escapedFiles,
   );
-  const { child, output } = spawn(f, '--jobs', '1');
+  const bin = f.directory();
+  writeFileSync(
+    `${bin}/ps`,
+    `#!/bin/sh
+if [ "$1" = "-axo" ] && test -f '${f.repo.path}/scratch/received'; then
+  touch '${f.repo.path}/scratch/sampled'
+  leader=$(cat '${f.repo.path}/scratch/leader')
+  echo "$leader 1 $leader 2097152"
+else
+  exec /bin/ps "$@"
+fi
+`,
+  );
+  chmodSync(`${bin}/ps`, 0o755);
+  const child = f.repo.spawnCli(['run', '--jobs', '1'], {
+    ...f.env,
+    PATH: `${bin}:${process.env.PATH}`,
+  });
+  const output = Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
   try {
     await until(() => f.has('ready'));
     child.kill('SIGINT');
     await until(() => f.has('received'));
-    await Bun.sleep(1200);
+    await until(() => f.has('sampled'));
+    await Bun.sleep(100);
     f.mark('release');
     await until(() => child.exitCode !== null);
     expect(await child.exited).toBe(130);
@@ -149,6 +172,7 @@ test('interrupt lets a handler finish beyond its budget and records incomplete',
     expect(f.has('queued')).toBe(false);
     expect(f.rows()).toMatchObject([{ task: 'active', outcome: 'incomplete' }]);
     expect((await output).join('')).not.toContain('killed at budget');
+    expect((await output).join('')).not.toContain('GB cap');
     expect(readdirSync(f.env.TMPDIR)).toEqual([]);
   } finally {
     killEscaped(f);

@@ -577,6 +577,22 @@ already in progress takes precedence and records incomplete. Like `lane` and `ca
 `timeout` does not enter keys; editing a selected file such as `proof.yaml` still changes
 its key by its bytes. See [run output](docs/commands.md) for progress and exit status.
 
+Tasks may also declare `max-gb: 1`, a positive whole number of binary GB (2^30 bytes),
+with no default cap. One shared sampler reads task process RSS once a second. Exceeding
+it uses the same kill, drain and escaped-process cleanup as timeout, recording red with
+`killed at 1 GB cap; peak <n.n> GB`. Every executed task reports `; peak <n.n> GB`,
+including short commands: the peak is the larger of sampled task RSS and the child's
+`resourceUsage().maxRSS`, which includes waited grandchildren. Choose caps from these peaks.
+Proven, unreached and refused tasks print no peak. A failed sampler aborts the run with exit 2.
+
+RSS can miss compressed memory. Providers outlive tasks and are excluded; Docker containers
+are not descendants and are excluded. A process that leaves the group and loses its parent
+between samples can escape counting. Tracked live descendants continue counting after group
+changes and reparenting. `max-gb` stays out of keys and carry decisions, like `timeout`.
+After a red at an unchanged key, raising either budget requires
+`proof run --rerun-red "raised task budget"`; editing a selected declaration file still changes
+its key through the file's bytes.
+
 Provider declarations and `needs` do not enter task keys. A selected file such as `proof.yaml`
 or a provider script still enters the key by its bytes. Declare the resource's relevant inputs
 on each task (a named `$stack` set can share them). Startup edits are re-evaluated before task

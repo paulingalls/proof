@@ -7,6 +7,7 @@ import { logSuffix, notDelivered, redDiagnostics } from './logs';
 import { BASE_ENV, type Providers } from './providers';
 import type { RunProcesses } from './run-process';
 import type { inspectLinks, Sandbox } from './sandbox';
+import { peakMemory } from './task-memory';
 
 type Context = {
   id: string;
@@ -93,6 +94,7 @@ export async function runAttempt({
       false,
       { project, kind: 'tasks', task: id, key, live },
       task.timeout,
+      task.maxGb,
     );
     const endLoad = loadavg()[0] as number;
     outcome = processes.cancelled
@@ -123,8 +125,11 @@ export async function runAttempt({
     omitted = hints.omitted;
     log =
       (result.budgetKilled && !processes.cancelled
-        ? `; killed at budget after ${task.timeout} seconds`
+        ? result.budgetKilled === 'memory'
+          ? `; killed at ${task.maxGb} GB cap`
+          : `; killed at budget after ${task.timeout} seconds`
         : '') +
+      (result.peak === undefined ? '' : peakMemory(result.peak)) +
       notDelivered(omitted) +
       (hints.git ? '; the sandbox is not a git checkout' : '') +
       (reading ? `; ${reading}` : '') +

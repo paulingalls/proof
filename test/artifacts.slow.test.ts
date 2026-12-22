@@ -110,7 +110,7 @@ test('artifact copy failure reports exit 2 and preserves the recorded red', () =
   const result = f.run();
   expect(result.code, result.out + result.err).toBe(2);
   expect(result.out).toMatch(
-    /red a; host load \d+\.\d -> \d+\.\d on \d+ CPUs; log failed: .*EACCES/,
+    /red a; peak \d+\.\d GB; host load \d+\.\d -> \d+\.\d on \d+ CPUs; log failed: .*EACCES/,
   );
   expect(result.out).toContain('diagnostic');
   const directory = join(f.env.PROOF_STATE_DIR, 'logs/jobs/tasks/a');

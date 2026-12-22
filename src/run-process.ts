@@ -1,4 +1,5 @@
 import { Capture, type LogIdentity } from './logs';
+import { TaskMemories } from './task-memory';
 
 const originalParent = process.ppid;
 
@@ -37,6 +38,7 @@ async function killMarkedProcesses(marker: string) {
 }
 
 export class RunProcesses {
+  readonly memory = new TaskMemories();
   interrupted: 'SIGINT' | 'SIGTERM' | 'SIGHUP' | undefined;
   aborted = false;
   private parentLost = false;
@@ -83,6 +85,7 @@ export class RunProcesses {
     this.parentTimer = setInterval(this.checkParent, 1000);
   }
   close() {
+    this.memory.close();
     clearInterval(this.parentTimer);
     clearTimeout(this.hangupTimer);
     process.off('SIGHUP', this.onHup);
@@ -96,13 +99,15 @@ export class RunProcesses {
     stopping = false,
     identity?: LogIdentity,
     timeout?: number,
+    maxGb?: number,
   ) {
     if (this.cancelled && !stopping) return { code: 1, signal: 'SIGKILL' as const };
     const capture = identity ? new Capture(identity) : undefined;
     const marker = identity?.kind === 'tasks' ? crypto.randomUUID() : undefined;
     let child: ReturnType<typeof Bun.spawn> | undefined;
     let completed = false;
-    let budgetKilled = false;
+    let budgetKilled: 'timeout' | 'memory' | undefined;
+    let finishMemory: (() => number) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       child = Bun.spawn(['sh', '-c', command], {
@@ -113,6 +118,15 @@ export class RunProcesses {
         stderr: capture?.fd ?? 'inherit',
       });
       const pid = child.pid;
+      const killBudget = (reason: 'timeout' | 'memory') => {
+        if (this.cancelled || budgetKilled) return;
+        budgetKilled = reason;
+        signalGroup(pid, 'SIGKILL');
+      };
+      if (marker)
+        finishMemory = this.memory.add(pid, (gb) => {
+          if (maxGb !== undefined && gb > maxGb) killBudget('memory');
+        });
       // Teardown can begin after the ten-second escalation has already fired.
       if (stopping && this.hangupAt !== undefined)
         timer = setTimeout(
@@ -121,12 +135,14 @@ export class RunProcesses {
         );
       else if (timeout !== undefined)
         timer = setTimeout(() => {
-          if (this.cancelled) return;
-          budgetKilled = true;
-          signalGroup(pid, 'SIGKILL');
+          killBudget('timeout');
         }, timeout * 1000);
       this.active.set(child, stopping);
       const code = await child.exited;
+      const peak = finishMemory
+        ? Math.max(finishMemory(), child.resourceUsage()?.maxRSS ?? 0)
+        : undefined;
+      finishMemory = undefined;
       // A shell may exit before its foreground child has finished handling the signal.
       if (budgetKilled || (this.cancelled && (!stopping || this.hangupAt !== undefined)))
         while (signalGroup(child.pid, 0)) await Bun.sleep(10);
@@ -135,8 +151,9 @@ export class RunProcesses {
         if (count) console.log(`killed ${count} processes left by ${identity?.task}`);
       }
       completed = true;
-      return { code, signal: child.signalCode, capture, budgetKilled };
+      return { code, signal: child.signalCode, capture, budgetKilled, peak };
     } finally {
+      finishMemory?.();
       clearTimeout(timer);
       if (child) this.active.delete(child);
       capture?.display();
