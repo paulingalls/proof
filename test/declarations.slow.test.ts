@@ -207,6 +207,7 @@ test('selection metadata preserves keys and carry validates across readers', () 
   for (const [field, values] of [
     ['carry', [undefined, false, true]],
     ['timeout', [undefined, 1, 2, 2147483]],
+    ['max-gb', [undefined, 1, 2, undefined]],
   ] as const) {
     let key: string | undefined;
     for (const value of values) {
@@ -244,36 +245,38 @@ test('selection metadata preserves keys and carry validates across readers', () 
   }
 }, 30000);
 
-test('timeout rejects invalid budgets through every reader', () => {
+test('task budgets reject invalid values through every reader', () => {
   repo = new Repo();
   const invalid = [0, -1, 1.5, '60', null, true, [], {}, 2147484, 2 ** 53];
-  for (const timeout of invalid) {
-    const ref = commit(
-      header +
-        `tasks: ${JSON.stringify({ lint: { run: 'echo ok', inputs: ['src/**'], timeout } })}`,
-    );
-    const results =
-      timeout === 0
-        ? [
-            ...commands(ref),
-            ...[
-              'run',
-              'lint',
-              'why lint',
-              'status --ref HEAD',
-              'stats --since 7d',
-              'flakes',
-              'invalidate --task lint --all',
-              'rekey',
-              'doctor',
-            ].map((command) => repo.cli(command.split(' '))),
-          ]
-        : [plan(true)];
-    for (const result of results) {
-      expect(result.code, result.err).toBe(2);
-      expect(result.err).toContain(
-        "task 'lint': timeout must be a whole number of seconds from 1 to 2147483",
+  for (const field of ['timeout', 'max-gb']) {
+    for (const value of field === 'timeout' ? invalid : invalid.slice(0, 8)) {
+      const ref = commit(
+        header +
+          `tasks: ${JSON.stringify({ lint: { run: 'echo ok', inputs: ['src/**'], [field]: value } })}`,
       );
+      const results =
+        value === 0
+          ? [
+              ...commands(ref),
+              ...[
+                'run',
+                'lint',
+                'why lint',
+                'status --ref HEAD',
+                'stats --since 7d',
+                'flakes',
+                'invalidate --task lint --all',
+                'rekey',
+                'doctor',
+              ].map((command) => repo.cli(command.split(' '))),
+            ]
+          : [plan(true)];
+      for (const result of results) {
+        expect(result.code, result.err).toBe(2);
+        expect(result.err).toContain(
+          `task 'lint': ${field} ${field === 'timeout' ? 'must be a whole number of seconds from 1 to 2147483' : 'must be a positive whole number'}`,
+        );
+      }
     }
   }
 });
