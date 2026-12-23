@@ -182,3 +182,31 @@ fi
     });
   }
 });
+
+test('tasks finish and record with a hanging ps on PATH', async () => {
+  const f = fixture({ a: task('sleep 1.5') });
+  const bin = f.directory();
+  writeFileSync(
+    `${bin}/ps`,
+    `#!/bin/sh
+ echo $$ > '${f.repo.path}/scratch/ps'
+ exec /bin/sleep 600
+`,
+  );
+  chmodSync(`${bin}/ps`, 0o755);
+  const child = f.repo.spawnCli(['run'], { ...f.env, PATH: `${bin}:${process.env.PATH}` });
+  const output = Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  try {
+    await until(() => child.exitCode !== null);
+    expect(await child.exited).toBe(0);
+    expect((await output)[0]).toMatch(/green a; proof published; peak \d+\.\d GB/);
+    expect(f.rows()).toMatchObject([{ outcome: 'green' }]);
+    expect(f.has('ps')).toBe(false);
+  } finally {
+    if (f.has('ps')) process.kill(Number(f.read('ps')), 'SIGKILL');
+    await stop(child);
+  }
+}, 20000);
