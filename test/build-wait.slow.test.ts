@@ -93,7 +93,11 @@ for (const mode of ['distinct', 'shared', 'interrupt', 'already-starting']) {
         ...(mode === 'shared' ? {} : { b: laned('b', ['b2'], 'm') }),
       },
       {
-        b1: build,
+        // macOS sh can swallow a SIGINT that lands as a loop's child exits; exec leaves no shell.
+        b1:
+          mode === 'interrupt'
+            ? { ...build, start: 'echo start >> scratch/starting; exec sleep 60' }
+            : build,
         ...(mode === 'already-starting' ? { signal: { lane: 'm', start: wait('starting') } } : {}),
         b2: {
           start: 'test -f scratch/ready || touch scratch/overlap; echo start >> scratch/second',
