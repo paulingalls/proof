@@ -180,6 +180,13 @@ echo $$ > .git/grandchild.pid
 touch .git/ready
 exec sleep 300`,
   );
+  // One twentieth of the requested deadline: finishing no sooner than 3 s proves 60 s was asked for.
+  f.repo.write(
+    '.git/deadline.ts',
+    `const real = Bun.spawnSync;
+Bun.spawnSync = (command, options) =>
+  real(command, options?.timeout ? { ...options, timeout: options.timeout / 20 } : options);`,
+  );
   const files = ['parent', 'child', 'grandchild'].map((name) =>
     Bun.file(join(f.repo.path, `.git/${name}.pid`)),
   );
@@ -200,7 +207,10 @@ exec sleep 300`,
     }
   };
   const start = Date.now();
-  const proc = f.repo.spawnCli(['run', '--jobs', '2'], f.env);
+  const proc = f.repo.spawnCli(['run', '--jobs', '2'], {
+    ...f.env,
+    BUN_OPTIONS: `--preload=${join(f.repo.path, '.git/deadline.ts')}`,
+  });
   const output = Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   let exited = false;
   const exit = proc.exited.then((code) => {
@@ -212,10 +222,9 @@ exec sleep 300`,
     await until(() => Bun.file(join(f.repo.path, '.git/ready')).exists(), 5_000);
     pids = await Promise.all(files.map(async (file) => Number((await file.text()).trim())));
     for (const pid of pids) expect(pid).toBeGreaterThan(1);
-    await until(() => exited, 75_000 - (Date.now() - start));
+    await until(() => exited, 15_000);
     expect(await exit).toBe(0);
-    expect(Date.now() - start).toBeGreaterThanOrEqual(60_000);
-    expect(Date.now() - start).toBeLessThan(75_000);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(3_000);
     const out = (await output).join('');
     expect(out).toContain("dimension 'tool': command timed out after 60s");
     for (const name of ['native', 'second']) {
@@ -238,4 +247,4 @@ exec sleep 300`,
     await until(() => exited, 3_000);
     await output;
   }
-}, 90_000);
+}, 30_000);
