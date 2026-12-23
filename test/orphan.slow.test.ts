@@ -64,6 +64,9 @@ async function eventually(check: () => boolean, deadline: number) {
 }
 
 async function orphan({ ignores = false, teardown = false, termFirst = false } = {}) {
+  // Teardown begun after the ten-second escalation gets a timer for the rest of its 60 s; run a
+  // tenth of it and assert what was asked for.
+  const lateTeardown = teardown && !termFirst;
   const f = fixture(
     { work: task(`${ignores ? "trap '' TERM HUP; " : ''}${sleeping}`, teardown ? ['stack'] : []) },
     teardown
@@ -77,7 +80,14 @@ async function orphan({ ignores = false, teardown = false, termFirst = false } =
   );
   f.repo.write(
     'scratch/exit.ts',
-    "import { writeFileSync } from 'node:fs'; process.on('exit', c => writeFileSync(process.env.EXIT_FILE!, String(c)));",
+    "import { writeFileSync } from 'node:fs'; process.on('exit', c => writeFileSync(process.env.EXIT_FILE!, String(c)));" +
+      (lateTeardown
+        ? `const real = setTimeout;
+globalThis.setTimeout = (run, ms, ...args) => {
+  if (ms > 20000) writeFileSync('scratch/budget', String(ms));
+  return real(run, ms > 20000 ? ms / 10 : ms, ...args);
+};`
+        : ''),
   );
   const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
   const out = openSync(join(f.repo.path, 'scratch/stdout'), 'w');
@@ -118,9 +128,13 @@ async function orphan({ ignores = false, teardown = false, termFirst = false } =
     await eventually(() => !groupAlive(pid), lostAt + 15000);
     if (teardown) {
       await eventually(() => f.has('stop-pid'), lostAt + 15000);
-      await eventually(() => !groupAlive(Number(f.read('stop-pid'))), lostAt + 62000);
+      await eventually(() => !groupAlive(Number(f.read('stop-pid'))), lostAt + 30000);
     }
-    await eventually(() => !alive(runPid), lostAt + (teardown ? 62000 : 15000));
+    if (lateTeardown) {
+      expect(Number(f.read('budget'))).toBeGreaterThan(40000);
+      expect(Number(f.read('budget'))).toBeLessThanOrEqual(50000);
+    }
+    await eventually(() => !alive(runPid), lostAt + (teardown ? 30000 : 15000));
     expect(f.read('exit')).toBe(termFirst ? '143' : '129');
     assertIncomplete(f);
   } finally {
@@ -144,10 +158,10 @@ test(
 test(
   'lost parent budgets hanging teardown even when it begins after escalation',
   () => orphan({ ignores: true, teardown: true }),
-  75000,
+  45000,
 );
 test(
   'lost parent after SIGTERM still budgets teardown begun after the hangup',
   () => orphan({ ignores: true, teardown: true, termFirst: true }),
-  75000,
+  45000,
 );

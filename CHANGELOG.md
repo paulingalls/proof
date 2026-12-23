@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.41.1
+
+- Task cleanup and memory sampling read the macOS process table through Bun native FFI,
+  replacing host-wide `ps` subprocesses. Finished tasks no longer wait for `ps`.
+- Failed enumeration or an unreadable proof process fails loudly without publishing green.
+  macOS still hides other users and some system or setuid descendants from cleanup.
+
 ## 0.41.0
 
 - Tasks accept optional `max-gb` caps in positive whole binary GB. Exceeding sampled RSS

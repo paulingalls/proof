@@ -1,4 +1,6 @@
+import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
+import { join } from 'node:path';
 import { fixture, task } from './support/jobs';
 
 test('admission uses frozen plan medians and recomputes pending lane pressure', () => {
@@ -48,14 +50,24 @@ test('admission uses frozen plan medians and recomputes pending lane pressure', 
       f.repo.commit({
         'proof.yaml': JSON.stringify({ version: 1, project: 'jobs', lanes: { ios }, tasks }),
       });
-    for (const [id, value] of Object.entries(seconds)) {
-      for (const sample of Array.isArray(value) ? value : [value]) {
-        const recorded = f.repo.cli(
-          ['record', id, '--outcome', 'green', '--seconds', String(sample)],
-          f.env,
-        );
-        expect(recorded.code, recorded.err).toBe(0);
-      }
+    const samples = Object.entries(seconds).flatMap(([id, value]) =>
+      [value].flat().map((sample) => ({ id, sample })),
+    );
+    if (samples.length) {
+      const recorded = f.repo.cli(
+        ['record', ids[0] as string, '--outcome', 'green', '--seconds', '1'],
+        f.env,
+      );
+      expect(recorded.code, recorded.err).toBe(0);
+      const { id: _, ...row } = f.rows()[0] as { id: number };
+      const names = Object.keys(row);
+      using db = new Database(join(f.env.PROOF_STATE_DIR, 'proof.db'));
+      db.exec('PRAGMA foreign_keys = OFF; DELETE FROM proofs; DELETE FROM results');
+      const insert = db.query(
+        `INSERT INTO results (${names.map((name) => `"${name}"`)}) VALUES (${names.map(() => '?')})`,
+      );
+      for (const { id, sample } of samples)
+        insert.run(...(Object.values({ ...row, task: id, seconds: sample }) as string[]));
     }
     const result = f.run(
       '--jobs',
@@ -73,5 +85,5 @@ test('admission uses frozen plan medians and recomputes pending lane pressure', 
         .map((line) => line.split(':')[0]),
     ).toEqual(ids.map((id) => `RUN ${id}`));
   }
-  // Seven sequential CLI runs can exceed 20 seconds while the parallel suite shares this Mac.
-}, 60000);
+  // Seven sequential CLI runs take about 3 s alone; under host load they exceed the 5 s default.
+}, 20000);

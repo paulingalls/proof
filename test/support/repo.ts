@@ -102,7 +102,7 @@ export class Repo {
     return this.cli(['check', '.git/cases.yaml']);
   }
 
-  private cliEnv(overrides: Record<string, string | undefined>) {
+  cliEnv(overrides: Record<string, string | undefined>) {
     const env: Record<string, string | undefined> = isolatedEnv();
     for (const name of [
       'PROOF_STORE',

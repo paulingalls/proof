@@ -208,6 +208,8 @@ export class Postgres {
   }
 
   async database() {
+    // A test killed between stop and restart must not fail every later test in its file.
+    if (this.restartable) await this.restart();
     const admin = this.connect(this.url);
     const name = `proof_${crypto.randomUUID().replaceAll('-', '')}`;
     await admin.unsafe(`CREATE DATABASE ${name}`);
