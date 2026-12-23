@@ -47,7 +47,7 @@ for (const jobs of ['1', '2']) {
       const result = s.cli('run', '--jobs', jobs);
       expect(result.code).toBe(0);
       expect(result.err).toBe('');
-      expect(result.out).toBe(
+      expect(result.out.replace(/(green executed; proof published); peak \d+\.\d GB/, '$1')).toBe(
         [
           `run: 2 tasks, jobs ${jobs}`,
           ...plan,
@@ -73,7 +73,7 @@ for (const jobs of ['1', '2']) {
     const result = s.cli('run', '--jobs', jobs);
     expect(result.code).toBe(0);
     expect(result.err).toBe('');
-    expect(result.out).toBe(
+    expect(result.out.replace(/(green executed; proof published); peak \d+\.\d GB/, '$1')).toBe(
       [
         `run: 2 tasks, jobs ${jobs}`,
         ...plan,

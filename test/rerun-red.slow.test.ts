@@ -175,7 +175,7 @@ test('explicit reasons survive both stores and end green and red result lines', 
   rmSync(join(f.control, 'fail'));
   const green = f.cli('run', '--rerun-red', 'x'.repeat(200), '--tasks', 'check');
   expect(green.code).toBe(0);
-  expect(green.out).toContain(
+  expect(green.out.replace(/; peak \d+\.\d GB/g, '')).toContain(
     `green check; proof published; shared; rerun of red: ${'x'.repeat(200)}\n`,
   );
   const db = f.db();

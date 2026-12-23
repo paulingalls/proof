@@ -303,6 +303,7 @@ export async function run(args: string[]) {
       });
       try {
         cpu?.check();
+        processes.memory.check();
       } catch (error) {
         fatal ??= { error };
         processes.abort();
@@ -396,12 +397,14 @@ export async function run(args: string[]) {
         ...[...active.values()].map((entry) => entry.done),
         ...(gated && cpu ? [cpu.next] : []),
         ...(cpu && !fatal ? [cpu.failure] : []),
+        ...(!fatal ? [processes.memory.failure] : []),
       ]);
     }
     if (jobs > 1) summary.push(...summaries.flat());
     cpu?.close();
     if (fatal) throw fatal.error;
     cpu?.check();
+    processes.memory.check();
     await store.skip(initial.project, skipped);
     await providers.stopExcept(new Set());
     const failures = providers.failures();

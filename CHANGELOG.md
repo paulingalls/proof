@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.41.0
+
+- Tasks accept optional `max-gb` caps in positive whole binary GB. Exceeding sampled RSS
+  kills the task and its escaped descendants, records red, and leaves siblings running.
+- Every executed task reports its peak memory; short commands use child resource usage.
+  A shared one-second sampler fails loudly and excludes providers and containers.
+- Raising `timeout` or `max-gb` after red at an unchanged key requires `--rerun-red`.
+
 ## 0.40.0
 
 - `proof run` refuses a task that has no proof and whose newest clean result at its current

@@ -486,12 +486,34 @@ the budget and the task records incomplete with exit 129/130/143. Timers are cle
 `timeout` does not enter keys, except that editing a selected declaration file changes its
 input bytes as usual.
 
+An optional `max-gb: 1` caps task RSS at one binary GB (2^30 bytes). It accepts positive
+whole numbers, has no default, and does not enter keys or change carry policy. A shared
+sampler runs once a second only while task commands run, reading
+`ps -axo pid=,ppid=,pgid=,rss=`. It sums process-group members and descendants and retains
+live tracked PIDs even after group changes or reparenting. Exceeding the cap takes the same
+SIGKILL, drain and marker cleanup path as timeout. The task records red, siblings continue,
+and the result says `; killed at 1 GB cap; peak <n.n> GB`. An interrupt already in progress
+wins and records incomplete. Sampling failure aborts and drains active work, then exits 2
+with a task-memory sampler diagnostic.
+
+Each executed task's result includes `; peak <n.n> GB` before diagnostics and log paths.
+It describes the attempt whose log is printed, including on retries. It is the larger of
+the highest sampled total RSS and the child's `resourceUsage().maxRSS` in bytes (including
+waited grandchildren), so commands shorter than a sampling interval still report a peak.
+Proven, unreached and refused tasks have none. Use the printed peaks to choose caps.
+RSS can miss compressed memory. Providers and Docker containers are excluded, as is a
+process that leaves the group and loses its parent between two samples.
+
+After a red at an unchanged key, increasing either `timeout` or `max-gb` needs an explicit
+rerun, for example `proof run --rerun-red "raised task budget"`. Budget metadata alone does
+not change keys; selected declaration-file bytes still do.
+
 For example, a timed `over` task beside an untimed task and two quick tasks,
 run with `PROOF_CPUS=16`, produced:
 
 ```text
 progress: 1/4 done; green 0, red 1, incomplete 0, proven 0, unreached 0; task over
-red over; killed at budget after 1 seconds; host load 14.7 -> 14.6 on 16 CPUs; log: /absolute/state/logs/jobs/tasks/over/<timestamp>-<uuid>-<key>-red.log
+red over; killed at budget after 1 seconds; peak 0.0 GB; host load 14.7 -> 14.6 on 16 CPUs; log: /absolute/state/logs/jobs/tasks/over/<timestamp>-<uuid>-<key>-red.log
 summary: green 2, red 2, incomplete 0, proven 0, unreached 0
 ```
 

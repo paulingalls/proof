@@ -29,6 +29,7 @@ export type Task = {
   lane?: string;
   carry?: boolean;
   timeout?: number;
+  maxGb?: number;
   artifacts?: string[];
 };
 
@@ -226,10 +227,13 @@ export function declarations(tree: RefTree, working = false) {
           'keyed',
           'carry',
           'timeout',
+          'max-gb',
           'artifacts',
         ],
         label,
       );
+      if ('max-gb' in task && (!Number.isInteger(task['max-gb']) || (task['max-gb'] as number) < 1))
+        throw new Error(`${label}: max-gb must be a positive whole number`);
       if (
         'timeout' in task &&
         (!Number.isInteger(task.timeout) ||
@@ -278,6 +282,7 @@ export function declarations(tree: RefTree, working = false) {
         run: text(task.run, `${label} run`),
         carry: task.carry as boolean | undefined,
         timeout: task.timeout as number | undefined,
+        maxGb: task['max-gb'] as number | undefined,
         inputs: patterns(task.inputs, label),
         env,
         artifacts,
