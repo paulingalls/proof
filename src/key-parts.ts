@@ -5,7 +5,7 @@ import type { RefTree } from './git';
 import { select } from './key';
 import { manifestMembers } from './workspaces';
 
-const contents = new WeakMap<RefTree, Map<string, string>>();
+const contents = new WeakMap<RefTree, Map<string, { text: string; pinned: boolean }>>();
 
 function compare(a: string, b: string) {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -41,14 +41,19 @@ export function keyParts(task: Task, tree: RefTree, historical = false) {
     cached = new Map();
     contents.set(tree, cached);
   }
-  function read(path: string) {
-    let text = cached?.get(path);
-    if (text === undefined) {
-      text = tree.read(path);
-      cached?.set(path, text);
+  function load(path: string) {
+    let content = cached?.get(path);
+    if (content === undefined) {
+      const bytes = tree.read(path);
+      const text = /(^|\/)(package\.json|bun\.lock)$/.test(path)
+        ? bytes.replace(/("@pi-innovations\/proof"\s*:\s*)("(?:[^"\\]|\\.)*"|\[.*\])/g, '$1""')
+        : bytes;
+      content = { text, pinned: text !== bytes };
+      cached?.set(path, content);
     }
-    return text;
+    return content;
   }
+  const read = (path: string) => load(path).text;
   const projections = new Set<string>();
   const members = new Map<string, [string, string, string, string]>();
   for (const path of [...selection.paths].sort()) {
@@ -74,6 +79,7 @@ export function keyParts(task: Task, tree: RefTree, historical = false) {
           if (!(error instanceof SyntaxError)) throw error;
         }
       }
+      if (/(^|\/)bun\.lock$/.test(path) && load(path).pinned) identity = hash(read(path));
       files.push([path, mode, identity]);
     } else reasons.push(`unavailable input '${path}'`);
   }

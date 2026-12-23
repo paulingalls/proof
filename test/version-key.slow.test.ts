@@ -105,3 +105,93 @@ for (const dir of ['', 'packages/group/deep/']) {
     }
   });
 }
+
+for (const dir of ['', 'packages/deep/']) {
+  test(`own pin exclusion at ${dir || 'root'}`, () => {
+    const r = new Repo();
+    const state = mkdtempSync(join(tmpdir(), 'proof-pin-'));
+    const pkg = `${dir}package.json`;
+    const lock = `${dir}bun.lock`;
+    const pin = '@pi-innovations/proof';
+    const manifest = (version = '1', alias = '1', present = true) =>
+      JSON.stringify({
+        version,
+        devDependencies: {
+          ...(present ? { [pin]: version } : {}),
+          'proof-last': `github:paulingalls/proof#${alias}`,
+        },
+      });
+    const locked = (version = '1', alias = '1', present = true, resolved = alias) => `{
+  "workspaces": {
+    "": { "devDependencies": { ${present ? `"${pin}": "${version}",` : ''} "proof-last": "${alias}" } },
+    "deep": { "dependencies": { ${present ? `"${pin}": "${version}",` : ''} } },
+  },
+  "packages": {
+    ${present ? `"${pin}": ["${pin}@github:${version}", { "nested": [1, 2] }, ""],` : ''}
+    "proof-last": ["${pin}@github:${resolved}", {}, ""],
+  },
+}`;
+    const task = (inputs: unknown[], run = 'true') => ({ run, inputs });
+    const cli = (args: string[]) => {
+      const result = r.cli(args, { PROOF_STATE_DIR: state });
+      expect(result.code, result.err + result.out).toBe(0);
+      return result.out;
+    };
+    try {
+      const initial = r.commit({
+        'proof.yaml': JSON.stringify({
+          version: 1,
+          project: 'pins',
+          tasks: {
+            path: task([pkg, lock]),
+            glob: task([`${dir}*json`, `${dir}*lock`]),
+            member: task([{ path: pkg, json: ['devDependencies'] }]),
+            pkg: task([pkg]),
+            lock: task([lock]),
+            bare: task(['control/bun.lock']),
+            bytes: task(
+              [pkg, lock],
+              `test "$(cat ${pkg})" = '${manifest()}' && test "$(cat ${lock})" = '${locked()}'`,
+            ),
+          },
+        }),
+        [pkg]: manifest(),
+        [lock]: locked(),
+        'control/bun.lock': '{}',
+      });
+      expect(cli(['run'])).toContain('proof published');
+      expect(cli(['why', 'bare'])).toContain(r.git('rev-parse', 'HEAD:control/bun.lock'));
+      r.write(pkg, manifest('2'));
+      r.write(lock, locked('2'));
+      r.git('add', '.');
+      expect(cli(['run', '--staged', '--tasks', 'path'])).toContain('PROVEN path');
+      r.git('commit', '-qm', 'upgrade');
+      for (const id of ['path', 'glob', 'member', 'pkg', 'lock']) {
+        expect(cli(['plan'])).toContain(`PROVEN ${id}`);
+        expect(cli(['why', id])).toContain('no inputs changed');
+      }
+      for (const [edit, file, id, content] of [
+        ['manifest alias', pkg, 'pkg', manifest('1', '2')],
+        ['lock workspace alias', lock, 'lock', locked('1', '2', true, '1')],
+        ['lock package alias', lock, 'lock', locked('1', '1', true, '2')],
+        ['manifest removal', pkg, 'pkg', manifest('1', '1', false)],
+        ['lock removal', lock, 'lock', locked('1', '1', false)],
+      ] as const) {
+        r.git('reset', '--hard', initial);
+        r.commit({ [file]: content });
+        expect(cli(['plan']), edit).toContain(`RUN ${id}`);
+        expect(cli(['why', id]), edit).toContain(`changed file ${file}`);
+        if (id === 'pkg')
+          expect(cli(['why', 'member']), edit).toContain(`changed member ${pkg} devDependencies`);
+      }
+      r.git('reset', '--hard', initial);
+      r.commit({ [lock]: locked('1', '3', false) });
+      cli(['record', 'lock', '--outcome', 'green']);
+      r.commit({ [lock]: locked('1', '3') });
+      expect(cli(['plan'])).toContain('RUN lock');
+    } finally {
+      r.close();
+      rmSync(state, { recursive: true, force: true });
+    }
+  });
+}

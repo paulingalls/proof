@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.41.1"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.42.0"
 bunx proof --version
 ```
 
@@ -242,6 +242,14 @@ exempt:
   alongside its closure input. Key scheme 4 requires fresh proof for all tasks, including
   tasks without closures. Accepted risk: a test hard-coding a version can retain proof after a
   committed version bump; the super run that executes every task fresh catches it.
+- **Proof upgrades preserve proof.** In every `package.json` and `bun.lock`, at any depth,
+  the string or one-line array value of every exact `"@pi-innovations/proof"` member is
+  blanked before keying, including JSON projections. Layout, member addition/removal and
+  other dependencies (including `proof-last` aliases) stay keyed. A lock without the pin
+  retains its Git blob identity. A committed pin-only upgrade stays PROVEN and `why`
+  reports `no inputs changed`. Dirty edits RUN without publishing; `run --staged` can
+  reuse proof. Sandboxes retain original bytes. Adopting this release invalidates pin
+  readers once. Accepted risk: changed execution semantics retain greens until the fresh super.
 - **Generated declarations stay out of git.** Root `generate: {run, inputs, links?}` runs a
   generator in a sandbox containing its selected inputs from the judged tree. It writes included
   declarations (`inputs`, `tasks`, `unkeyed`, `super-only`, `delivered`, `exempt`) to the empty `$PROOF_DECLARATIONS`

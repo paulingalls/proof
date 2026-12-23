@@ -735,6 +735,15 @@ and unstaged edits, deletions and untracked additions that Git does not ignore. 
 tracked path is clean, so a line-ending or LFS filter never reads as a change; blob ids of
 dirty paths hash their raw bytes. Whole-selected object manifests instead print a SHA-256 identity
 of their bytes with the version value blanked, rather than a Git blob id.
+Every `package.json` and `bun.lock` at any depth also blanks every exact
+`"@pi-innovations/proof"` member's string or one-line array value before keying, including
+JSON projections. There is no projection opt-in for this pin. All other bytes and member
+presence stay keyed; repository aliases such as `proof-last` stay keyed. Locks containing
+pins print SHA-256 identities; locks without pins retain Git blob ids. A committed pin-only
+upgrade reports `no inputs changed` and stays PROVEN. Dirty pin edits RUN without publishing;
+`run --staged` retains the committed key. Sandboxes, generator identity and historical
+whole-blob rekey comparisons stay exact. Adoption invalidates pin readers once. Accepted
+risk: a release changing execution semantics keeps greens until the fresh super.
 Plan's dirty-input eligibility stays the same. Resolver-only manifests print
 `delivered keyed member package.json <member> <mode> <hash>` lines instead of a `delivered keyed file package.json` line.
 A version-only edit reports `no inputs changed` in the comparison even when the dirty rule
