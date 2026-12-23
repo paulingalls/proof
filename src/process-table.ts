@@ -27,12 +27,10 @@ function read<T>(operation: string, pass: (native: ReturnType<typeof load>) => T
 
 function pids(native: ReturnType<typeof load>) {
   let capacity = native.proc_listallpids(null, 0);
-  if (capacity <= 0) throw new Error('proc_listallpids returned no processes');
   for (;;) {
     capacity += Math.max(64, capacity);
     const buffer = new Int32Array(capacity);
     const count = native.proc_listallpids(buffer, buffer.byteLength);
-    if (count <= 0) throw new Error('proc_listallpids returned no processes');
     if (count >= capacity) continue;
     const result = buffer.subarray(0, count);
     if (!result.includes(process.pid)) throw new Error('proc_listallpids omitted own process');

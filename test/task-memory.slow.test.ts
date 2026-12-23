@@ -80,7 +80,12 @@ for (const operation of ['proc_pidinfo', 'sysctl', 'proc_listallpids']) {
         if (symbols.sysctl && ${operation === 'sysctl'}) {
           const original = symbols.sysctl;
           symbols.sysctl = (...args) => {
-            if (args[1] === 3) { args[3][0] = 1n; return 0; }
+            // argc 1, executable, argv[0], no environment: what macOS returns when it hides one.
+            if (args[1] === 3) {
+              args[2].set([1, 0, 0, 0, 120, 0, 120, 0]);
+              args[3][0] = 8n;
+              return 0;
+            }
             return original(...args);
           };
         }
