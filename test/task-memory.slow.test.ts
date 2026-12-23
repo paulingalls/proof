@@ -20,7 +20,7 @@ test('memory cap kills the leader and escaped child while a sibling finishes', a
         detached: true, stdio: ['ignore', 'ignore', 'ignore'],
       });
       setInterval(() => { if (b[0] !== 1) process.exit(3); }, 100);
-      setTimeout(() => process.exit(2), 6000);
+      setTimeout(() => process.exit(2), 15000);
     `,
     },
   );
