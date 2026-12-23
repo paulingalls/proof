@@ -140,7 +140,7 @@ test('interrupt lets a handler finish beyond its budget and records incomplete',
     `${bin}/ps`,
     `#!/bin/sh
 if [ "$1" = "-axo" ] && test -f '${f.repo.path}/scratch/received'; then
-  touch '${f.repo.path}/scratch/sampled'
+  echo >> '${f.repo.path}/scratch/sampled'
   leader=$(cat '${f.repo.path}/scratch/leader')
   echo "$leader 1 $leader 2097152"
 else
@@ -161,8 +161,8 @@ fi
     await until(() => f.has('ready'));
     child.kill('SIGINT');
     await until(() => f.has('received'));
-    await until(() => f.has('sampled'));
-    await Bun.sleep(100);
+    // Samples never overlap, so a second one proves the first was enforced.
+    await until(() => f.has('sampled') && f.read('sampled').length > 1);
     f.mark('release');
     await until(() => child.exitCode !== null);
     expect(await child.exited).toBe(130);

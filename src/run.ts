@@ -168,7 +168,6 @@ export async function run(args: string[]) {
         rerunReason,
       );
       cpu?.check();
-      processes.memory.check();
       preview.set(id, renderDecision(row));
       console.log(renderDecision(row));
     }
