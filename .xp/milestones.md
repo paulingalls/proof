@@ -9,8 +9,9 @@ belonging to this goal; start the next slate there.
 
 ## Run only what might fail
 Goal: Paul: "only running what actually needs to run after a change, nothing extra"; 99% is fine, and wasted test time is a defect (docs/2026-10-30-proof-requirements.md §1).
-Measure: bun --no-env-file src/cli.ts stats --since 7d 2>&1 | tail -1
-Candidates: `run` on app-a (unmeasured); Python closures (R5), R11 stack reuse and R20 when app-b adopts or `run` is live on app-a; per-host lane locks (design §4.11)
+Measure: sqlite3 -readonly ~/.local/state/proof/proof.db "WITH r AS (SELECT project, task, \"commit\" c, seconds/3600.0 h, finished_at < strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days') old FROM results x WHERE project IN ('divineruin','legacy') AND dirty=0 AND finished_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-14 days') AND NOT EXISTS (SELECT 1 FROM results g WHERE g.project=x.project AND g.task=x.task AND g.key=x.key AND g.id<x.id AND g.outcome='green' AND g.dirty=0)), b AS (SELECT project, old, sum(h) h, count(DISTINCT task)>=200 AND sum(task='native-maestro')=0 big FROM r GROUP BY project, old, c), p AS (SELECT project, old, sum(big)||' ('||round(sum(big*h),1)||' of '||round(sum(h),1)||' h)' t FROM b GROUP BY 1,2) SELECT 'runs of 200+ unproven tasks, 7d: '||group_concat(project||' '||t||', previous 7d '||coalesce((SELECT t FROM p q WHERE q.project=p.project AND q.old=1),'none'),'; ') FROM p WHERE old=0"
+Counts one commit's newly keyed tasks; repeats of a clean green (the nightly's `--fresh`) and dirty runs stay out, and `native-maestro` marks divineruin's nightly.
+Candidates: Python closures (R5), R11 stack reuse and R20 when app-b adopts or `run` is live on app-a; per-host lane locks (design §4.11)
 
 ## Overlap without overdraft
 Goal: Paul (via legacy-mini, #74): "a usable solution that works for multiple projects and doesn't overdraft CPU"; "careful with lanes that we don't blow CPU". The run overlaps tasks up to what the host can give.
