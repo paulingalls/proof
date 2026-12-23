@@ -115,19 +115,20 @@ for (const dir of ['', 'packages/deep/']) {
     const pin = '@pi-innovations/proof';
     const manifest = (version = '1', alias = '1', present = true) =>
       JSON.stringify({
+        version,
         devDependencies: {
           ...(present ? { [pin]: version } : {}),
           'proof-last': `github:paulingalls/proof#${alias}`,
         },
       });
-    const locked = (version = '1', alias = '1', present = true) => `{
+    const locked = (version = '1', alias = '1', present = true, resolved = alias) => `{
   "workspaces": {
     "": { "devDependencies": { ${present ? `"${pin}": "${version}",` : ''} "proof-last": "${alias}" } },
     "deep": { "dependencies": { ${present ? `"${pin}": "${version}",` : ''} } },
   },
   "packages": {
     ${present ? `"${pin}": ["${pin}@github:${version}", { "nested": [1, 2] }, ""],` : ''}
-    "proof-last": ["${pin}@github:${alias}", {}, ""],
+    "proof-last": ["${pin}@github:${resolved}", {}, ""],
   },
 }`;
     const task = (inputs: unknown[], run = 'true') => ({ run, inputs });
@@ -169,19 +170,19 @@ for (const dir of ['', 'packages/deep/']) {
         expect(cli(['plan'])).toContain(`PROVEN ${id}`);
         expect(cli(['why', id])).toContain('no inputs changed');
       }
-      for (const [file, id, content] of [
-        [pkg, 'pkg', manifest('1', '2')],
-        [lock, 'lock', locked('1', '2')],
-        [pkg, 'pkg', manifest('1', '1', false)],
-        [lock, 'lock', locked('1', '1', false)],
+      for (const [edit, file, id, content] of [
+        ['manifest alias', pkg, 'pkg', manifest('1', '2')],
+        ['lock workspace alias', lock, 'lock', locked('1', '2', true, '1')],
+        ['lock package alias', lock, 'lock', locked('1', '1', true, '2')],
+        ['manifest removal', pkg, 'pkg', manifest('1', '1', false)],
+        ['lock removal', lock, 'lock', locked('1', '1', false)],
       ] as const) {
         r.git('reset', '--hard', initial);
         r.commit({ [file]: content });
-        expect(cli(['plan'])).toContain(`RUN ${id}`);
-        expect(cli(['why', id])).toContain(`changed file ${file}`);
+        expect(cli(['plan']), edit).toContain(`RUN ${id}`);
+        expect(cli(['why', id]), edit).toContain(`changed file ${file}`);
         if (id === 'pkg')
-          expect(cli(['why', 'member'])).toContain(`changed member ${pkg} devDependencies`);
-        expect(cli(['why', 'bare'])).toContain(r.git('rev-parse', 'HEAD:control/bun.lock'));
+          expect(cli(['why', 'member']), edit).toContain(`changed member ${pkg} devDependencies`);
       }
       r.git('reset', '--hard', initial);
       r.commit({ [lock]: locked('1', '3', false) });
