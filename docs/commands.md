@@ -465,12 +465,17 @@ whose bytes enter its key. Limits apply per `proof run`; separate invocations do
 capacity. Per-host locking across clones (design §4.11) remains a milestone Candidate.
 
 On macOS, after every task command ends, including completion, budget expiry and interruption,
-proof reads the process table once and SIGKILLs processes carrying that command's
+proof lists PIDs with `proc_listallpids`, reads their environments with
+`sysctl(KERN_PROCARGS2)`, and SIGKILLs processes carrying that command's
 random, reserved `PROOF_TASK_ID` environment marker. It prints
 `killed <n> processes left by <task>` on stdout when the count is positive. Cleanup leaves the
 task outcome unchanged. The marker never enters keys or stored results. Providers receive no
-task marker: their detached resources live until `stop`. macOS hides some system binaries'
-environments; those processes can escape this cleanup.
+task marker: their detached resources live until `stop`. macOS hides other users' processes
+and some system or setuid descendants' environments; those processes can escape this cleanup.
+These native reads use Bun's built-in FFI and require macOS. There is no `ps` fallback.
+Unreadable or malformed per-PID replies are skipped because processes can exit or exec
+during a pass. Failed enumeration or failure to list and decode proof's own process
+exits 2 with a native process table diagnostic. Cleanup read failure prevents green publication.
 A host-wide daemon a task starts and other tasks share (an `adb start-server`, say) inherits
 the marker and dies with the task that started it: start it from a provider without `stop` instead.
 
@@ -488,8 +493,9 @@ input bytes as usual.
 
 An optional `max-gb: 1` caps task RSS at one binary GB (2^30 bytes). It accepts positive
 whole numbers, has no default, and does not enter keys or change carry policy. A shared
-sampler runs once a second only while task commands run, reading
-`ps -axo pid=,ppid=,pgid=,rss=`. It sums process-group members and descendants and retains
+sampler runs once a second only while task commands run, reading parent, process group
+and resident bytes with one `proc_pidinfo(PROC_PIDTASKALLINFO)` call per PID. It spawns
+no subprocess. It sums process-group members and descendants and retains
 live tracked PIDs even after group changes or reparenting. Exceeding the cap takes the same
 SIGKILL, drain and marker cleanup path as timeout. The task records red, siblings continue,
 and the result says `; killed at 1 GB cap; peak <n.n> GB`. An interrupt already in progress

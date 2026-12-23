@@ -1,6 +1,17 @@
 import { expect, test } from 'bun:test';
 import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { alive, fixture, killGroup, spawn, stop, task, until, wait } from './support/jobs';
+import {
+  alive,
+  fixture,
+  killGroup,
+  preloaded,
+  processTable,
+  spawn,
+  stop,
+  task,
+  until,
+  wait,
+} from './support/jobs';
 
 const escapedFiles = {
   'escape.ts': `
@@ -135,33 +146,28 @@ test('interrupt lets a handler finish beyond its budget and records incomplete',
     {},
     escapedFiles,
   );
-  const bin = f.directory();
-  writeFileSync(
-    `${bin}/ps`,
-    `#!/bin/sh
-if [ "$1" = "-axo" ] && test -f '${f.repo.path}/scratch/received'; then
-  echo >> '${f.repo.path}/scratch/sampled'
-  leader=$(cat '${f.repo.path}/scratch/leader')
-  echo "$leader 1 $leader 2097152"
-else
-  exec /bin/ps "$@"
-fi
-`,
+  const { child, output } = preloaded(
+    f,
+    `
+    import { mock } from 'bun:test';
+    import { existsSync, readFileSync, appendFileSync } from 'node:fs';
+    const path = ${JSON.stringify(processTable)};
+    const real = { ...(await import(path)) };
+    mock.module(path, () => ({ ...real, memoryRows() {
+      const rows = real.memoryRows();
+      if (!existsSync('scratch/received')) return rows;
+      const pid = Number(readFileSync('scratch/leader', 'utf8'));
+      appendFileSync('scratch/sampled', '\\n');
+      return rows.map(row => row.pid === pid ? { ...row, bytes: 2 ** 31 } : row);
+    } }));
+  `,
+    ['run', '--jobs', '1'],
   );
-  chmodSync(`${bin}/ps`, 0o755);
-  const child = f.repo.spawnCli(['run', '--jobs', '1'], {
-    ...f.env,
-    PATH: `${bin}:${process.env.PATH}`,
-  });
-  const output = Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ]);
   try {
     await until(() => f.has('ready'));
     child.kill('SIGINT');
     await until(() => f.has('received'));
-    // Samples never overlap, so a second one proves the first was enforced.
+    // Cap enforcement shares the synchronous read pass; a second read proves the first was enforced.
     await until(() => f.has('sampled') && f.read('sampled').length > 1);
     f.mark('release');
     await until(() => child.exitCode !== null);

@@ -1,4 +1,5 @@
 import { Capture, type LogIdentity } from './logs';
+import { markedProcesses } from './process-table';
 import { TaskMemories } from './task-memory';
 
 const originalParent = process.ppid;
@@ -16,17 +17,9 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0) {
   }
 }
 
-async function killMarkedProcesses(marker: string) {
-  const table = Bun.spawn(['ps', '-axEww', '-o', 'pid=,command='], {
-    stdout: 'pipe',
-    stderr: 'inherit',
-  });
-  const rows = await new Response(table.stdout).text();
-  if ((await table.exited) !== 0) throw new Error('failed to read task process table');
+function killMarkedProcesses(marker: string) {
   const killed: number[] = [];
-  for (const row of rows.split('\n')) {
-    if (!row.split(/\s+/).includes(`PROOF_TASK_ID=${marker}`)) continue;
-    const pid = Number(row.trim().split(/\s+/)[0]);
+  for (const pid of markedProcesses(marker)) {
     try {
       process.kill(pid, 'SIGKILL');
       killed.push(pid);
@@ -147,7 +140,7 @@ export class RunProcesses {
       if (budgetKilled || (this.cancelled && (!stopping || this.hangupAt !== undefined)))
         while (signalGroup(child.pid, 0)) await Bun.sleep(10);
       if (marker) {
-        const count = await killMarkedProcesses(marker);
+        const count = killMarkedProcesses(marker);
         if (count) console.log(`killed ${count} processes left by ${identity?.task}`);
       }
       completed = true;

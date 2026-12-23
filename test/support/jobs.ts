@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterEach } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Provider, Task } from '../../src/declarations';
@@ -102,4 +102,25 @@ export function killGroup(pid: number) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
   }
+}
+
+export const processTable = new URL('../../src/process-table.ts', import.meta.url).pathname;
+export function preloaded(f: ReturnType<typeof fixture>, source: string, args = ['run']) {
+  const preload = `${f.directory()}/preload.ts`;
+  writeFileSync(preload, source);
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      '--preload',
+      preload,
+      new URL('../../src/cli.ts', import.meta.url).pathname,
+      ...args,
+    ],
+    { cwd: f.repo.path, env: f.repo.cliEnv(f.env), stdout: 'pipe', stderr: 'pipe' },
+  );
+  const output = Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  return { child, output };
 }

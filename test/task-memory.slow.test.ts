@@ -1,5 +1,15 @@
 import { expect, test } from 'bun:test';
-import { alive, fixture, killGroup, spawn, stop, task, until, wait } from './support/jobs';
+import {
+  alive,
+  fixture,
+  killGroup,
+  preloaded,
+  spawn,
+  stop,
+  task,
+  until,
+  wait,
+} from './support/jobs';
 
 test('memory cap kills the leader and escaped child while a sibling finishes', async () => {
   const f = fixture(
@@ -33,6 +43,7 @@ test('memory cap kills the leader and escaped child while a sibling finishes', a
     expect(await child.exited).toBe(1);
     const [out, err] = await output;
     expect(err).toBe('');
+    expect(out).toContain('killed 1 processes left by over');
     expect(out).toMatch(/red over; killed at 1 GB cap; peak \d+\.\d GB/);
     expect(out).toMatch(/green sibling; proof published; peak \d+\.\d GB/);
     expect(
@@ -51,32 +62,92 @@ test('memory cap kills the leader and escaped child while a sibling finishes', a
   }
 }, 20000);
 
-test('failed memory sampling aborts loudly and cleans active tasks', async () => {
-  const f = fixture({ a: task(`echo $$ > scratch/leader; ${wait('release')}; true`) });
-  const bin = f.directory();
-  await Bun.write(
-    `${bin}/ps`,
-    '#!/bin/sh\nif [ "$1" = "-axo" ]; then exit 7; fi\nexec /bin/ps "$@"\n',
+for (const operation of ['proc_pidinfo', 'sysctl', 'proc_listallpids']) {
+  test(`failed native ${operation} aborts loudly without publishing green`, async () => {
+    const sampling = operation === 'proc_pidinfo';
+    const f = fixture({
+      a: task(`echo $$ > scratch/leader; ${sampling ? wait('release') : 'true'}`),
+    });
+    const { child, output } = preloaded(
+      f,
+      `
+      import { mock } from 'bun:test';
+      const real = { ...(await import('bun:ffi')) };
+      mock.module('bun:ffi', () => ({ ...real, dlopen(...args) {
+        const library = real.dlopen(...args);
+        const symbols = { ...library.symbols };
+        if (symbols.proc_pidinfo && ${sampling}) symbols.proc_pidinfo = () => 1;
+        if (symbols.sysctl && ${operation === 'sysctl'}) {
+          const original = symbols.sysctl;
+          symbols.sysctl = (...args) => {
+            if (args[1] === 3) { args[3][0] = 1n; return 0; }
+            return original(...args);
+          };
+        }
+        if (symbols.proc_listallpids && ${operation === 'proc_listallpids'})
+          symbols.proc_listallpids = () => 0;
+        return { ...library, symbols };
+      } }));
+    `,
+    );
+    try {
+      await until(() => child.exitCode !== null);
+      expect(await child.exited).toBe(2);
+      const [out, err] = await output;
+      expect(err).toContain('native process table');
+      expect(err).toContain(operation);
+      expect(out).not.toContain('green a;');
+      expect(f.rows().some((row) => row.outcome === 'green')).toBe(false);
+      expect(alive(Number(f.read('leader')))).toBe(false);
+    } finally {
+      f.mark('release');
+      await stop(child);
+      if (f.has('leader')) killGroup(Number(f.read('leader')));
+    }
+  }, 20000);
+}
+
+test('native resident bytes agree with ps for a stable task tree', async () => {
+  const f = fixture(
+    { a: { ...task(`'${process.execPath}' hold.ts`), inputs: ['input', '*.ts'] } },
+    {},
+    {
+      'hold.ts': `
+      const allocation = Buffer.alloc(16 * 1024 * 1024, 1);
+      if (!process.argv[2]) Bun.spawn([process.execPath, 'hold.ts', 'child']);
+      await Bun.write('scratch/' + (process.argv[2] || 'leader'), String(process.pid));
+      setInterval(() => { if (allocation[0] !== 1) process.exit(3); }, 1000);
+    `,
+    },
   );
-  const { chmodSync } = await import('node:fs');
-  chmodSync(`${bin}/ps`, 0o755);
-  const child = f.repo.spawnCli(['run'], { ...f.env, PATH: `${bin}:${process.env.PATH}` });
-  const output = Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ]);
+  const { child } = spawn(f);
   try {
-    await until(() => f.has('leader'));
-    await until(() => child.exitCode !== null);
-    expect(await child.exited).toBe(2);
-    const [out, err] = await output;
-    expect(err).toContain('task-memory sampler: ps exited 7');
-    expect(out).not.toContain('green a;');
-    expect(f.rows().some((row) => row.outcome === 'green')).toBe(false);
-    expect(alive(Number(f.read('leader')))).toBe(false);
+    await until(() => f.has('leader') && f.has('child'));
+    const pids = ['leader', 'child'].map((name) => Number(f.read(name)));
+    const { memoryRows } = await import('../src/process-table');
+    const native = memoryRows().filter((row) => pids.includes(row.pid));
+    const ps = Bun.spawnSync(['/bin/ps', '-p', pids.join(','), '-o', 'pid=,ppid=,pgid=,rss=']);
+    expect(ps.exitCode).toBe(0);
+    const rows = ps.stdout
+      .toString()
+      .trim()
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/).map(Number));
+    expect(native).toHaveLength(2);
+    expect(rows).toHaveLength(2);
+    for (const [pid, parent, group, rss] of rows) {
+      const row = native.find((row) => row.pid === pid);
+      expect(row).toMatchObject({ pid, parent, group });
+      if (!row) throw new Error(`native process table omitted task pid ${pid}`);
+      expect(row.bytes).toBeGreaterThan(0);
+      // A steady Bun runtime can still move RSS between the native and ps snapshots.
+      expect(Math.abs(row.bytes - (rss as number) * 1024)).toBeLessThan(8 * 1024 * 1024);
+    }
+    const total = native.reduce((sum, row) => sum + row.bytes, 0);
+    expect(
+      Math.abs(total - rows.reduce((sum, row) => sum + (row[3] as number) * 1024, 0)),
+    ).toBeLessThan(16 * 1024 * 1024);
   } finally {
-    f.mark('release');
     await stop(child);
-    if (f.has('leader')) killGroup(Number(f.read('leader')));
   }
 }, 20000);

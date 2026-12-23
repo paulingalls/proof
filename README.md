@@ -567,6 +567,11 @@ folder until the reused pid exits.
 
 On macOS, proof also kills processes a task command left behind that escaped its process group
 (Playwright's `webServer`, for one); see [run output](docs/commands.md#provider-environment).
+Cleanup and memory sampling use macOS native process reads through Bun's built-in FFI;
+no `ps` subprocess runs. Other users' processes and some system or setuid descendants'
+environments are unreadable, so those descendants can escape marker cleanup.
+Unsupported platforms, failed process enumeration, or an unreadable proof process fail
+loudly with exit 2; a cleanup read failure prevents publishing green.
 
 Tasks may declare `timeout: 900` to limit the command to 900 seconds. The optional field
 accepts whole seconds from 1 to 2147483; without it there is no budget. Timing starts when
