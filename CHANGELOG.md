@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.42.0
+
+- A proof upgrade no longer reruns the tasks that read `package.json` or `bun.lock`: proof ignores
+  the value of its own `@pi-innovations/proof` pin in both files, at any depth. Every other byte
+  stays keyed, including adding or removing the pin and aliases such as `proof-last`. Tasks that
+  read a pinned file rerun once when you adopt this release. If a proof release changes how tasks
+  run, earlier greens stay until the next `--fresh` run.
+
 ## 0.41.1
 
 - Task cleanup and memory sampling read the macOS process table through Bun native FFI,
