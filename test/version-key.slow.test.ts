@@ -184,9 +184,9 @@ for (const dir of ['', 'packages/deep/']) {
         expect(cli(['why', 'bare'])).toContain(r.git('rev-parse', 'HEAD:control/bun.lock'));
       }
       r.git('reset', '--hard', initial);
-      r.commit({ [lock]: locked('1', '1', false) });
+      r.commit({ [lock]: locked('1', '3', false) });
       cli(['record', 'lock', '--outcome', 'green']);
-      r.commit({ [lock]: locked() });
+      r.commit({ [lock]: locked('1', '3') });
       expect(cli(['plan'])).toContain('RUN lock');
     } finally {
       r.close();

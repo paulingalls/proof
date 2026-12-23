@@ -45,6 +45,9 @@ export function keyParts(task: Task, tree: RefTree, historical = false) {
     let text = cached?.get(path);
     if (text === undefined) {
       text = tree.read(path);
+      if (/(^|\/)package\.json$|(^|\/)bun\.lock$/.test(path)) {
+        text = text.replace(/("@pi-innovations\/proof"\s*:\s*)("(?:[^"\\]|\\.)*"|\[.*\])/g, '$1""');
+      }
       cached?.set(path, text);
     }
     return text;
@@ -74,6 +77,8 @@ export function keyParts(task: Task, tree: RefTree, historical = false) {
           if (!(error instanceof SyntaxError)) throw error;
         }
       }
+      if ((path === 'bun.lock' || path.endsWith('/bun.lock')) && read(path) !== tree.read(path))
+        identity = hash(read(path));
       files.push([path, mode, identity]);
     } else reasons.push(`unavailable input '${path}'`);
   }

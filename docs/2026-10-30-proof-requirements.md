@@ -117,6 +117,15 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     resolver metadata retain their current failures. Sandboxes always hold exact original bytes.
     For plain `plan` and `run`, staged or unstaged version edits RUN, while `why` reports no inputs
     changed. Under `run --staged`, a version-only index retains the key its commit will have.
+  - Paul, 2026-12-22: exclude proof's own pin in every `package.json` and `bun.lock` at
+    any depth. Blank every exact `"@pi-innovations/proof"` member's string or one-line array
+    value before whole-file hashing or JSON projection, retaining all other bytes, including
+    layout and member presence. Aliases such as `proof-last` stay keyed. A lock without the
+    pin retains its Git blob identity; scheme 4 stays. Explicit projections cannot opt in.
+    Generator identity and rekey's historical whole-blob comparisons stay exact. Sandboxes
+    retain original bytes. Dirty rules stay as for version: uncommitted edits RUN without
+    publishing; `run --staged` retains the key. Adoption invalidates pin readers once.
+    Accepted risk: execution changes in a proof release retain old greens until the fresh super.
   - Paul, 2026-10-31, relayed through app-a's lead: "If it's referenced by everything, then
     you only need to test a couple things to verify it. If it works there, it works everywhere."
     Confirmed directly: a common dependency's change is verified by a couple of tests of items
