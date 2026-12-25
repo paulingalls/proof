@@ -136,7 +136,7 @@ test('AC5 conditional exports preserve object order and edge kind', () => {
     'packages/shared/r.ts': 'export {};',
   });
   const doc = JSON.parse(r.git('show', 'HEAD:proof.yaml'));
-  doc.tasks.c = { run: 'true', inputs: [{ 'imports-of': 'types.ts' }] };
+  doc.tasks.c = { run: 'true', inputs: [{ 'imports-of': 'types.ts', types: true }] };
   r.commit({ 'proof.yaml': JSON.stringify(doc) });
   changes(r, [
     ['packages/shared/d.ts', 'export const d = 1;', ['a']],

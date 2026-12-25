@@ -86,13 +86,14 @@ export function source(tree: RefTree, dirty?: string[]): Source {
 type ResolvedEdge = { specifier: string; deps: string[]; target?: string; error?: string };
 type ResolvedFile = { reason?: string; edges: ResolvedEdge[] };
 const resolved = new WeakMap<Source, Map<string, ResolvedFile>>();
-function resolvedFile(view: Source, path: string): ResolvedFile {
+function resolvedFile(view: Source, path: string, types: boolean): ResolvedFile {
   let cached = resolved.get(view);
   if (!cached) {
     cached = new Map();
     resolved.set(view, cached);
   }
-  const prior = cached.get(path);
+  const cacheKey = JSON.stringify([path, types]);
+  const prior = cached.get(cacheKey);
   if (prior) return prior;
   const result: ResolvedFile = { edges: [] };
   const mode = view.mode(path);
@@ -113,7 +114,7 @@ function resolvedFile(view: Source, path: string): ResolvedFile {
       const text = view.read(path);
       if (text === undefined) result.reason = `${path}: missing entry`;
       else {
-        const scanned = scan(text, loader);
+        const scanned = scan(text, loader, types);
         if (scanned.reason) result.reason = `${path}: ${scanned.reason}`;
         const local = workspaces(view);
         for (const edge of scanned.edges) {
@@ -137,7 +138,7 @@ function resolvedFile(view: Source, path: string): ResolvedFile {
       }
     }
   }
-  cached.set(path, result);
+  cached.set(cacheKey, result);
   return result;
 }
 const closures = new WeakMap<
@@ -147,13 +148,15 @@ const closures = new WeakMap<
     { paths: Set<string>; manifests: Set<string>; metadata: Set<string>; reason?: string }
   >
 >();
-export function closure(entry: string, view: Source, roots?: string[]) {
+export function closure(entry: string, view: Source, roots?: string[], types = false) {
   let cached = closures.get(view);
   if (!cached) {
     cached = new Map();
     closures.set(view, cached);
   }
-  const cacheKey = entry.endsWith('.py') ? JSON.stringify([entry, roots]) : entry;
+  const cacheKey = entry.endsWith('.py')
+    ? JSON.stringify([entry, roots])
+    : JSON.stringify([entry, types]);
   const prior = cached.get(cacheKey);
   if (prior) return prior;
   const paths = new Set<string>();
@@ -165,7 +168,7 @@ export function closure(entry: string, view: Source, roots?: string[]) {
     if (paths.has(path)) return;
     if (asMetadata) metadata.add(path);
     paths.add(path);
-    const file = resolvedFile(view, path);
+    const file = resolvedFile(view, path, types);
     reason ??= file.reason;
     for (const edge of file.edges) {
       try {

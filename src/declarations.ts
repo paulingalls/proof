@@ -11,7 +11,7 @@ export type Input =
   | { path: string; json: string[] }
   | { path: string; 'dotenv-keys': true }
   | { dotenv: string; exclude?: string[] }
-  | { 'imports-of': string; 'python-path'?: string[] }
+  | { 'imports-of': string; 'python-path'?: string[]; types?: true }
   | { maestro: string };
 export type Provider = { start: string; stop?: string; lane?: string };
 export type Task = {
@@ -69,9 +69,16 @@ function patterns(value: unknown, context: string): Input[] {
       return { maestro: text(projection.maestro, label) };
     }
     if ('imports-of' in projection) {
-      fields(projection, ['imports-of', 'python-path'], label);
+      fields(projection, ['imports-of', 'python-path', 'types'], label);
       const entry = text(projection['imports-of'], label);
-      if (!('python-path' in projection)) return { 'imports-of': entry };
+      const input: Extract<Input, { 'imports-of': string }> = { 'imports-of': entry };
+      if ('types' in projection) {
+        if (projection.types !== true) throw new Error(`${label}: types must be true`);
+        if (entry.endsWith('.py'))
+          throw new Error(`${label}: types is not supported for .py entries`);
+        input.types = true;
+      }
+      if (!('python-path' in projection)) return input;
       if (!entry.endsWith('.py')) throw new Error(`${label}: python-path needs a .py entry`);
       const roots = projection['python-path'];
       if (
@@ -88,7 +95,7 @@ function patterns(value: unknown, context: string): Input[] {
         throw new Error(
           `${label}: python-path must be a nonempty list of repo-relative directories`,
         );
-      return { 'imports-of': entry, 'python-path': roots };
+      return { ...input, 'python-path': roots };
     }
     if ('dotenv' in projection) {
       fields(projection, ['dotenv', 'exclude'], label);

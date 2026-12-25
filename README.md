@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.42.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.43.0"
 bunx proof --version
 ```
 
@@ -180,7 +180,12 @@ exempt:
 - **Inputs** are git paths or globs (`'!pattern'` excludes, quoted), a JSON projection
   (`{path, json: [members]}`: only those members are keyed, so editing `scripts` in
   `package.json` above changes nothing), or `{imports-of: entry}`: the TypeScript import
-  closure from that entry, following workspace packages and tsconfig `paths`, `baseUrl` and
+  closure from that entry, omitting explicit type-only imports and exports by default.
+  Type-checking tasks must opt in with `{imports-of: test/math.test.ts, types: true}`
+  to follow those edges transitively. When present, `types` must be literal `true`;
+  `.py` entries refuse it. Mixed imports such as `import { type T, v }` retain the edge,
+  and type-position `import('./x').T` stays followed conservatively in both modes.
+  Closures follow workspace packages and tsconfig `paths`, `baseUrl` and
   `extends` the way Bun does. An import proof can't follow, such as a computed `import()`, makes
   the task undecidable, so it always runs and says why. Text in strings, templates and comments
   is not an import. A query suffix such as `?tag` in `await import('./leaf?tag')` is dropped

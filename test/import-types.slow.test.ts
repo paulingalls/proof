@@ -57,7 +57,12 @@ test('import-looking strings and templates add no edges', () => {
     `const p = <p title="pick from" className={\`x \${y}\`} id="z" />;`,
   ];
   const r = fixture(
-    Object.fromEntries(codes.map((_, i) => [`case${i}`, task(`src/case${i}.tsx`)])),
+    Object.fromEntries(
+      codes.flatMap((_, i) => [
+        [`case${i}`, task(`src/case${i}.tsx`)],
+        [`types${i}`, { run: 'true', inputs: [{ 'imports-of': `src/case${i}.tsx`, types: true }] }],
+      ]),
+    ),
     {
       ...Object.fromEntries(codes.map((code, i) => [`src/case${i}.tsx`, code])),
       'src/decoy.ts': 'export type T = number;',
@@ -114,9 +119,20 @@ test('explicit type forms stay out of runtime keys while values and dynamic impo
     ["import { type T, v } from './leaf';", true],
     ["export { type T, v } from './leaf';", true],
   ];
+  forms.push(
+    ["import type T = require('./leaf');", false],
+    ["import /* c */ type /* c */ T /* c */ = /* c */ require /* c */ ('./leaf');", false],
+    ["import T = require('./leaf');", true],
+    ["import type = require('./leaf');", true],
+  );
   const codes = forms.map(([code]) => code);
   const r = fixture(
-    Object.fromEntries(codes.map((_, i) => [`case${i}`, task(`src/case${i}.tsx`)])),
+    Object.fromEntries(
+      codes.flatMap((_, i) => [
+        [`case${i}`, task(`src/case${i}.tsx`)],
+        [`types${i}`, { run: 'true', inputs: [{ 'imports-of': `src/case${i}.tsx`, types: true }] }],
+      ]),
+    ),
     {
       ...Object.fromEntries(codes.map((code, i) => [`src/case${i}.tsx`, code])),
       'package.json': '{"name":"root","workspaces":["packages/*"]}',
@@ -131,7 +147,12 @@ test('explicit type forms stay out of runtime keys while values and dynamic impo
       '#!/usr/bin/env bun\nexport type T = string; export type U = T; export default 2;',
   });
   check(r, [
-    ['syntax forms', from, to, forms.flatMap(([, selected], i) => (selected ? [`case${i}`] : []))],
+    [
+      'syntax forms',
+      from,
+      to,
+      forms.flatMap(([, selected], i) => [`types${i}`, ...(selected ? [`case${i}`] : [])]),
+    ],
   ]);
 });
 

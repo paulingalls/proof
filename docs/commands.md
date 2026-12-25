@@ -1139,6 +1139,51 @@ proof cannot detect a generator bug that omits an input; shell and Dockerfile tr
 repository's generator.
 
 
+## JavaScript and TypeScript import inputs
+
+`{imports-of: entry}` selects the entry and its transitive runtime import closure.
+Explicit type-only imports and exports (`import type`, `export type`, and inline
+`{ type T }` specifiers) do not select their targets. Default and namespace type forms
+are also omitted, as is `import type T = require('./x')`. A value, side-effect or dynamic
+import keeps the target selected,
+including mixed forms such as `import { type T, v }` and `export { type T, v }`.
+Type-position `import('./x').T` is conservatively followed in both modes.
+
+A task that type-checks its closure must use `{imports-of: entry, types: true}`.
+This follows type-only edges transitively, including unresolved targets: a missing type
+import makes that task undecidable and names the importing file and specifier. Without
+that opt-in, a missing explicit type-only target leaves the task decidable.
+`types` must be literal `true` when present; false, null and other values are refused.
+It is refused on `.py` entries, with or without `python-path`. Named input sets and
+generator inputs accept the same forms.
+
+For an entry at `test/math.test.ts`:
+
+```yaml
+version: 1
+project: imports-example
+tasks:
+  runtime:
+    run: bun test test/math.test.ts
+    inputs: [{imports-of: test/math.test.ts}]
+  types:
+    run: bun run typecheck
+    inputs: [{imports-of: test/math.test.ts, types: true}]
+```
+
+Run `proof plan --json` to inspect each task's key. The two modes keep independent
+selections even when they share an entry. The `types` task assumes the repository's
+`typecheck` script checks that entry.
+
+When upgrading from 0.42.0, add `types: true` to type-checking imports-of inputs before
+adopting the new default. Deploy the declaration and dependency upgrade together:
+0.42.0 refuses the new field. Unchanged selected bytes keep their keys; narrowed
+selections get new keys and normally run. The opt-in retains the old selection and
+key meaning. Carry is never automatic: eligible `carry: true` tasks can use
+`proof rekey` to inspect a dry run, then `proof rekey --apply` under its existing
+checks. Eligibility depends on the task and proof history; narrowing alone does not
+promise a carry.
+
 ## Python import inputs
 
 `{imports-of: entry.py, python-path: [src, tests]}` selects the entry and its transitive
