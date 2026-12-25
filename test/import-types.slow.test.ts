@@ -141,6 +141,9 @@ test('explicit type forms stay out of runtime keys while values and dynamic impo
         '#!/usr/bin/env bun\nexport type T = number; export type U = T; export default 1;',
     },
   );
+  // check counts an undecidable task as RUN, so a selected row needs its own decidable key.
+  for (const row of plan(r))
+    expect(row.key, `${row.task}: ${row.reason}`).toMatch(/^[a-f0-9]{64}$/);
   const from = r.git('rev-parse', 'HEAD');
   const to = r.commit({
     'src/leaf.ts':
