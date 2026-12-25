@@ -42,6 +42,7 @@ tasks:
       - test/support/repo.ts
       - test/support/postgres.ts
       - test/support/jobs.ts
+      - test/support/imports.ts
       - package.json
       - tsconfig.json
       - docs/store.md
