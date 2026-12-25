@@ -311,3 +311,49 @@ test('unknown fields keep their context and suggest checking the running version
     );
   }
 });
+
+test('imports-of types requires literal true and a non-Python entry through every reader', () => {
+  repo = new Repo();
+  for (const [entry, types, pythonPath] of [
+    ...[false, null, 'true', 1, [], {}].map((value) => ['src/a.ts', value, false]),
+    ['entry.py', true, false],
+    ['entry.py', true, true],
+  ]) {
+    const ref = commit(
+      header +
+        `tasks: ${JSON.stringify({
+          lint: { run: 'echo ok', inputs: ['src/**'] },
+          unselected: {
+            run: 'true',
+            inputs: [
+              { 'imports-of': entry, types, ...(pythonPath ? { 'python-path': ['.'] } : {}) },
+            ],
+          },
+        })}`,
+    );
+    const results =
+      types === false
+        ? [
+            ...commands(ref),
+            ...[
+              'run --tasks lint',
+              'lint',
+              'why lint',
+              'status --ref HEAD',
+              'stats --since 7d',
+              'flakes',
+              'invalidate --task lint --all',
+              'rekey',
+              'doctor',
+            ].map((command) => repo.cli(command.split(' '))),
+          ]
+        : [plan(true)];
+    for (const result of results) {
+      expect(result.code, result.err).toBe(2);
+      expect(result.err).toContain("task 'unselected'");
+      expect(result.err).toContain(
+        types === true ? 'types is not supported for .py entries' : 'types must be true',
+      );
+    }
+  }
+});

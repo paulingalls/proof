@@ -3,10 +3,10 @@ import type { Edge } from './workspaces';
 // A lazy comment body can retry past each `*/`; that blowup hits the engine's backtrack limit,
 // which ends a global replace with no error and leaves later type-only imports erased.
 const gap = String.raw`(?:\s|/\*[^*]*(?:\*(?!/)[^*]*)*\*/|//[^\n]*(?:\n|$))*`;
+const name = String.raw`[$\w\u0080-\uffff]+(?![$\w\u0080-\uffff])`;
 const literal = /('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)/.source;
-// The scanner erases type-only edges; expose them without interpreting import-looking text.
+// Runtime erases explicit type edges; only type-checking tasks need them exposed to Bun.
 function valueImports(text: string) {
-  const name = String.raw`[$\w\u0080-\uffff]+(?![$\w\u0080-\uffff])`;
   const named = String.raw`\{(?:${gap}${name})*(?:${gap},(?:${gap}${name})*)*${gap}\}`;
   const clause = String.raw`(?:${named}|\*(?:${gap}as${gap}${name})?|${name}(?:${gap},${gap}${named})?)`;
   const statement = new RegExp(
@@ -57,7 +57,7 @@ function inertRanges(text: string) {
   return ranges;
 }
 export type Loader = 'ts' | 'tsx' | 'jsx' | 'js';
-function supplement(text: string, loader: Loader) {
+function supplement(text: string, loader: Loader, types: boolean) {
   const edges: Edge[] = [];
   let reason: string | undefined;
   const call = () => new RegExp(String.raw`\b(?:import|require)${gap}\(${gap}`, 'g');
@@ -81,8 +81,18 @@ function supplement(text: string, loader: Loader) {
       reason ??= `ambiguous import ${value}`;
     else edges.push({ specifier, kind });
   }
+  // Type-only import assignments erase even though their require() looks like a literal call.
+  const erased = new Set<number>();
+  if (!types) {
+    const assignment = new RegExp(
+      String.raw`\bimport\b${gap}type\b${gap}${name}${gap}=${gap}(?=require${gap}\()`,
+      'g',
+    );
+    for (const match of text.matchAll(assignment)) erased.add(match.index + match[0].length);
+  }
   let ranges: [number, number][] | undefined;
   for (const match of text.matchAll(call())) {
+    if (erased.has(match.index)) continue;
     ranges ??= inertRanges(text);
     if (ranges.some(([start, end]) => start <= match.index && match.index < end)) continue;
     const tail = text.slice((match.index ?? 0) + match[0].length);
@@ -93,18 +103,18 @@ function supplement(text: string, loader: Loader) {
   return { edges, reason };
 }
 const scans = new Map<string, { edges: Edge[]; reason?: string }>();
-export function scan(text: string, loader: Loader) {
-  const id = new Bun.CryptoHasher('sha256').update(text).digest('hex') + loader;
+export function scan(text: string, loader: Loader, types = false) {
+  const id = new Bun.CryptoHasher('sha256').update(text).digest('hex') + loader + types;
   let result = scans.get(id);
   if (!result) {
     try {
       text = text.replace(/^#!/, '//');
-      const extra = supplement(text, loader);
+      const extra = supplement(text, loader, types);
       result = {
         edges: [
           ...new Map(
             [
-              ...new Bun.Transpiler({ loader }).scanImports(valueImports(text)).map(
+              ...new Bun.Transpiler({ loader }).scanImports(types ? valueImports(text) : text).map(
                 (edge): Edge => ({
                   specifier: edge.path,
                   kind: edge.kind === 'require-call' ? 'require' : 'import',

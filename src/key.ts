@@ -65,7 +65,7 @@ export function select(
   for (const pattern of task.inputs) {
     if (typeof pattern !== 'string') {
       if ('imports-of' in pattern) {
-        const found = closure(pattern['imports-of'], view, pattern['python-path']);
+        const found = closure(pattern['imports-of'], view, pattern['python-path'], pattern.types);
         traces.push({ label: `imports-of '${pattern['imports-of']}'`, paths: found.paths });
         for (const path of found.paths) {
           paths.add(path);

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.43.0
+
+- JavaScript and TypeScript `imports-of` inputs now omit explicit type-only imports and
+  exports by default. Mixed value imports still select their targets; type-position
+  `import('./x').T` remains conservatively followed. Python closures are unchanged.
+- Type-checking tasks using `imports-of` must add `types: true` to each such input before
+  upgrading. The opt-in follows type-only edges transitively and retains 0.42.0's selection
+  and key meaning. Deploy the declaration and dependency upgrade together: 0.42.0 refuses
+  the new field. Only literal `true` is accepted; `.py` entries refuse `types`.
+- Keys narrow where type-only targets drop out. Unchanged selected bytes retain keys;
+  narrowed selections produce new keys and normally run. Carry is never automatic.
+  Eligible `carry: true` tasks may inspect `proof rekey`, then use `proof rekey --apply`
+  under its existing checks; not every narrowed task is eligible.
+
 ## 0.42.0
 
 - A proof upgrade no longer reruns the tasks that read `package.json` or `bun.lock`: proof ignores
