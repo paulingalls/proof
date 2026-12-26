@@ -261,7 +261,7 @@ export class Sandbox {
         if (
           blob &&
           (mode === '100644' || mode === '100755' || mode === '120000') &&
-          (snapshotOnly || !selected.has(path) || !dirty.includes(path))
+          this.source(path, selected, tree, dirty, snapshotOnly) === 'committed'
         )
           ids.add(blob);
       }
@@ -269,14 +269,18 @@ export class Sandbox {
       for (const path of batch) {
         const target = this.target(path);
         const mode = tree.modes.get(path);
+        const source = this.source(path, selected, tree, dirty, snapshotOnly);
         const file =
-          snapshotOnly || !selected.has(path)
-            ? mode === undefined
+          source === 'working'
+            ? workingFile(path)
+            : source === 'missing'
               ? undefined
-              : this.committedFile(path, mode, blobs.get(tree.files.get(path) ?? ''), paths)
-            : dirty.includes(path) || mode === undefined
-              ? workingFile(path)
-              : this.committedFile(path, mode, blobs.get(tree.files.get(path) ?? ''), paths);
+              : this.committedFile(
+                  path,
+                  mode as string,
+                  blobs.get(tree.files.get(path) ?? ''),
+                  paths,
+                );
         if (file && 'link' in file) {
           mkdirSync(dirname(target), { recursive: true });
           symlinkSync(file.link, target);
@@ -305,12 +309,11 @@ export class Sandbox {
   ) {
     const paths = new Set([...selected, ...delivered]);
     const ordered = [...paths];
-    const committed = (path: string) =>
-      snapshotOnly || !selected.has(path) || (!dirty.includes(path) && tree.modes.has(path));
+    const source = (path: string) => this.source(path, selected, tree, dirty, snapshotOnly);
     for (let offset = 0; offset < ordered.length; offset += 64) {
       const batch = ordered.slice(offset, offset + 64);
       const ids = batch.flatMap((path) => {
-        if (!committed(path)) return [];
+        if (source(path) !== 'committed') return [];
         const { mode, blob } = tree.entry(path);
         if (mode !== undefined) this.validateMode(path, mode);
         return blob ? [blob] : [];
@@ -325,7 +328,7 @@ export class Sandbox {
           try {
             const target = this.target(path);
             const mode = tree.modes.get(path);
-            if (committed(path) && mode !== undefined) {
+            if (source(path) === 'committed' && mode !== undefined) {
               const blob = pool.get(tree.files.get(path) ?? '');
               await mkdir(dirname(target), { recursive: true });
               if (mode === '120000') {
@@ -338,7 +341,7 @@ export class Sandbox {
                 await chmod(target, mode === '100755' ? 0o755 : 0o644);
               }
             } else {
-              const file = committed(path) ? undefined : workingFile(path);
+              const file = source(path) === 'working' ? workingFile(path) : undefined;
               if (selected.has(path))
                 this.files.set(
                   path,
@@ -392,6 +395,18 @@ export class Sandbox {
         throw new Error(`link '${path}': ${error}`);
       }
     }
+  }
+
+  private source(
+    path: string,
+    selected: Set<string>,
+    tree: RefTree,
+    dirty: string[],
+    snapshotOnly: boolean,
+  ) {
+    if (!snapshotOnly && selected.has(path) && (dirty.includes(path) || !tree.modes.has(path)))
+      return 'working';
+    return tree.modes.has(path) ? 'committed' : 'missing';
   }
 
   private target(path: string) {
