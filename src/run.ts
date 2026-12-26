@@ -6,7 +6,7 @@ import { RefTree, resolveRef } from './git';
 import { HostCpu, hostCapacity } from './host-cpu';
 import { key } from './key';
 import { Lanes } from './lanes';
-import { currentTree, decide, renderDecision, Since } from './plan';
+import { currentTree, decide, inspectTaskLinks, renderDecision, Since } from './plan';
 import { providerMismatch } from './provider-inputs';
 import { Providers } from './providers';
 import { RunProcesses } from './run-process';
@@ -153,9 +153,11 @@ export async function run(args: string[]) {
     console.log(`run: ${ids.length} tasks, jobs ${jobs}`);
     const preview = new Map<string, string>();
     const initial = selected;
+    const missing = new Map<string, string[]>();
     for (const id of ids) {
       const task = initial.tasks.get(id);
       if (!task) throw new Error(`undeclared task '${id}'`);
+      const inspection = inspectTaskLinks(task, initial.tree, initial.dirty);
       const row = await decide(
         id,
         task,
@@ -164,7 +166,7 @@ export async function run(args: string[]) {
         initial.declaration,
         initial.project,
         store,
-        undefined,
+        inspection,
         fresh,
         since,
         rerunReason,
@@ -172,7 +174,18 @@ export async function run(args: string[]) {
       cpu?.check();
       preview.set(id, renderDecision(row));
       console.log(renderDecision(row));
+      if (!fresh && row.state === 'RUN' && !task.needs?.length) {
+        for (const path of inspection.missing) {
+          const tasks = missing.get(path) ?? [];
+          tasks.push(id);
+          missing.set(path, tasks);
+        }
+      }
     }
+    if (missing.size)
+      throw new Error(
+        [...missing].map(([path, tasks]) => `link '${path}': ${tasks.join(', ')}`).join('\n'),
+      );
     if (initial.dirty.length) {
       const refusals = ids.flatMap((id) => {
         const task = initial.tasks.get(id);

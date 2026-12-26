@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.44.2
+
+- Ordinary runs report all missing or dangling links after preview, before starting tasks,
+  for RUN tasks without providers. Fresh runs report sandbox failures immediately,
+  including tasks without a key, and continue with remaining tasks.
+
 ## 0.44.1
 
 - Fix a false green in 0.43.0 and 0.44.0: runtime `imports-of` closures omitted

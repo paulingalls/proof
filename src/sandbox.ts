@@ -72,10 +72,11 @@ export function inspectLinks(
   workspaceNames: () => Map<string, string>,
   materialized?: Map<string, ModuleDirectory>,
 ) {
+  const missing: string[] = [];
   const trusted: string[] = [];
   const escapes: string[] = [];
   const modules = new Map<string, ModuleDirectory>();
-  if (!paths.length) return { trusted, escapes, modules };
+  if (!paths.length) return { trusted, escapes, modules, missing };
   const trackedPaths = [...tracked];
   const repo = realpathSync('.');
   const roots = new Map(
@@ -93,6 +94,7 @@ export function inspectLinks(
   for (const [path, root] of roots) {
     try {
       if (root === undefined) {
+        missing.push(path);
         trusted.push(path);
         continue;
       }
@@ -234,7 +236,7 @@ export function inspectLinks(
       throw new Error(`link '${path}': ${error}`);
     }
   }
-  return { trusted, escapes, modules };
+  return { trusted, escapes, modules, missing };
 }
 
 export class Sandbox {

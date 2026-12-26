@@ -533,7 +533,12 @@ Ten seconds after a hangup, even one following SIGINT or SIGTERM, remaining acti
 killed. Provider teardown still runs;
 a stop command begun after that escalation is killed by 60 seconds after the hangup at the
 latest. SIGINT and SIGTERM retain their existing behavior without an automatic deadline.
-Interrupted tasks record incomplete. A sandbox construction failure cancels and drains siblings
+Interrupted tasks record incomplete. After printing the preview, an ordinary run stops with
+exit 2 naming every missing or dangling link and its tasks, before starting any task or provider.
+This check covers RUN tasks with no `needs`; providers may create links for their dependents.
+It exempts `--fresh`, PROVEN, UNREACHED and REFUSED tasks. Construction still refuses missing
+links for provider dependents, fresh runs and links removed after preview.
+A sandbox construction failure cancels and drains siblings
 before returning the error; `--fresh` instead
 records that task incomplete and finishes the remaining tasks. A sandbox that cannot be removed
 adds a warning naming the task and the path left behind to the summary; it preserves
@@ -618,6 +623,9 @@ contest a green on the first red and delete it on the second. A fresh green with
 inputs publishes proof, including for a contested key and with unrelated dirt present. Incomplete
 results and interrupts delete nothing. A task whose sandbox can't be built records
 `incomplete` and the rest still run, so a scheduled run finishes; the run exits 1 and names it.
+It prints `sandbox failed <task>: <reason>` as soon as construction fails, before later task output
+when running with one job. Tasks without a key also print this diagnostic; their summary retains
+the existing `not recorded` reason.
 
 Ordinary globs consider tracked paths and untracked paths that Git does not ignore. An ignored literal
 input is missing: it stays outside the sandbox and prevents recording, with its path reported.

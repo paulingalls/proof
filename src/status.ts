@@ -8,6 +8,7 @@ export async function status(ref: string, set?: string) {
   return planTree({ tree, project, tasks: selectTasks(tasks, set), dirty: [] }, (task) => ({
     trusted: task.links ?? [],
     escapes: [],
+    missing: [],
     modules: new Map(),
   }));
 }
