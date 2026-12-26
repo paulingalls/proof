@@ -237,6 +237,12 @@ export function inspectLinks(
   return { trusted, escapes, modules };
 }
 
+export class SandboxCopyError extends Error {
+  constructor(error: Error) {
+    super(error.message);
+  }
+}
+
 export class Sandbox {
   private readonly scratch = new Scratch('proof-sandbox-');
   readonly path = this.scratch.path;
@@ -353,7 +359,11 @@ export class Sandbox {
               await chmod(target, file.executable ? 0o755 : 0o644);
             }
           } catch (error) {
-            if (!failed) failure = error;
+            if (!failed)
+              failure =
+                source(path) === 'committed' && error instanceof Error && 'code' in error
+                  ? new SandboxCopyError(error)
+                  : error;
             failed = true;
           }
         }

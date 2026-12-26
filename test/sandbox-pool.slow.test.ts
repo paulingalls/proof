@@ -123,15 +123,19 @@ for (const fresh of [false, true]) {
   test(`failed clones settle and clean up; fresh=${fresh}`, () => {
     const { r, tmp, env } = delivered({
       first: { inputs: ['source'], run: 'find "$TMPDIR" -type f ! -name "*.owner" -delete' },
-      second: { inputs: ['source'], run: 'touch should-not-start' },
+      second: { inputs: ['source'], run: 'touch "$TMPDIR/should-not-start"' },
+      third: { inputs: ['source'], run: 'touch "$TMPDIR/should-not-start"' },
     });
     const result = r.cli(
-      ['run', ...(fresh ? ['--fresh'] : []), '--jobs', '1', '--tasks', 'first', 'second'],
+      ['run', ...(fresh ? ['--fresh'] : []), '--jobs', '1', '--tasks', 'first', 'second', 'third'],
       env,
     );
     expect(result.code, result.out + result.err).toBe(fresh ? 1 : 2);
     expect(result.out + result.err).toContain('ENOENT');
-    if (fresh) expect(result.out).toContain('sandbox failed:');
+    if (fresh) {
+      expect(result.out).toContain('red second; sandbox failed:');
+      expect(result.out).toContain('red third;');
+    }
     expect(readdirSync(tmp)).toEqual([]);
   });
 }
