@@ -183,6 +183,24 @@ test('a task whose sandbox cannot be built fails alone in fresh and aborts ordin
   expect(repo.cli(['run', '--tasks', 'unproven'], env).code).toBe(2);
 });
 
+for (const keyed of [true, false]) {
+  test(`fresh reports missing links immediately; keyed=${keyed}`, () => {
+    const f = fixture();
+    f.commit({
+      broken: { run: 'true', inputs: [keyed ? 'input' : 'absent'], links: ['missing'] },
+      later: { run: 'echo later-output', inputs: ['input'] },
+    });
+    const result = f.cli('run', '--fresh', '--jobs', '1');
+    expect(result.code).toBe(1);
+    const diagnostic = "sandbox failed broken: link 'missing'";
+    expect(result.out).toContain(diagnostic);
+    expect(result.out.indexOf(diagnostic)).toBeLessThan(result.out.indexOf('later-output'));
+    expect(result.out).toContain('incomplete broken;');
+    expect(result.out).toContain(keyed ? 'sandbox failed:' : 'not recorded:');
+    expect(result.out).toContain('green later; proof published');
+  });
+}
+
 test('a dirty input that cannot be selected fails alone in fresh', () => {
   const repo = new Repo();
   repos.push(repo);

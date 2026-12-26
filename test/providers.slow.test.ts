@@ -200,18 +200,19 @@ test('all proven needs start nothing; a changed dependent starts exactly once', 
 
 test('providers use checkout and caller env while dependents retain sandbox isolation', () => {
   const f = fixture();
-  const provider = `test -d .git && test -f private && test "$OTHER" = caller && ${f.mark('provider')}`;
+  const provider = `touch made && test -d .git && test -f private && test "$OTHER" = caller && ${f.mark('provider')}`;
   f.commit(
     {
       a: {
         ...f.task(
-          `test ! -e .git && test ! -e private && test "$MODE" = declared && test -z "$OTHER" && ${f.mark('task')}`,
+          `test -f made && test ! -e .git && test ! -e private && test "$MODE" = declared && test -z "$OTHER" && ${f.mark('task')}`,
         ),
         env: ['MODE'],
+        links: ['made'],
       },
     },
     { stack: { start: provider, stop: provider } },
-    { private: 'checkout only' },
+    { private: 'checkout only', '.gitignore': 'made\n' },
   );
   const result = f.repo.cli(['run'], { ...f.env, OTHER: 'caller', MODE: 'declared' });
   expect(result.code).toBe(0);

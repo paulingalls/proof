@@ -78,6 +78,7 @@ export async function runAttempt({
     // Unattended, the backstop finishes every task it can; a person running `run` is told now.
     if (!fresh) throw error;
     unbuilt = error instanceof Error ? error.message : String(error);
+    console.log(`sandbox failed ${id}: ${unbuilt}`);
   }
   if (sandbox && !unbuilt) {
     const env: Record<string, string> = Object.create(null);

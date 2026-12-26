@@ -88,23 +88,38 @@ test('links expose installed packages, report trust, preserve proofs across inst
   expect(run().out).toContain('PROVEN linked');
   rmSync(join(repo.path, 'node_modules'), { recursive: true });
   expect(cli('plan').code).toBe(0);
-  expect(run().out).toContain('PROVEN linked');
+  const proven = run();
+  expect(proven.code).toBe(0);
+  expect(proven.out).toContain('PROVEN linked');
 });
 
 test('missing and dangling links fail before execution and leave no records or sandbox', () => {
-  const { repo, env, declare, run } = fixture();
+  const { repo, env, cli } = fixture();
   const marker = join(directory(), 'ran');
-  declare(['missing-dir'], `touch '${marker}'`);
-  for (const dangling of [false, true]) {
-    if (dangling) symlinkSync('absent', join(repo.path, 'missing-dir'));
-    const result = run();
-    expect(result.code).toBe(2);
-    expect(result.err).toContain('missing-dir');
-    expect(existsSync(marker)).toBe(false);
-    expect(rows(env, 'results')).toEqual([]);
-    expect(rows(env, 'proofs')).toEqual([]);
-    expect(readdirSync(env.TMPDIR)).toEqual([]);
-  }
+  const run = `touch '${marker}'`;
+  repo.commit({
+    'proof.yaml': JSON.stringify({
+      version: 1,
+      project: 'links',
+      tasks: {
+        healthy: { run, inputs: ['lock'] },
+        first: { run, inputs: ['lock'], links: ['missing-dir'] },
+        second: { run, inputs: ['lock'], links: ['missing-dir', 'dangling'] },
+      },
+    }),
+  });
+  symlinkSync('absent', join(repo.path, 'dangling'));
+  const result = cli('run', '--jobs', '1');
+  expect(result.code).toBe(2);
+  expect(result.err).toContain(
+    "link 'missing-dir' is missing or dangling; needed by first, second",
+  );
+  expect(result.err).toContain("link 'dangling' is missing or dangling; needed by second");
+  expect(result.out).toContain('RUN second');
+  expect(existsSync(marker)).toBe(false);
+  expect(rows(env, 'results')).toEqual([]);
+  expect(rows(env, 'proofs')).toEqual([]);
+  expect(readdirSync(env.TMPDIR)).toEqual([]);
 });
 
 test('invalid paths and collisions fail without commands or checkout writes', () => {
