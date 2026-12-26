@@ -111,8 +111,10 @@ test('missing and dangling links fail before execution and leave no records or s
   symlinkSync('absent', join(repo.path, 'dangling'));
   const result = cli('run', '--jobs', '1');
   expect(result.code).toBe(2);
-  expect(result.err).toContain("link 'missing-dir': first, second");
-  expect(result.err).toContain("link 'dangling': second");
+  expect(result.err).toContain(
+    "link 'missing-dir' is missing or dangling; needed by first, second",
+  );
+  expect(result.err).toContain("link 'dangling' is missing or dangling; needed by second");
   expect(result.out).toContain('RUN second');
   expect(existsSync(marker)).toBe(false);
   expect(rows(env, 'results')).toEqual([]);

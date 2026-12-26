@@ -184,7 +184,12 @@ export async function run(args: string[]) {
     }
     if (missing.size)
       throw new Error(
-        [...missing].map(([path, tasks]) => `link '${path}': ${tasks.join(', ')}`).join('\n'),
+        [...missing]
+          .map(
+            ([path, tasks]) =>
+              `link '${path}' is missing or dangling; needed by ${tasks.join(', ')}`,
+          )
+          .join('\n'),
       );
     if (initial.dirty.length) {
       const refusals = ids.flatMap((id) => {
