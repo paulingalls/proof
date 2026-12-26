@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.43.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.44.0"
 bunx proof --version
 ```
 
@@ -562,7 +562,14 @@ SIGKILLing groups still alive 10 seconds later. A run never outlives the agent o
 that started it while proof can handle the interruption; a caller that wants a detached
 run must keep a parent alive.
 
-Task sandboxes (`proof-sandbox-` plus six alphanumeric characters) and generator output
+A run extracts committed blobs once into a private pool. Initial extraction still blocks briefly
+in batches of at most 64 blobs, yielding between batches. Task sandboxes copy committed regular
+files asynchronously, with at most eight copies active per sandbox, and set each file's mode
+explicitly. Copies use filesystem clones where supported; other filesystems perform ordinary
+copies. Sandbox and pool removal during a run is asynchronous. Generator sandboxes remain
+synchronous.
+
+Task sandboxes and the run's blob pool (`proof-sandbox-` plus six alphanumeric characters), and generator output
 folders (`proof-declarations-` plus six alphanumeric characters) live in the system
 temporary directory. Each has a sibling `<folder>.owner` containing the creating proof
 process's pid; normal cleanup removes the folder and marker. Before its first scratch
