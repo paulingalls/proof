@@ -5,16 +5,18 @@ import type { Edge } from './workspaces';
 const gap = String.raw`(?:\s|/\*[^*]*(?:\*(?!/)[^*]*)*\*/|//[^\n]*(?:\n|$))*`;
 const name = String.raw`[$\w\u0080-\uffff]+(?![$\w\u0080-\uffff])`;
 const literal = /('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)/.source;
-// Runtime erases explicit type edges; only type-checking tasks need them exposed to Bun.
-function valueImports(text: string) {
-  const named = String.raw`\{(?:${gap}${name})*(?:${gap},(?:${gap}${name})*)*${gap}\}`;
-  const clause = String.raw`(?:${named}|\*(?:${gap}as${gap}${name})?|${name}(?:${gap},${gap}${named})?)`;
+// Some runtimes load inline-only type targets; expose those edges in both modes.
+function valueImports(text: string, types: boolean) {
+  const id = String.raw`(?:${name}|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*")`;
+  const named = String.raw`\{(?:${gap}${id})*(?:${gap},(?:${gap}${id})*)*${gap}\}`;
+  const clause = String.raw`(?:${named}|\*(?:${gap}as${gap}${id})?|${name}(?:${gap},${gap}${named})?)`;
   const statement = new RegExp(
     String.raw`\b(import|export)${gap}(type\b${gap})?(${clause})(${gap}from${gap}${literal})`,
     'g',
   );
-  const inline = new RegExp(String.raw`(^|,)${gap}type\b${gap}(?!as\b)(${name})`, 'g');
-  return text.replace(statement, (_, kind, _type, clause: string, tail) => {
+  const inline = new RegExp(String.raw`(^|,)${gap}type\b${gap}(?!as\b)(${id})`, 'g');
+  return text.replace(statement, (statement, kind, type, clause: string, tail) => {
+    if (type && !types) return statement;
     const values = clause.replace(
       /\{([\s\S]*)\}/,
       (_, names: string) => `{${names.replace(inline, '$1 $2')}}`,
@@ -114,7 +116,7 @@ export function scan(text: string, loader: Loader, types = false) {
         edges: [
           ...new Map(
             [
-              ...new Bun.Transpiler({ loader }).scanImports(types ? valueImports(text) : text).map(
+              ...new Bun.Transpiler({ loader }).scanImports(valueImports(text, types)).map(
                 (edge): Edge => ({
                   specifier: edge.path,
                   kind: edge.kind === 'require-call' ? 'require' : 'import',

@@ -1142,8 +1142,10 @@ repository's generator.
 ## JavaScript and TypeScript import inputs
 
 `{imports-of: entry}` selects the entry and its transitive runtime import closure.
-Explicit type-only imports and exports (`import type`, `export type`, and inline
-`{ type T }` specifiers) do not select their targets. Default and namespace type forms
+Whole-statement type imports and exports (`import type` and `export type`) do not
+select their targets. Inline-only forms such as `import { type T } from './leaf'`
+and `export { type T } from './leaf'` keep their target because some runtimes still
+load the module. Default and namespace type forms
 are also omitted, as is `import type T = require('./x')`. A value, side-effect or dynamic
 import keeps the target selected,
 including mixed forms such as `import { type T, v }` and `export { type T, v }`.
@@ -1152,7 +1154,8 @@ Type-position `import('./x').T` is conservatively followed in both modes.
 A task that type-checks its closure must use `{imports-of: entry, types: true}`.
 This follows type-only edges transitively, including unresolved targets: a missing type
 import makes that task undecidable and names the importing file and specifier. Without
-that opt-in, a missing explicit type-only target leaves the task decidable.
+that opt-in, a missing whole-statement type target leaves the task decidable; a missing inline-only
+target makes it undecidable.
 `types` must be literal `true` when present; false, null and other values are refused.
 It is refused on `.py` entries, with or without `python-path`. Named input sets and
 generator inputs accept the same forms.

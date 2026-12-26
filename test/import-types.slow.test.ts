@@ -53,6 +53,18 @@ test('import-looking strings and templates add no edges', () => {
     "const s = `import type { T } from './missing'`;",
     "const s = `import { T } from './decoy'`;",
     "const s = `export type { T } from './decoy'`;",
+    ...['import', 'export'].flatMap((kind) =>
+      ['./missing', './decoy'].flatMap((target) => {
+        const code = `${kind} { type T } from '${target}';`;
+        return [
+          ...["'", '"', '`'].map(
+            (quote) => `const s = ${quote}${code.replaceAll(quote, `\\${quote}`)}${quote};`,
+          ),
+          `// ${code}\n`,
+          `/* ${code} */`,
+        ];
+      }),
+    ),
     "const a = 'taken from'; const r = /\\d/; const b = 'x';",
     `const p = <p title="pick from" className={\`x \${y}\`} id="z" />;`,
   ];
@@ -78,7 +90,7 @@ test('import-looking strings and templates add no edges', () => {
   expect(plan(r, env)).toEqual(before);
 });
 
-test('explicit type forms stay out of runtime keys while values and dynamic imports stay in', () => {
+test('whole-statement types stay out of runtime keys while inline types stay in', () => {
   const forms: [string, boolean][] = [
     ["await import('./leaf?tag');", true],
     [`await import(\`./leaf?case=\${n}\`);`, true],
@@ -94,13 +106,13 @@ test('explicit type forms stay out of runtime keys while values and dynamic impo
     ["import type { T } from './leaf';", false],
     ["import type T from './leaf';", false],
     ["import type * as T from './leaf';", false],
-    ["import { type T } from './leaf';", false],
-    ["import {\n  type T,\n  type U,\n} from './leaf';", false],
+    ["import { type T } from './leaf';", true],
+    ["import {\n  type T,\n  type U,\n} from './leaf';", true],
     ["import /* c */ type /* c */ { T } from './leaf';", false],
     ["export type { T } from './leaf';", false],
     ["export type * from './leaf';", false],
     ["export type * as T from './leaf';", false],
-    ["export { type T } from './leaf';", false],
+    ["export { type T } from './leaf';", true],
     ["import type from './leaf';", true],
     ["import type, { a } from './leaf';", true],
     ["import { type } from './leaf';", true],
@@ -112,10 +124,15 @@ test('explicit type forms stay out of runtime keys while values and dynamic impo
     ['import type { T } from "./leaf"; const s = `import type X from "./missing"`;', false],
     ["import type { Größe } from './leaf';", false],
     ["import type Größe from './leaf';", false],
-    ["import { type Größe } from './leaf';", false],
+    ["import { type Größe } from './leaf';", true],
     [`export {\n${'  /** doc */\n  a,\n'.repeat(30)}};\nexport type { T } from './leaf';`, false],
-    ["export { type T as default } from './leaf';", false],
+    ["export { type T as default } from './leaf';", true],
     ["export type { default as T } from './leaf';", false],
+    ["import { type 'a-b' as T } from './leaf';", true],
+    ['export { type "a-b" } from "./leaf";', true],
+    ["export { type T as 'a-b' } from './leaf';", true],
+    ["import type { 'a-b' as T } from './leaf';", false],
+    ["export type * as 'a-b' from './leaf';", false],
     ["import { type T, v } from './leaf';", true],
     ["export { type T, v } from './leaf';", true],
   ];
@@ -214,27 +231,37 @@ test.each(
   check(r, [[`${shape}, types first: ${typesFirst}`, from, to, [typed]]]);
 });
 
-test('only the type opt-in is undecidable for direct or transitive missing type imports', () => {
-  for (const transitive of [false, true]) {
-    for (const typesFirst of [false, true]) {
-      const typed = typesFirst ? 'a-types' : 'b-types';
-      const runtimeId = typesFirst ? 'b-runtime' : 'a-runtime';
-      const entries = [
-        [typed, { run: 'true', inputs: [{ 'imports-of': 'src/a.ts', types: true }] }],
-        [runtimeId, task('src/a.ts')],
-      ] as const;
-      const r = fixture(Object.fromEntries(typesFirst ? entries : [...entries].reverse()), {
-        'src/a.ts': `import type { T } from '${transitive ? './middle' : './missing'}';`,
-        'src/middle.ts': "export type { T } from './missing';",
-      });
-      const rows = plan(r);
-      const runtime = rows.find((row) => row.task === runtimeId);
-      expect(runtime?.reason).toBe('no proof for key');
-      expect(runtime?.key).toMatch(/^[a-f0-9]{64}$/);
-      const types = rows.find((row) => row.task === typed);
-      expect(types?.key).toBeUndefined();
-      for (const word of ['undecidable', transitive ? 'src/middle.ts' : 'src/a.ts', './missing'])
-        expect(types?.reason).toContain(word);
+test('missing whole-statement and inline type targets respect the mode directly and transitively', () => {
+  for (const inline of [false, true]) {
+    for (const transitive of [false, true]) {
+      for (const typesFirst of [false, true]) {
+        const typed = typesFirst ? 'a-types' : 'b-types';
+        const runtimeId = typesFirst ? 'b-runtime' : 'a-runtime';
+        const entries = [
+          [typed, { run: 'true', inputs: [{ 'imports-of': 'src/a.ts', types: true }] }],
+          [runtimeId, task('src/a.ts')],
+        ] as const;
+        const r = fixture(Object.fromEntries(typesFirst ? entries : [...entries].reverse()), {
+          'src/a.ts': `import ${inline ? '{ type T }' : 'type { T }'} from '${transitive ? './middle' : './missing'}';`,
+          'src/middle.ts': `export ${inline ? '{ type T }' : 'type { T }'} from './missing';`,
+        });
+        const rows = plan(r);
+        const runtime = rows.find((row) => row.task === runtimeId);
+        if (!inline) {
+          expect(runtime?.reason).toBe('no proof for key');
+          expect(runtime?.key).toMatch(/^[a-f0-9]{64}$/);
+        }
+        const types = rows.find((row) => row.task === typed);
+        for (const row of inline ? [types, runtime] : [types]) {
+          expect(row?.key).toBeUndefined();
+          for (const word of [
+            'undecidable',
+            transitive ? 'src/middle.ts' : 'src/a.ts',
+            './missing',
+          ])
+            expect(row?.reason).toContain(word);
+        }
+      }
     }
   }
 });

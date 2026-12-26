@@ -90,7 +90,9 @@ Input forms:
   Strings/globs, ordered quoted '!' negation, and $name references to named inputs.
   {path, json: [members]}, {path, dotenv-keys: true}, {dotenv, exclude?: [names]},
   {imports-of: entry}, {imports-of: entry, types: true}, {maestro: flow}.
-  JS/TS closures omit explicit type-only imports/exports by default; types must be
+  JS/TS closures omit whole-statement import type/export type forms by default.
+  Inline-only import { type T } / export { type T } forms keep their target because
+  some runtimes still load the module. types must be
   literal true when present and is refused on .py entries. Type-checking tasks need it.
   Type-position import('./x').T stays followed in both modes.
   Python also accepts {imports-of: entry.py, python-path: [directories]}.

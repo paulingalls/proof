@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.44.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.44.1"
 bunx proof --version
 ```
 
@@ -180,7 +180,9 @@ exempt:
 - **Inputs** are git paths or globs (`'!pattern'` excludes, quoted), a JSON projection
   (`{path, json: [members]}`: only those members are keyed, so editing `scripts` in
   `package.json` above changes nothing), or `{imports-of: entry}`: the TypeScript import
-  closure from that entry, omitting explicit type-only imports and exports by default.
+  closure from that entry, omitting whole-statement `import type` and `export type` forms by default.
+  Inline-only forms such as `import { type T }` and `export { type T }` keep their
+  target because some runtimes still load the module.
   Type-checking tasks must opt in with `{imports-of: test/math.test.ts, types: true}`
   to follow those edges transitively. When present, `types` must be literal `true`;
   `.py` entries refuse it. Mixed imports such as `import { type T, v }` retain the edge,
