@@ -9,7 +9,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { chmod, copyFile, mkdir } from 'node:fs/promises';
+import { chmod, copyFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { BlobPool } from './blob-pool';
 import { type RefTree, readBlobs } from './git';
@@ -237,12 +237,6 @@ export function inspectLinks(
   return { trusted, escapes, modules };
 }
 
-export class SandboxCopyError extends Error {
-  constructor(error: Error) {
-    super(error.message);
-  }
-}
-
 export class Sandbox {
   private readonly scratch = new Scratch('proof-sandbox-');
   readonly path = this.scratch.path;
@@ -316,61 +310,55 @@ export class Sandbox {
     const paths = new Set([...selected, ...delivered]);
     const ordered = [...paths];
     const source = (path: string) => this.source(path, selected, tree, dirty, snapshotOnly);
-    for (let offset = 0; offset < ordered.length; offset += 64) {
-      const batch = ordered.slice(offset, offset + 64);
-      const ids = batch.flatMap((path) => {
-        if (source(path) !== 'committed') return [];
+    await pool.ensure(
+      ordered.flatMap((path) => {
         const { mode, blob } = tree.entry(path);
-        if (mode !== undefined) this.validateMode(path, mode);
+        if (mode === undefined || source(path) !== 'committed') return [];
+        this.validateMode(path, mode);
         return blob ? [blob] : [];
-      });
-      await pool.ensure(ids);
-      let next = 0;
-      let failure: unknown;
-      let failed = false;
-      const copy = async () => {
-        while (!failed && next < batch.length) {
-          const path = batch[next++] as string;
-          try {
-            const target = this.target(path);
-            const mode = tree.modes.get(path);
-            if (source(path) === 'committed' && mode !== undefined) {
-              const blob = pool.get(tree.files.get(path) ?? '');
-              await mkdir(dirname(target), { recursive: true });
-              if (mode === '120000') {
-                const file = this.committedFile(path, mode, readFileSync(blob.path), paths);
-                if ('link' in file) symlinkSync(file.link, target);
-              } else {
-                if (selected.has(path))
-                  this.files.set(path, { digest: blob.digest, executable: mode === '100755' });
-                await copyFile(blob.path, target, constants.COPYFILE_FICLONE);
-                await chmod(target, mode === '100755' ? 0o755 : 0o644);
-              }
-            } else {
-              const file = source(path) === 'working' ? workingFile(path) : undefined;
-              if (selected.has(path))
-                this.files.set(
-                  path,
-                  file ? { digest: digest(file.bytes), executable: file.executable } : undefined,
-                );
-              if (!file) continue;
-              await mkdir(dirname(target), { recursive: true });
-              writeFileSync(target, file.bytes);
-              await chmod(target, file.executable ? 0o755 : 0o644);
+      }),
+    );
+    const failures: unknown[] = [];
+    let next = 0;
+    const copy = async () => {
+      while (!failures.length && next < ordered.length) {
+        const path = ordered[next++] as string;
+        try {
+          const target = this.target(path);
+          const mode = tree.modes.get(path);
+          if (mode !== undefined && source(path) === 'committed') {
+            const blob = pool.get(tree.files.get(path) ?? '');
+            const executable = mode === '100755';
+            if (selected.has(path) && mode !== '120000')
+              this.files.set(path, { digest: blob.digest, executable });
+            mkdirSync(dirname(target), { recursive: true });
+            if (mode === '120000') {
+              const file = this.committedFile(path, mode, readFileSync(blob.path), paths);
+              if ('link' in file) symlinkSync(file.link, target);
+              continue;
             }
-          } catch (error) {
-            if (!failed)
-              failure =
-                source(path) === 'committed' && error instanceof Error && 'code' in error
-                  ? new SandboxCopyError(error)
-                  : error;
-            failed = true;
+            // Never a hard link: a task's write must not reach the pool that later tasks copy.
+            await copyFile(blob.path, target, constants.COPYFILE_FICLONE);
+            await chmod(target, executable ? 0o755 : 0o644);
+            continue;
           }
+          const file = source(path) === 'working' ? workingFile(path) : undefined;
+          if (selected.has(path))
+            this.files.set(
+              path,
+              file ? { digest: digest(file.bytes), executable: file.executable } : undefined,
+            );
+          if (!file) continue;
+          mkdirSync(dirname(target), { recursive: true });
+          writeFileSync(target, file.bytes);
+          chmodSync(target, file.executable ? 0o755 : 0o644);
+        } catch (error) {
+          failures.push(error);
         }
-      };
-      await Promise.all(Array.from({ length: 8 }, copy));
-      if (failed) throw failure;
-    }
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, copy));
+    if (failures.length) throw failures[0];
   }
 
   link(paths: string[], inspection: ReturnType<typeof inspectLinks>) {

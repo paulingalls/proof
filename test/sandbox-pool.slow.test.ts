@@ -75,11 +75,14 @@ function delivered(tasks: Record<string, { run: string; inputs: string[] }>) {
   r.commit({
     'proof.yaml': JSON.stringify({ version: 1, project: 'pool', delivered: ['**'], tasks }),
     source: 'source',
-    a: 'original',
-    b: 'original',
-    c: 'original',
+    a: 'a bytes',
+    b: 'b bytes',
+    c: 'c bytes',
+    'same-plain': 'same bytes',
+    'same-executable': 'same bytes',
   });
   chmodSync(join(r.path, 'c'), 0o755);
+  chmodSync(join(r.path, 'same-executable'), 0o755);
   symlinkSync('a', join(r.path, 'link'));
   r.git('add', '.');
   r.git('commit', '-qm', 'modes');
@@ -93,14 +96,14 @@ test('delivered writes and modes cannot alter later sandboxes or the checkout', 
     first: { inputs: ['source'], run: 'printf changed > a; printf appended >> b; chmod 644 c' },
     second: {
       inputs: ['source'],
-      run: 'test "$(cat a)" = original && test "$(cat b)" = original && test -x c && test ! -x a && test "$(readlink link)" = a',
+      run: `cat a b c same-plain same-executable; test "$(cat a b c)" = 'a bytesb bytesc bytes' && test ! -x a && test ! -x b && test -x c && test "$(cat same-plain same-executable)" = 'same bytessame bytes' && test ! -x same-plain && test -x same-executable && test "$(readlink link)" = a`,
     },
   });
   const result = r.cli(['run', '--jobs', '1', '--tasks', 'first', 'second'], env);
   expect(result.code, result.out + result.err).toBe(0);
   expect(result.out).toContain('green second; proof published');
   for (const path of ['a', 'b', 'c'])
-    expect(readFileSync(join(r.path, path), 'utf8')).toBe('original');
+    expect(readFileSync(join(r.path, path), 'utf8')).toBe(`${path} bytes`);
   expect(statSync(join(r.path, 'c')).mode & 0o111).not.toBe(0);
   expect(r.git('status', '--porcelain', '--untracked-files=no')).toBe('');
   expect(readdirSync(tmp)).toEqual([]);
@@ -133,8 +136,8 @@ for (const fresh of [false, true]) {
     expect(result.code, result.out + result.err).toBe(fresh ? 1 : 2);
     expect(result.out + result.err).toContain('ENOENT');
     if (fresh) {
-      expect(result.out).toContain('red second; sandbox failed:');
-      expect(result.out).toContain('red third;');
+      expect(result.out).toContain('incomplete second; sandbox failed:');
+      expect(result.out).toContain('incomplete third; sandbox failed:');
     }
     expect(readdirSync(tmp)).toEqual([]);
   });

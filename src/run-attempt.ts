@@ -7,7 +7,7 @@ import { selection } from './key';
 import { logSuffix, notDelivered, redDiagnostics } from './logs';
 import { BASE_ENV, type Providers } from './providers';
 import type { RunProcesses } from './run-process';
-import { type inspectLinks, type Sandbox, SandboxCopyError } from './sandbox';
+import type { inspectLinks, Sandbox } from './sandbox';
 import { peakMemory } from './task-memory';
 
 type Context = {
@@ -78,7 +78,6 @@ export async function runAttempt({
     // Unattended, the backstop finishes every task it can; a person running `run` is told now.
     if (!fresh) throw error;
     unbuilt = error instanceof Error ? error.message : String(error);
-    if (!processes.cancelled && error instanceof SandboxCopyError) outcome = 'red';
   }
   if (sandbox && !unbuilt) {
     const env: Record<string, string> = Object.create(null);

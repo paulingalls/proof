@@ -136,9 +136,7 @@ progress: 2/2 done; green 2, red 0, incomplete 0, proven 0, unreached 0; task b
 ```
 
 The total is the selected task count, including PROVEN and UNREACHED tasks; both count as done.
-Green and red count as done too. Under `--fresh`, filesystem failures while copying committed
-files into a sandbox are red with `sandbox failed: <first error>`; the command never starts and
-remaining tasks continue. Other sandbox refusals, interrupted, killed and provider-blocked tasks
+Green and red count as done too. Interrupted, killed, sandbox-failed and provider-blocked tasks
 count as `incomplete`, without increasing done. Unstarted tasks get no progress line or outcome
 count, so interruption or incomplete work leaves done below total. Counts use final decisions,
 which may differ from the initial preview. Quiet PROVEN tasks still increment done and proven,
