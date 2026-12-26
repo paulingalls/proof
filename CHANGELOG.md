@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.44.1
+
+- Fix a false green in 0.43.0 and 0.44.0: runtime `imports-of` closures omitted
+  all-inline type imports and exports even though some runtimes still load their
+  targets. Those targets now stay in the key, so tasks whose closure reaches such
+  an edge rerun once. Whole-statement `import type` / `export type` forms remain
+  omitted by default; `types: true` selections and keys are unchanged.
+
 ## 0.44.0
 
 - Runs extract each committed blob once into a private pool, then copy regular files into
