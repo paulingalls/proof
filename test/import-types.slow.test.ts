@@ -128,6 +128,11 @@ test('whole-statement types stay out of runtime keys while inline types stay in'
     [`export {\n${'  /** doc */\n  a,\n'.repeat(30)}};\nexport type { T } from './leaf';`, false],
     ["export { type T as default } from './leaf';", true],
     ["export type { default as T } from './leaf';", false],
+    ["import { type 'a-b' as T } from './leaf';", true],
+    ['export { type "a-b" } from "./leaf";', true],
+    ["export { type T as 'a-b' } from './leaf';", true],
+    ["import type { 'a-b' as T } from './leaf';", false],
+    ["export type * as 'a-b' from './leaf';", false],
     ["import { type T, v } from './leaf';", true],
     ["export { type T, v } from './leaf';", true],
   ];

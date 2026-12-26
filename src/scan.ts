@@ -7,13 +7,14 @@ const name = String.raw`[$\w\u0080-\uffff]+(?![$\w\u0080-\uffff])`;
 const literal = /('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)/.source;
 // Some runtimes load inline-only type targets; expose those edges in both modes.
 function valueImports(text: string, types: boolean) {
-  const named = String.raw`\{(?:${gap}${name})*(?:${gap},(?:${gap}${name})*)*${gap}\}`;
-  const clause = String.raw`(?:${named}|\*(?:${gap}as${gap}${name})?|${name}(?:${gap},${gap}${named})?)`;
+  const id = String.raw`(?:${name}|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*")`;
+  const named = String.raw`\{(?:${gap}${id})*(?:${gap},(?:${gap}${id})*)*${gap}\}`;
+  const clause = String.raw`(?:${named}|\*(?:${gap}as${gap}${id})?|${name}(?:${gap},${gap}${named})?)`;
   const statement = new RegExp(
     String.raw`\b(import|export)${gap}(type\b${gap})?(${clause})(${gap}from${gap}${literal})`,
     'g',
   );
-  const inline = new RegExp(String.raw`(^|,)${gap}type\b${gap}(?!as\b)(${name})`, 'g');
+  const inline = new RegExp(String.raw`(^|,)${gap}type\b${gap}(?!as\b)(${id})`, 'g');
   return text.replace(statement, (statement, kind, type, clause: string, tail) => {
     if (type && !types) return statement;
     const values = clause.replace(
