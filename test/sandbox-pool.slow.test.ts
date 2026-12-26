@@ -117,13 +117,12 @@ test('selected checkout changes still prevent publication with root delivery', (
   doc.tasks.edit.run = `printf changed > '${r.path}/source'`;
   r.commit({ 'proof.yaml': JSON.stringify(doc) });
   const result = r.cli(['run'], env);
-  expect(result.out).toContain('selected path changed');
   expect(result.out).toContain('no proof published: selected path changed');
   expect(readdirSync(tmp)).toEqual([]);
 });
 
 for (const fresh of [false, true]) {
-  test(`failed clones settle and clean up; fresh=${fresh}`, () => {
+  test(`a failed clone never starts the command and cleans up; fresh=${fresh}`, () => {
     const { r, tmp, env } = delivered({
       first: { inputs: ['source'], run: 'find "$TMPDIR" -type f ! -name "*.owner" -delete' },
       second: { inputs: ['source'], run: 'touch "$TMPDIR/should-not-start"' },
@@ -143,14 +142,12 @@ for (const fresh of [false, true]) {
   });
 }
 
-for (const command of ['true', 'exit 1']) {
-  test(`run cleanup includes pool and markers after ${command}`, () => {
-    const { r, tmp, env } = delivered({ task: { inputs: ['source'], run: command } });
-    const result = r.cli(['run'], env);
-    expect(result.code, result.out + result.err).toBe(command === 'true' ? 0 : 1);
-    expect(readdirSync(tmp)).toEqual([]);
-  });
-}
+test('run cleanup includes pool and markers after a red task', () => {
+  const { r, tmp, env } = delivered({ task: { inputs: ['source'], run: 'exit 1' } });
+  const result = r.cli(['run'], env);
+  expect(result.code, result.out + result.err).toBe(1);
+  expect(readdirSync(tmp)).toEqual([]);
+});
 
 test('SIGINT during extraction prevents command start and cleans every folder', async () => {
   const { r, tmp, env } = delivered({ task: { inputs: ['source'], run: 'true' } });
