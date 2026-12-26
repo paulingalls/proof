@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  constants,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -8,7 +9,9 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { chmod, copyFile, mkdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import type { BlobPool } from './blob-pool';
 import { type RefTree, readBlobs } from './git';
 import { reclaim } from './memory';
 import { Scratch } from './scratch';
@@ -292,6 +295,71 @@ export class Sandbox {
     }
   }
 
+  async materializeAsync(
+    pool: BlobPool,
+    selected: Set<string>,
+    tree: RefTree,
+    dirty: string[],
+    snapshotOnly = false,
+    delivered = new Set<string>(),
+  ) {
+    const paths = new Set([...selected, ...delivered]);
+    const ordered = [...paths];
+    const committed = (path: string) =>
+      snapshotOnly || !selected.has(path) || (!dirty.includes(path) && tree.modes.has(path));
+    for (let offset = 0; offset < ordered.length; offset += 64) {
+      const batch = ordered.slice(offset, offset + 64);
+      const ids = batch.flatMap((path) => {
+        if (!committed(path)) return [];
+        const { mode, blob } = tree.entry(path);
+        if (mode !== undefined) this.validateMode(path, mode);
+        return blob ? [blob] : [];
+      });
+      await pool.ensure(ids);
+      let next = 0;
+      let failure: unknown;
+      let failed = false;
+      const copy = async () => {
+        while (!failed && next < batch.length) {
+          const path = batch[next++] as string;
+          try {
+            const target = this.target(path);
+            const mode = tree.modes.get(path);
+            if (committed(path) && mode !== undefined) {
+              const blob = pool.get(tree.files.get(path) ?? '');
+              await mkdir(dirname(target), { recursive: true });
+              if (mode === '120000') {
+                const file = this.committedFile(path, mode, readFileSync(blob.path), paths);
+                if ('link' in file) symlinkSync(file.link, target);
+              } else {
+                if (selected.has(path))
+                  this.files.set(path, { digest: blob.digest, executable: mode === '100755' });
+                await copyFile(blob.path, target, constants.COPYFILE_FICLONE);
+                await chmod(target, mode === '100755' ? 0o755 : 0o644);
+              }
+            } else {
+              const file = committed(path) ? undefined : workingFile(path);
+              if (selected.has(path))
+                this.files.set(
+                  path,
+                  file ? { digest: digest(file.bytes), executable: file.executable } : undefined,
+                );
+              if (!file) continue;
+              await mkdir(dirname(target), { recursive: true });
+              writeFileSync(target, file.bytes);
+              await chmod(target, file.executable ? 0o755 : 0o644);
+            }
+          } catch (error) {
+            if (!failed) failure = error;
+            failed = true;
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: 8 }, copy));
+      if (failed) throw failure;
+    }
+  }
+
   link(paths: string[], inspection: ReturnType<typeof inspectLinks>) {
     for (const path of paths) {
       try {
@@ -367,6 +435,10 @@ export class Sandbox {
       )
         return path;
     }
+  }
+
+  closeAsync() {
+    return this.scratch.closeAsync();
   }
 
   close() {

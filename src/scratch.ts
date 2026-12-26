@@ -1,4 +1,5 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -30,7 +31,7 @@ function dead(path: string) {
   }
 }
 
-function warn(path: string, error: unknown) {
+export function warn(path: string, error: unknown) {
   console.error(`warning: scratch cleanup failed for ${path}; ${error}`);
 }
 
@@ -62,6 +63,11 @@ export class Scratch {
     }
     this.path = mkdtempSync(join(tmpdir(), prefix));
     writeFileSync(`${this.path}.owner`, String(process.pid));
+  }
+
+  async closeAsync() {
+    await rm(this.path, { recursive: true, force: true });
+    await rm(`${this.path}.owner`, { force: true });
   }
 
   close() {

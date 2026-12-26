@@ -1,4 +1,5 @@
 import { loadavg } from 'node:os';
+import type { BlobPool } from './blob-pool';
 import type { Task } from './declarations';
 import type { RefTree } from './git';
 import { hostCapacity } from './host-cpu';
@@ -10,6 +11,7 @@ import type { inspectLinks, Sandbox } from './sandbox';
 import { peakMemory } from './task-memory';
 
 type Context = {
+  pool: BlobPool;
   id: string;
   task: Task;
   tree: RefTree;
@@ -29,6 +31,7 @@ type Context = {
 };
 
 export async function runAttempt({
+  pool,
   id,
   task,
   tree,
@@ -68,7 +71,7 @@ export async function runAttempt({
           ),
       );
       delivery = strict ? new Set() : delivered;
-      sandbox.materialize(selected, tree, visible, staged, delivery);
+      await sandbox.materializeAsync(pool, selected, tree, visible, staged, delivery);
       sandbox.link(task.links ?? [], inspection);
     }
   } catch (error) {
