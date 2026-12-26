@@ -264,9 +264,7 @@ export class Sandbox {
       }
       const blobs = ids.size ? new Map(readBlobs(ids)) : new Map<string, Buffer>();
       for (const path of batch) {
-        const target = join(this.path, path);
-        if (relative(this.path, target).startsWith('..') || path.split('/').includes('.git'))
-          throw new Error(`unsafe selected path '${path}'`);
+        const target = this.target(path);
         const mode = tree.modes.get(path);
         const file =
           snapshotOnly || !selected.has(path)
@@ -328,14 +326,25 @@ export class Sandbox {
     }
   }
 
+  private target(path: string) {
+    const target = join(this.path, path);
+    if (relative(this.path, target).startsWith('..') || path.split('/').includes('.git'))
+      throw new Error(`unsafe selected path '${path}'`);
+    return target;
+  }
+
+  private validateMode(path: string, mode: string) {
+    if (mode !== '100644' && mode !== '100755' && mode !== '120000')
+      throw new Error(`selected path '${path}': ${mode === '160000' ? 'gitlink' : mode}`);
+  }
+
   private committedFile(
     path: string,
     mode: string,
     bytes: Buffer | undefined,
     paths: Set<string>,
   ): File | { link: string } {
-    if (mode !== '100644' && mode !== '100755' && mode !== '120000')
-      throw new Error(`selected path '${path}': ${mode === '160000' ? 'gitlink' : mode}`);
+    this.validateMode(path, mode);
     if (!bytes) throw new Error(`selected path '${path}': missing committed blob`);
     if (mode === '120000') {
       const link = bytes.toString();
