@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  constants,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -8,7 +9,9 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { chmod, copyFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import type { BlobPool } from './blob-pool';
 import { type RefTree, readBlobs } from './git';
 import { reclaim } from './memory';
 import { Scratch } from './scratch';
@@ -258,24 +261,26 @@ export class Sandbox {
         if (
           blob &&
           (mode === '100644' || mode === '100755' || mode === '120000') &&
-          (snapshotOnly || !selected.has(path) || !dirty.includes(path))
+          this.source(path, selected, tree, dirty, snapshotOnly) === 'committed'
         )
           ids.add(blob);
       }
       const blobs = ids.size ? new Map(readBlobs(ids)) : new Map<string, Buffer>();
       for (const path of batch) {
-        const target = join(this.path, path);
-        if (relative(this.path, target).startsWith('..') || path.split('/').includes('.git'))
-          throw new Error(`unsafe selected path '${path}'`);
+        const target = this.target(path);
         const mode = tree.modes.get(path);
+        const source = this.source(path, selected, tree, dirty, snapshotOnly);
         const file =
-          snapshotOnly || !selected.has(path)
-            ? mode === undefined
+          source === 'working'
+            ? workingFile(path)
+            : source === 'missing'
               ? undefined
-              : this.committedFile(path, mode, blobs.get(tree.files.get(path) ?? ''), paths)
-            : dirty.includes(path) || mode === undefined
-              ? workingFile(path)
-              : this.committedFile(path, mode, blobs.get(tree.files.get(path) ?? ''), paths);
+              : this.committedFile(
+                  path,
+                  mode as string,
+                  blobs.get(tree.files.get(path) ?? ''),
+                  paths,
+                );
         if (file && 'link' in file) {
           mkdirSync(dirname(target), { recursive: true });
           symlinkSync(file.link, target);
@@ -292,6 +297,68 @@ export class Sandbox {
         chmodSync(target, file.executable ? 0o755 : 0o644);
       }
     }
+  }
+
+  async materializeAsync(
+    pool: BlobPool,
+    selected: Set<string>,
+    tree: RefTree,
+    dirty: string[],
+    snapshotOnly = false,
+    delivered = new Set<string>(),
+  ) {
+    const paths = new Set([...selected, ...delivered]);
+    const ordered = [...paths];
+    const source = (path: string) => this.source(path, selected, tree, dirty, snapshotOnly);
+    await pool.ensure(
+      ordered.flatMap((path) => {
+        const { mode, blob } = tree.entry(path);
+        if (mode === undefined || source(path) !== 'committed') return [];
+        this.validateMode(path, mode);
+        return blob ? [blob] : [];
+      }),
+    );
+    const failures: unknown[] = [];
+    let next = 0;
+    const copy = async () => {
+      while (!failures.length && next < ordered.length) {
+        const path = ordered[next++] as string;
+        try {
+          const target = this.target(path);
+          const mode = tree.modes.get(path);
+          if (mode !== undefined && source(path) === 'committed') {
+            const blob = pool.get(tree.files.get(path) ?? '');
+            const executable = mode === '100755';
+            if (selected.has(path) && mode !== '120000')
+              this.files.set(path, { digest: blob.digest, executable });
+            mkdirSync(dirname(target), { recursive: true });
+            if (mode === '120000') {
+              const file = this.committedFile(path, mode, readFileSync(blob.path), paths);
+              if ('link' in file) symlinkSync(file.link, target);
+              continue;
+            }
+            // Never a hard link: a task's write must not reach the pool that later tasks copy.
+            await copyFile(blob.path, target, constants.COPYFILE_FICLONE);
+            await chmod(target, executable ? 0o755 : 0o644);
+            continue;
+          }
+          const file = source(path) === 'working' ? workingFile(path) : undefined;
+          if (selected.has(path))
+            this.files.set(
+              path,
+              file ? { digest: digest(file.bytes), executable: file.executable } : undefined,
+            );
+          if (!file) continue;
+          mkdirSync(dirname(target), { recursive: true });
+          writeFileSync(target, file.bytes);
+          chmodSync(target, file.executable ? 0o755 : 0o644);
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, copy));
+    if (failures.length) throw failures[0];
   }
 
   link(paths: string[], inspection: ReturnType<typeof inspectLinks>) {
@@ -328,14 +395,37 @@ export class Sandbox {
     }
   }
 
+  private source(
+    path: string,
+    selected: Set<string>,
+    tree: RefTree,
+    dirty: string[],
+    snapshotOnly: boolean,
+  ) {
+    if (!snapshotOnly && selected.has(path) && (dirty.includes(path) || !tree.modes.has(path)))
+      return 'working';
+    return tree.modes.has(path) ? 'committed' : 'missing';
+  }
+
+  private target(path: string) {
+    const target = join(this.path, path);
+    if (relative(this.path, target).startsWith('..') || path.split('/').includes('.git'))
+      throw new Error(`unsafe selected path '${path}'`);
+    return target;
+  }
+
+  private validateMode(path: string, mode: string) {
+    if (mode !== '100644' && mode !== '100755' && mode !== '120000')
+      throw new Error(`selected path '${path}': ${mode === '160000' ? 'gitlink' : mode}`);
+  }
+
   private committedFile(
     path: string,
     mode: string,
     bytes: Buffer | undefined,
     paths: Set<string>,
   ): File | { link: string } {
-    if (mode !== '100644' && mode !== '100755' && mode !== '120000')
-      throw new Error(`selected path '${path}': ${mode === '160000' ? 'gitlink' : mode}`);
+    this.validateMode(path, mode);
     if (!bytes) throw new Error(`selected path '${path}': missing committed blob`);
     if (mode === '120000') {
       const link = bytes.toString();
@@ -358,6 +448,10 @@ export class Sandbox {
       )
         return path;
     }
+  }
+
+  closeAsync() {
+    return this.scratch.closeAsync();
   }
 
   close() {

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.44.0
+
+- Runs extract each committed blob once into a private pool, then copy regular files into
+  task sandboxes asynchronously with bounded concurrency and explicit modes. Copies use
+  filesystem clones where supported and ordinary copies otherwise. Sandboxes never hard-link
+  pool files. First-use git extraction still blocks briefly in batches of at most 64 blobs,
+  yielding between batches; generator materialization stays synchronous.
+- Run teardown removes sandboxes and the pool asynchronously, including after failures and
+  interruption. Cleanup failures retain the existing warnings and exit status.
+
 ## 0.43.0
 
 - JavaScript and TypeScript `imports-of` inputs now omit explicit type-only imports and

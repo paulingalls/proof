@@ -1,4 +1,5 @@
 import { hostname } from 'node:os';
+import type { BlobPool } from './blob-pool';
 import { key } from './key';
 import type { Lanes } from './lanes';
 import {
@@ -24,6 +25,7 @@ export type TaskResult = {
 };
 
 type Context = {
+  pool: BlobPool;
   lanes: Lanes;
   lane?: string;
   view: () => ReturnType<typeof currentTree>;
@@ -52,6 +54,7 @@ type Context = {
 export async function runTask(
   id: string,
   {
+    pool,
     lanes,
     lane,
     view: currentView,
@@ -185,6 +188,7 @@ export async function runTask(
       const attemptTask = task;
       const attempt = (sandbox: Sandbox | undefined, strict: boolean) =>
         runAttempt({
+          pool,
           id,
           task: attemptTask,
           tree,
@@ -292,7 +296,7 @@ export async function runTask(
     } finally {
       for (const sandbox of sandboxes) {
         try {
-          sandbox.close();
+          await sandbox.closeAsync();
         } catch (error) {
           summary.push(
             `warning: sandbox cleanup failed for ${id}; left behind: ${sandbox.path}; ${error}`,

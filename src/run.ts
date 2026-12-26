@@ -1,5 +1,6 @@
 import { availableParallelism } from 'node:os';
 import { admission } from './admission';
+import { BlobPool } from './blob-pool';
 import { declarations, selectTasks } from './declarations';
 import { RefTree, resolveRef } from './git';
 import { HostCpu, hostCapacity } from './host-cpu';
@@ -97,6 +98,7 @@ export async function run(args: string[]) {
   let failed = false;
   let logFailed = false;
   const processes = new RunProcesses();
+  const pool = new BlobPool();
   const providers = new Providers(
     async (command, stopping, name, environment) => {
       const start = new Date();
@@ -225,6 +227,7 @@ export async function run(args: string[]) {
       summaries[index] = taskSummary;
       try {
         const result = await runTask(id, {
+          pool,
           lanes,
           lane,
           view: () => selected,
@@ -441,7 +444,11 @@ export async function run(args: string[]) {
     throw error;
   } finally {
     cpu?.close();
-    processes.close();
-    await store.close();
+    try {
+      await store.close();
+    } finally {
+      await pool.close();
+      processes.close();
+    }
   }
 }
