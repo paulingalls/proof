@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { fixture, spawn, stop, task, until, wait } from './support/jobs';
+import { withoutResources } from './support/repo';
 
 test('explicit jobs=1 preserves the serial transcript', () => {
   const f = fixture({
@@ -15,8 +16,8 @@ test('explicit jobs=1 preserves the serial transcript', () => {
     err: '',
   };
   const result = f.repo.cli(['run', '--jobs', '1'], { ...f.env, PROOF_STATE_DIR: f.directory() });
-  const match = result.out.match(
-    /red a; peak \d+\.\d GB(?:; cores \d+\.\d)?; (host load \d+\.\d -> \d+\.\d on \d+ CPUs); log: (.*)\n/,
+  const match = withoutResources(result.out).match(
+    /red a; (host load \d+\.\d -> \d+\.\d on \d+ CPUs); log: (.*)\n/,
   );
   expect(match, result.out).not.toBeNull();
   const load = match?.[1] as string;
@@ -25,8 +26,7 @@ test('explicit jobs=1 preserves the serial transcript', () => {
   expect(readFileSync(path as string, 'utf8')).toBe(`a-out\na-err\n${load}\n`);
   expect({
     ...result,
-    out: result.out
-      .replace(/; peak \d+\.\d GB(?:; cores \d+\.\d)?/g, '')
+    out: withoutResources(result.out)
       .replace(path as string, '<log>')
       .replace(load, '<load>'),
   }).toEqual(expected);
@@ -269,7 +269,7 @@ test('completed task blocks combine streams without interleaving or storing outp
     const err = await stderr;
     expect(err).toBe('');
     expect(out.match(/^progress:/gm)).toHaveLength(2);
-    expect(out.replace(/; peak \d+\.\d GB(?:; cores \d+\.\d)?/g, '')).toContain(
+    expect(withoutResources(out)).toContain(
       '--- b\nb-private-outb-private-errb-private-end\nprogress: 1/2 done; green 1, red 0, incomplete 0, proven 0, unreached 0; task b\n--- a\na-private-outa-private-erra-private-end\nprogress: 2/2 done; green 2, red 0, incomplete 0, proven 0, unreached 0; task a\ngreen a; proof published\ngreen b; proof published\nsummary: green 2, red 0, incomplete 0, proven 0, unreached 0\n',
     );
     for (const path of readdirSync(f.env.PROOF_STATE_DIR)) {

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fixture } from './support/jobs';
+import { withoutResources } from './support/repo';
 
 const summary = (out: string, id: string) => {
   const line = out.split('\n').find((line) => line.startsWith(`red ${id};`)) ?? '';
@@ -239,10 +240,7 @@ test('Bun resolver blocks use only their sandbox importer; git reds explain the 
   const result = f.run();
   expect(result.code, result.err + result.out).toBe(1);
   expect(f.rows().map((row) => row.outcome)).toEqual(['red', 'red', 'red']);
-  const hint = (id: string) =>
-    summary(result.out, id)
-      .replace(/; peak \d+\.\d GB(?:; cores \d+\.\d)?/, '')
-      .split('; log: ')[0];
+  const hint = (id: string) => withoutResources(summary(result.out, id)).split('; log: ')[0];
   const line = summary(result.out, 'git');
   expect({ build: hint('build'), blocks: hint('blocks'), git: hint('git') }).toEqual({
     build: 'red build; not delivered: web/client.ts',

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fixture, task } from './support/jobs';
+import { withoutResources } from './support/repo';
 
 const artifacts = { artifacts: ['test-results/**', 'debug/**'] };
 
@@ -109,8 +110,8 @@ test('artifact copy failure reports exit 2 and preserves the recorded red', () =
   });
   const result = f.run();
   expect(result.code, result.out + result.err).toBe(2);
-  expect(result.out).toMatch(
-    /red a; peak \d+\.\d GB(?:; cores \d+\.\d)?; host load \d+\.\d -> \d+\.\d on \d+ CPUs; log failed: .*EACCES/,
+  expect(withoutResources(result.out)).toMatch(
+    /red a; host load \d+\.\d -> \d+\.\d on \d+ CPUs; log failed: .*EACCES/,
   );
   expect(result.out).toContain('diagnostic');
   const directory = join(f.env.PROOF_STATE_DIR, 'logs/jobs/tasks/a');
