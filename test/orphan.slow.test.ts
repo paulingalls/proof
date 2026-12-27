@@ -165,3 +165,25 @@ test(
   () => orphan({ ignores: true, teardown: true, termFirst: true }),
   45000,
 );
+
+test('a background process that dropped the task marker dies with its task', async () => {
+  const f = fixture({
+    work: task('env -i /bin/sleep 60 >/dev/null 2>&1 & echo $! > scratch/bg; echo started'),
+  });
+  const { child, output } = spawn(f);
+  try {
+    // The sleep outlasts this deadline threefold: a run that waits it out is red here.
+    await eventually(() => child.exitCode !== null, Date.now() + 20000).catch(async (error) => {
+      child.kill('SIGKILL');
+      throw new Error(`${error.message}: ${(await output).join('')}`);
+    });
+    expect(await child.exited).toBe(0);
+    expect(alive(Number(f.read('bg')))).toBe(false);
+    expect(f.rows()).toMatchObject([{ task: 'work', outcome: 'green' }]);
+  } finally {
+    if (f.has('bg') && alive(Number(f.read('bg')))) process.kill(Number(f.read('bg')), 'SIGKILL');
+    if (child.exitCode === null) child.kill('SIGKILL');
+    await child.exited;
+    await output;
+  }
+}, 30000);

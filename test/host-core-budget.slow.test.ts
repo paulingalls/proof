@@ -1,0 +1,413 @@
+import { Database } from 'bun:sqlite';
+import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { alive, fixture, killGroup, preloaded, stop, task, until, wait } from './support/jobs';
+
+type Fixture = ReturnType<typeof fixture>;
+function seed(f: Fixture, id: string, samples: number[], seconds = 1) {
+  expect(f.repo.cli(['plan'], f.env).code).toBe(0);
+  const project = JSON.parse(readFileSync(join(f.repo.path, 'proof.yaml'), 'utf8')).project;
+  using db = new Database(join(f.env.PROOF_STATE_DIR, 'proof.db'));
+  db.exec('PRAGMA busy_timeout = 5000');
+  const insert = db.query(`INSERT INTO results
+    (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
+    VALUES (?, ?, 'history', 'green', ?, ?, 'host', 'commit', 0, ?)`);
+  for (const price of samples)
+    insert.run(project, id, seconds, seconds * price, new Date().toISOString());
+}
+function share(a: Fixture, b: Fixture, capacity: string) {
+  const declaration = JSON.parse(readFileSync(join(b.repo.path, 'proof.yaml'), 'utf8'));
+  b.repo.commit({ 'proof.yaml': JSON.stringify({ ...declaration, project: 'other' }) });
+  b.env.PROOF_STATE_DIR = a.env.PROOF_STATE_DIR;
+  return { ...a.env, PROOF_CPUS: capacity };
+}
+function launch(f: Fixture, env: Record<string, string>, ...args: string[]) {
+  const child = f.repo.spawnCli(['run', ...args], env);
+  let out = '';
+  const output = (async () => {
+    const decoder = new TextDecoder();
+    for await (const chunk of child.stdout) out += decoder.decode(chunk, { stream: true });
+    out += decoder.decode();
+  })();
+  const errors = new Response(child.stderr).text();
+  return {
+    child,
+    text: () => out,
+    async green() {
+      expect(await child.exited).toBe(0);
+      await output;
+      expect(await errors).toBe('');
+      return out;
+    },
+  };
+}
+function cleanupGroup(pid: number) {
+  try {
+    killGroup(pid);
+  } catch (error) {
+    // macOS cannot signal a group containing only zombies awaiting reaping.
+    if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+  }
+}
+const hold = (id: string, price: string, claimed: string, capacity: number) =>
+  `core budget: holding ${id}; price ${price} cores; claimed ${claimed} of ${capacity} cores`;
+const command = (id: string) => `touch scratch/${id}; ${wait(`release-${id}`)}`;
+
+test('different repositories atomically share claims even at jobs=1 and report once per admission', async () => {
+  const a = fixture({ a: task(command('a')) });
+  const b = fixture({ b: task(command('b')), c: task(command('c')) });
+  const env = share(a, b, '2');
+  const occupied = join(env.PROOF_STATE_DIR, 'occupied');
+  const overlap = join(env.PROOF_STATE_DIR, 'overlap');
+  for (const f of [a, b]) {
+    const declaration = JSON.parse(readFileSync(join(f.repo.path, 'proof.yaml'), 'utf8'));
+    for (const entry of Object.values(declaration.tasks) as { run: string }[])
+      entry.run = `mkdir "${occupied}" || touch "${overlap}"; ${entry.run}; rmdir "${occupied}"`;
+    f.repo.commit({ 'proof.yaml': JSON.stringify(declaration) });
+  }
+  for (const [f, ids] of [
+    [a, ['a']],
+    [b, ['b', 'c']],
+  ] as const)
+    for (const id of ids) seed(f, id, [2]);
+  const first = launch(a, env, '--jobs', '1');
+  let second: ReturnType<typeof launch> | undefined;
+  try {
+    await until(() => a.has('a'));
+    second = launch(b, { ...b.env, PROOF_CPUS: '2' }, '--jobs', '2');
+    await until(() => Boolean(second?.text().includes(hold('b', '2.0', '2.0', 2))));
+    await Bun.sleep(350);
+    expect(b.has('b') || b.has('c')).toBe(false);
+    expect(second.text().split(hold('b', '2.0', '2.0', 2))).toHaveLength(2);
+    a.mark('release-a');
+    await until(() => b.has('b'));
+    await until(() => Boolean(second?.text().includes(hold('c', '2.0', '2.0', 2))));
+    await Bun.sleep(350);
+    expect(b.has('c')).toBe(false);
+    b.mark('release-b');
+    await until(() => b.has('c'));
+    b.mark('release-c');
+    await first.green();
+    const out = await second.green();
+    expect(out.split('\n').filter((line) => line.startsWith('core budget:'))).toEqual([
+      hold('b', '2.0', '2.0', 2),
+      hold('c', '2.0', '2.0', 2),
+    ]);
+    expect(await Bun.file(overlap).exists()).toBe(false);
+    expect(b.rows().filter((row) => row.key !== 'history')).toHaveLength(3);
+  } finally {
+    a.mark('release-a');
+    b.mark('release-b');
+    b.mark('release-c');
+    await stop(first.child);
+    if (second) await stop(second.child);
+  }
+}, 20000);
+
+test('an oversized p90 task starts immediately and runs alone', async () => {
+  const f = fixture({ big: task(command('big')), small: task(command('small')) });
+  seed(f, 'big', [...Array(8).fill(1), 3, 10], 2);
+  seed(f, 'small', [1]);
+  const run = launch(f, { ...f.env, PROOF_CPUS: '2' }, '--jobs', '2');
+  try {
+    await until(() => f.has('big'));
+    await until(() => run.text().includes(hold('small', '1.0', '3.0', 2)));
+    expect(f.has('small')).toBe(false);
+    f.mark('release-big');
+    await until(() => f.has('small'));
+    f.mark('release-small');
+    await run.green();
+  } finally {
+    f.mark('release-big');
+    f.mark('release-small');
+    await stop(run.child);
+  }
+}, 15000);
+
+for (const solo of [false, true]) {
+  test(`fitting work bypasses an expensive task only within solo ordering: solo=${solo}`, async () => {
+    const a = fixture({ a: task(command('a')) });
+    const b = fixture({
+      expensive: { ...task(command('expensive')), ...(solo ? { lane: 'solo' } : {}) },
+      cheap: task(command('cheap')),
+    });
+    const env = share(a, b, '2');
+    seed(a, 'a', [1]);
+    seed(b, 'expensive', [2], 3);
+    seed(b, 'cheap', [1]);
+    const preload = join(b.directory(), 'no-cpus.ts');
+    await Bun.write(
+      preload,
+      `import os from 'node:os'; import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(join(b.repo.path, 'scratch/preloaded'))}, 'yes'); os.cpus = () => { throw Error('sampled host'); };`,
+    );
+    const first = launch(a, env, '--jobs', '1');
+    let second: ReturnType<typeof launch> | undefined;
+    try {
+      await until(() => a.has('a'));
+      second = launch(
+        b,
+        { ...b.env, PROOF_CPUS: '2', BUN_OPTIONS: `--preload=${preload}` },
+        '--jobs',
+        '2',
+      );
+      await until(() => Boolean(second?.text().includes(hold('expensive', '2.0', '1.0', 2))));
+      expect(b.has('preloaded')).toBe(true);
+      if (solo) {
+        await Bun.sleep(250);
+        expect(b.has('cheap')).toBe(false);
+      } else {
+        await until(() => b.has('cheap'));
+        expect(b.has('expensive')).toBe(false);
+        b.mark('release-cheap');
+      }
+      a.mark('release-a');
+      await until(() => b.has('expensive'));
+      b.mark('release-expensive');
+      await until(() => b.has('cheap'));
+      b.mark('release-cheap');
+      await first.green();
+      await second.green();
+    } finally {
+      a.mark('release-a');
+      b.mark('release-expensive');
+      b.mark('release-cheap');
+      await stop(first.child);
+      if (second) await stop(second.child);
+    }
+  }, 20000);
+}
+
+test('a killed owner retains its claim until every member of its detached group exits', async () => {
+  const a = fixture({
+    a: task(
+      `echo $$ > scratch/leader; sh -c 'echo $$ > scratch/child; ${wait('release-child')}' & ${wait('release-leader')}`,
+    ),
+  });
+  const b = fixture({ b: task(command('b')) });
+  const env = share(a, b, '1');
+  const first = launch(a, env);
+  let second: ReturnType<typeof launch> | undefined;
+  let pgid: number | undefined;
+  try {
+    await until(() => a.has('child') && a.has('leader'));
+    pgid = Number(a.read('leader'));
+    first.child.kill('SIGKILL');
+    await first.child.exited;
+    a.mark('release-leader');
+    await until(() => !alive(pgid as number));
+    second = launch(b, { ...b.env, PROOF_CPUS: '1' });
+    await until(() => Boolean(second?.text().includes(hold('b', '1.0', '1.0', 1))));
+    expect(b.has('b')).toBe(false);
+    a.mark('release-child');
+    await until(() => b.has('b'));
+    b.mark('release-b');
+    await second.green();
+  } finally {
+    a.mark('release-child');
+    a.mark('release-leader');
+    b.mark('release-b');
+    if (pgid) cleanupGroup(pgid);
+    if (!first.child.signalCode) await stop(first.child);
+    if (second) await stop(second.child);
+  }
+}, 20000);
+
+test('no history costs one, PROVEN costs nothing, and a tiny price floors at a tenth', async () => {
+  const a = fixture({ a: task(command('a')) });
+  const b = fixture({
+    proven: task('touch scratch/proven'),
+    tiny: task(command('tiny')),
+    rest: task(command('rest')),
+  });
+  const env = share(a, b, '1');
+  expect(b.repo.cli(['record', 'proven', '--outcome', 'green'], b.env).code).toBe(0);
+  seed(b, 'tiny', [0.001]);
+  seed(b, 'rest', [0.9]);
+  const first = launch(a, env, '--jobs', '1');
+  let second: ReturnType<typeof launch> | undefined;
+  try {
+    await until(() => a.has('a'));
+    second = launch(b, { ...b.env, PROOF_CPUS: '1' }, '--jobs', '3');
+    await until(() => Boolean(second?.text().includes(hold('tiny', '0.1', '1.0', 1))));
+    expect(b.has('proven') || b.has('tiny') || b.has('rest')).toBe(false);
+    a.mark('release-a');
+    await until(() => b.has('tiny') && b.has('rest'));
+    b.mark('release-tiny');
+    b.mark('release-rest');
+    await first.green();
+    await second.green();
+  } finally {
+    a.mark('release-a');
+    b.mark('release-tiny');
+    b.mark('release-rest');
+    await stop(first.child);
+    if (second) await stop(second.child);
+  }
+}, 20000);
+
+for (const jobs of ['1', '2']) {
+  test(`provider waits release claims and resume reacquires them at jobs=${jobs}`, async () => {
+    const a = fixture(
+      { a: task(command('a'), ['stack']) },
+      {
+        stack: { start: `touch scratch/provider; ${wait('ready')}` },
+      },
+    );
+    const b = fixture({ b: task(command('b')) });
+    const env = share(a, b, '1');
+    const first = launch(a, env, '--jobs', jobs);
+    let second: ReturnType<typeof launch> | undefined;
+    try {
+      await until(() => a.has('provider'));
+      second = launch(b, { ...b.env, PROOF_CPUS: '1' });
+      await until(() => b.has('b'));
+      a.mark('ready');
+      await until(() => first.text().includes(hold('a', '1.0', '1.0', 1)));
+      expect(a.has('a')).toBe(false);
+      b.mark('release-b');
+      await until(() => a.has('a'));
+      a.mark('release-a');
+      await first.green();
+      await second.green();
+    } finally {
+      a.mark('ready');
+      a.mark('release-a');
+      b.mark('release-b');
+      await stop(first.child);
+      if (second) await stop(second.child);
+    }
+  }, 20000);
+}
+
+test('a red releases its claim while its run stays alive', async () => {
+  const a = fixture({ red: task('false'), held: task(command('held')) });
+  const b = fixture({ b: task(command('b')) });
+  const env = share(a, b, '2');
+  seed(a, 'red', [1], 2);
+  seed(a, 'held', [1]);
+  seed(b, 'b', [1]);
+  const first = launch(a, env, '--jobs', '1');
+  let second: ReturnType<typeof launch> | undefined;
+  try {
+    await until(() => a.has('held'));
+    second = launch(b, { ...b.env, PROOF_CPUS: '2' });
+    await until(() => b.has('b'));
+    b.mark('release-b');
+    await second.green();
+    a.mark('release-held');
+    expect(await first.child.exited).toBe(1);
+  } finally {
+    a.mark('release-held');
+    b.mark('release-b');
+    await stop(first.child);
+    if (second) await stop(second.child);
+  }
+}, 15000);
+
+test('cancellation exits while waiting solely on another run and starts no command', async () => {
+  const a = fixture({ a: task(command('a')) });
+  const b = fixture({ b: task(command('b')) });
+  const env = share(a, b, '1');
+  const first = launch(a, env);
+  let second: ReturnType<typeof launch> | undefined;
+  try {
+    await until(() => a.has('a'));
+    second = launch(b, { ...b.env, PROOF_CPUS: '1' });
+    await until(() => Boolean(second?.text().includes(hold('b', '1.0', '1.0', 1))));
+    second.child.kill('SIGINT');
+    await until(() => second?.child.exitCode !== null);
+    expect(await second.child.exited).toBe(130);
+    expect(b.has('b')).toBe(false);
+  } finally {
+    a.mark('release-a');
+    b.mark('release-b');
+    await stop(first.child);
+    if (second) await stop(second.child);
+  }
+}, 15000);
+
+for (const [jobs, values] of [
+  ['1', ['0']],
+  ['2', ['x', '1.5', '01', '', '9007199254740992']],
+] as const) {
+  for (const value of values) {
+    test(`PROOF_CPUS=${JSON.stringify(value)} fails before tasks with jobs ${jobs}`, () => {
+      const f = fixture({ a: task('touch scratch/ran') });
+      const result = f.repo.cli(['run', '--jobs', jobs], { ...f.env, PROOF_CPUS: value });
+      expect(result.code).toBe(2);
+      expect(result.err).toContain('PROOF_CPUS');
+      expect(f.has('ran')).toBe(false);
+    });
+  }
+}
+test('invalid capacity rejects an empty selection', () => {
+  const f = fixture({});
+  expect(f.repo.cli(['run'], { ...f.env, PROOF_CPUS: '0' }).code).toBe(2);
+});
+
+test('a queued PROVEN revised to RUN must acquire a claim even with its serial job slot', async () => {
+  const a = fixture(
+    {
+      first: task(command('first')),
+      revised: { ...task(command('revised')), inputs: ['later'] },
+    },
+    {},
+    { later: 'old' },
+  );
+  const b = fixture({ b: task(command('b')) });
+  const env = share(a, b, '2');
+  seed(a, 'first', [1]);
+  seed(a, 'revised', [2]);
+  seed(b, 'b', [1]);
+  expect(a.repo.cli(['record', 'revised', '--outcome', 'green'], a.env).code).toBe(0);
+  const first = launch(a, env, '--jobs', '1');
+  let second: ReturnType<typeof launch> | undefined;
+  try {
+    await until(() => a.has('first'));
+    second = launch(b, { ...b.env, PROOF_CPUS: '2' });
+    await until(() => b.has('b'));
+    a.repo.write('later', 'changed');
+    a.mark('release-first');
+    await until(() => first.text().includes(hold('revised', '2.0', '1.0', 2)));
+    expect(a.has('revised')).toBe(false);
+    b.mark('release-b');
+    await until(() => a.has('revised'));
+    a.mark('release-revised');
+    expect(await first.green()).toContain("RUN revised: undecidable: dirty input 'later'");
+    await second.green();
+  } finally {
+    a.mark('release-first');
+    a.mark('release-revised');
+    b.mark('release-b');
+    await stop(first.child);
+    if (second) await stop(second.child);
+  }
+}, 20000);
+
+test('a claim-binding failure kills and drains the spawned group before releasing', async () => {
+  const f = fixture({ a: task('sleep 60') });
+  const source = `
+    import { CoreBudget } from ${JSON.stringify(new URL('../src/core-budget.ts', import.meta.url).pathname)};
+    import { writeFileSync } from 'node:fs';
+    CoreBudget.prototype.bind = (_id, pid) => {
+      writeFileSync(${JSON.stringify(join(f.repo.path, 'scratch/pid'))}, String(pid));
+      throw Error('injected bind failure');
+    };
+  `;
+  const run = preloaded(f, source);
+  let pid: number | undefined;
+  try {
+    await until(() => f.has('pid'));
+    pid = Number(f.read('pid'));
+    await until(() => run.child.exitCode !== null);
+    expect(await run.child.exited).toBe(2);
+    expect((await run.output)[1]).toContain('injected bind failure');
+    expect(() => process.kill(-(pid as number), 0)).toThrow('ESRCH');
+    using db = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
+    expect(db.query('SELECT * FROM claims').all()).toEqual([]);
+  } finally {
+    if (pid) cleanupGroup(pid);
+    await stop(run.child);
+  }
+}, 15000);

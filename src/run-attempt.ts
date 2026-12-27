@@ -1,8 +1,8 @@
 import { loadavg } from 'node:os';
 import type { BlobPool } from './blob-pool';
+import { hostCapacity } from './core-budget';
 import type { Task } from './declarations';
 import type { RefTree } from './git';
-import { hostCapacity } from './host-cpu';
 import { selection } from './key';
 import { logSuffix, notDelivered, redDiagnostics } from './logs';
 import { BASE_ENV, type Providers } from './providers';

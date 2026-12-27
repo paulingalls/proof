@@ -75,11 +75,11 @@ wins over red history. Logs remain local; only the explicit reason is new shared
 `proof run --jobs 2` overrides that limit to two; resource lane limits still apply within it.
 Above one job, a laned task waits for unlaned providers before admission, leaving its lane
 slot free for other tasks. These admission-triggered starts run one at a time, and wait for
-any unlaned provider start already in progress. They pass the host CPU gate as admissions.
+any unlaned provider start already in progress. Provider starts claim no cores.
 A task starting a laned provider retains its lane slot and releases its job slot while waiting;
 unlaned tasks also release their job slot during startup. When ready, an admitted task
 reacquires a job slot before running its command.
-Reacquisition bypasses the CPU gate: the task already passed it on admission. At most N task
+Reacquisition reserves task cores again through the shared budget. At most N task
 commands run concurrently with `--jobs N`. A `solo` task remains exclusive during startup.
 `--jobs 1` preserves serial execution and live output.
 `--jobs` accepts a positive safe integer. The mode (`--fresh`, `--staged` or `--since <ref>`),
@@ -92,27 +92,29 @@ and unknown arguments exit 2 with usage. For example, with a declared `commit` s
 proof run --fresh --set commit --jobs 1
 ```
 
-Above one job, a host CPU gate also limits admissions. It samples the whole host once per
-second. Busy cores B is the sum of each core's non-idle fraction over that interval;
-capacity C defaults to `os.availableParallelism()`. `PROOF_CPUS` overrides C with a positive
-safe integer in decimal notation (no leading zeros, whitespace or exponent notation).
-An invalid override exits 2 before any task starts, even with `--jobs 1` or no selected tasks.
-It changes neither the job limit nor lane capacities.
+Every run, including `--jobs 1`, shares an atomic core budget with runs using the same
+state directory. A task's estimated price is its all-time p90 cores from timed green
+results across hosts, with one core for missing history and a minimum of 0.1 cores.
+Capacity is `PROOF_CPUS` (a positive safe integer in decimal notation, without leading
+zeros, whitespace or exponent notation) or `os.availableParallelism()`.
+Runs sharing a state directory should use the same `PROOF_CPUS`.
+An invalid value exits 2 before work starts, even with an empty selection.
 
-Sampling starts before planning. Until the first reading, admissions are bounded only by jobs
-and lanes; then they follow these bands:
+A task starts when its price plus existing claims fits capacity. A task larger than
+capacity starts immediately when there are no claims and runs alone. Cheaper eligible
+tasks may pass a held task; a held `solo` task still blocks non-solo work.
+Jobs and lanes remain upper bounds. PROVEN tasks claim nothing.
+Provider starts and their detached or Docker resources claim no cores. Provider waits
+release task claims; the final RUN reacquires one before preparing or executing work.
+Claims last through task cleanup. If a run dies, its claim remains until every process
+in the task's detached group has exited.
 
-- B >= C: admit nothing.
-- C/2 < B < C: admit one task only when the reading's interval began at or after the last
-  admission. Admissions are at least one sampling interval apart, and each authorizing
-  interval includes the last-admitted task's load.
-- B <= C/2: fill available jobs and lane capacity as usual.
-
-An empty run always admits a task immediately. A preview decision of PROVEN bypasses the
-gate without waiting or updating admission spacing. While gated, the loop wakes on the
-next reading or a task finishing. Jobs and lanes remain upper bounds; running tasks are
-never throttled or stopped by the gate. Separate proof invocations observe the same host
-activity but do not reserve capacity atomically. `--jobs 1` starts no sampler.
+This budget estimates proof task demand; it does not measure unrelated host work or
+work inside Docker. It never samples host CPU load to decide admission.
+A hold prints `core budget: holding <task>; price <p> cores; claimed <c> of <capacity> cores`,
+with price and claimed cores to one decimal. A persistent hold prints once until a
+successful task admission, including reacquisition; provider starts and PROVEN skips
+do not reset reporting.
 
 `proof run --jobs 1` streams each task's combined stdout and stderr live to proof's stdout
 in declared execution order (also the default on a single-job machine). Task stdout and
@@ -414,7 +416,7 @@ tasks:
 
 Commit the declaration and input, then run `proof run --jobs 3`. `exclusive` finishes before
 either simulator starts. At most two `ios` tasks can occupy the run at once; a task without
-`lane` is bound by `--jobs` and the host CPU gate.
+`lane` is bound by `--jobs` and the shared core budget.
 
 Every pending `solo` task runs first, alone, in declared order. Non-solo admission then
 recomputes lane pressure at each admission: the sum of the lane's pending task medians

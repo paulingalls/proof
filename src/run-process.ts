@@ -1,21 +1,11 @@
 import { Capture, type LogIdentity } from './logs';
+import { signalProcess } from './process-signal';
 import { markedProcesses } from './process-table';
 import { TaskMemories } from './task-memory';
 
 const originalParent = process.ppid;
 
-function signalGroup(pid: number, signal: NodeJS.Signals | 0) {
-  try {
-    process.kill(-pid, signal);
-    return true;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    // macOS answers EPERM while the group's only members are zombies awaiting their reaper.
-    if (code === 'EPERM') return true;
-    if (code !== 'ESRCH') throw error;
-    return false;
-  }
-}
+const signalGroup = (pid: number, signal: NodeJS.Signals | 0) => signalProcess(-pid, signal);
 
 function killMarkedProcesses(marker: string) {
   const killed: number[] = [];
@@ -70,7 +60,7 @@ export class RunProcesses {
       this.onHup();
     }
   };
-  constructor() {
+  constructor(private readonly taskSpawned?: (task: string, pid: number) => void) {
     process.on('SIGHUP', this.onHup);
     process.on('SIGINT', this.onInt);
     process.on('SIGTERM', this.onTerm);
@@ -93,6 +83,9 @@ export class RunProcesses {
     identity?: LogIdentity,
     timeout?: number,
     maxGb?: number,
+    spawned = identity?.kind === 'tasks'
+      ? (pid: number) => this.taskSpawned?.(identity.task, pid)
+      : undefined,
   ) {
     if (this.cancelled && !stopping) return { code: 1, signal: 'SIGKILL' as const };
     const capture = identity ? new Capture(identity) : undefined;
@@ -110,6 +103,7 @@ export class RunProcesses {
         stdout: capture?.fd ?? 'inherit',
         stderr: capture?.fd ?? 'inherit',
       });
+      spawned?.(child.pid);
       const pid = child.pid;
       const killBudget = (reason: 'timeout' | 'memory') => {
         if (this.cancelled || budgetKilled) return;
@@ -141,12 +135,21 @@ export class RunProcesses {
       if (marker) {
         const count = killMarkedProcesses(marker);
         if (count) console.log(`killed ${count} processes left by ${identity?.task}`);
+        // A member that dropped the marker would otherwise hold the run until it exits by itself.
+        signalGroup(child.pid, 'SIGKILL');
+        while (signalGroup(child.pid, 0)) await Bun.sleep(10);
       }
       if (!usage) throw new Error(`resource usage unavailable for ${identity?.task ?? command}`);
       const cpuSeconds = Number(usage.cpuTime.total) / 1_000_000;
       completed = true;
       return { code, signal: child.signalCode, capture, budgetKilled, peak, cpuSeconds };
     } finally {
+      if (child && !completed) {
+        signalGroup(child.pid, 'SIGKILL');
+        await child.exited;
+        if (marker) killMarkedProcesses(marker);
+        while (signalGroup(child.pid, 0)) await Bun.sleep(10);
+      }
       finishMemory?.();
       clearTimeout(timer);
       if (child) this.active.delete(child);
