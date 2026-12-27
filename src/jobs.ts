@@ -98,7 +98,7 @@ export class Jobs {
       : this.backend.transaction(JSON.stringify(['jobs', project]), write);
   }
 
-  async claim(project: string, platform: string, host: string, token: string, declined: string[]) {
+  async claim(project: string, platform: string, host: string, declined: string[]) {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       // Bun encodes a jsonb-bound string as a JSON string; bind the serialized list as text.
       const eligible = `project = ? AND outcome IS NULL AND claim_host IS NULL
@@ -112,10 +112,9 @@ export class Jobs {
       );
       if (!oldest) return [];
       return query<Job>(
-        `UPDATE jobs SET claim_host = ?, claim_token = ?, claimed_at = ?
+        `UPDATE jobs SET claim_host = ?, claim_token = gen_random_uuid()::text, claimed_at = ?
          WHERE ${eligible} AND "commit" = ? RETURNING ${columns}`,
         host,
-        token,
         new Date().toISOString(),
         ...values,
         oldest.commit,

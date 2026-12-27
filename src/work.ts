@@ -20,8 +20,7 @@ export async function work(args: string[]) {
   const { project } = workerRoot(new RefTree(resolveRef('HEAD')));
   let store = await Store.open(project, true, 'work');
   let jobs = new Jobs(store.shared);
-  const token = crypto.randomUUID();
-  const held = new Set<string>();
+  const held = new Map<string, string>();
   const declined: string[] = [];
   let failed = false;
   let interrupted = 0;
@@ -41,6 +40,8 @@ export async function work(args: string[]) {
     return { signal, handler };
   });
   async function release(id: string) {
+    const token = held.get(id);
+    if (!token) throw new Error(`missing held claim for job ${id}`);
     const deadline = recoveryDeadline ?? Date.now() + 30_000;
     let failure: UnreachableStore | undefined;
     do {
@@ -70,12 +71,12 @@ export async function work(args: string[]) {
         await Bun.sleep(250);
       }
     } while (Date.now() < deadline);
-    throw new Error(`cannot release held jobs ${[...held].join(', ')}: ${failure?.message}`);
+    throw new Error(`cannot release held jobs ${[...held.keys()].join(', ')}: ${failure?.message}`);
   }
   try {
     while (!interrupted) {
-      const batch = await jobs.claim(project, process.platform, hostname(), token, declined);
-      for (const job of batch) held.add(job.id);
+      const batch = await jobs.claim(project, process.platform, hostname(), declined);
+      for (const job of batch) held.set(job.id, job.claim_token as string);
       if (interrupted) break;
       if (!batch.length) {
         if (args.includes('--once')) return failed ? 1 : 0;
@@ -134,7 +135,7 @@ export async function work(args: string[]) {
               : undefined;
         if (outcome) {
           const host = result?.proofHost ?? hostname();
-          await jobs.finish(job.id, token, outcome, host);
+          await jobs.finish(job.id, job.claim_token as string, outcome, host);
           console.log(`finished job ${job.id}: ${job.task} ${outcome} on ${host}`);
         } else {
           await release(job.id);
@@ -148,7 +149,7 @@ export async function work(args: string[]) {
     return interrupted;
   } finally {
     try {
-      for (const id of held) await release(id);
+      for (const id of held.keys()) await release(id);
     } finally {
       try {
         await store.close();
