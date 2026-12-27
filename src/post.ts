@@ -3,14 +3,26 @@ import { declarations, selectTasks } from './declarations';
 import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
 import { Jobs } from './jobs';
 import { decide } from './plan';
+import { validateRerunReason } from './run-options';
 import { Store } from './store';
 
-export const postUsage = 'usage: proof post [--set <name> | --tasks <id> ...] [--wait]';
+export const postUsage =
+  'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--rerun-red <reason>]';
 
 export async function post(args: string[]) {
   const wait = args.includes('--wait');
   if (args.filter((arg) => arg === '--wait').length > 1) throw new Error(postUsage);
   args = args.filter((arg) => arg !== '--wait');
+  let rerunReason: string | undefined;
+  const reasonAt = args.indexOf('--rerun-red');
+  if (reasonAt >= 0) {
+    const value = args[reasonAt + 1];
+    if (args.lastIndexOf('--rerun-red') !== reasonAt || !value || value.startsWith('-'))
+      throw new Error(postUsage);
+    validateRerunReason(value, postUsage);
+    rerunReason = value;
+    args.splice(reasonAt, 2);
+  }
   let set: string | undefined;
   let requested: string[] = [];
   if (args[0] === '--set' && args.length === 2 && !args[1]?.startsWith('-')) set = args[1];
@@ -32,15 +44,33 @@ export async function post(args: string[]) {
   const store = await Store.open(document.project, true);
   try {
     const jobs = new Jobs(store.shared);
+    let failed = false;
     const eligible: { task: string; key: string; platforms: string[] }[] = [];
     for (const [task, decl] of selected) {
       if (!decl.platforms) {
         console.log(`${task}: no platforms`);
         continue;
       }
-      const decision = await decide(task, decl, tree, [], undefined, document.project, store);
+      const decision = await decide(
+        task,
+        decl,
+        tree,
+        [],
+        undefined,
+        document.project,
+        store,
+        undefined,
+        false,
+        undefined,
+        rerunReason,
+      );
       if (decision.state === 'PROVEN') {
         console.log(`${task}: already PROVEN`);
+        continue;
+      }
+      if (decision.state === 'REFUSED') {
+        console.log(`REFUSED ${task}: ${decision.reason}`);
+        failed = true;
         continue;
       }
       if (!('key' in decision)) throw new Error(`${task}: ${decision.reason}`);
@@ -48,18 +78,25 @@ export async function post(args: string[]) {
     }
     const ids: string[] = [];
     for (const { task, key, platforms } of eligible) {
-      const { job, created } = await jobs.post(
+      const { job, created, reasonApplied } = await jobs.post(
         document.project,
         commit,
         task,
         key,
         platforms,
         hostname(),
+        rerunReason,
       );
+      if (!reasonApplied) {
+        console.log(`already claimed job ${job.id}: ${task}; rerun reason not applied`);
+        failed = true;
+        continue;
+      }
       ids.push(job.id);
       console.log(`${created ? 'posted' : 'already posted'} job ${job.id}: ${task} key ${job.key}`);
     }
-    return wait && ids.length ? await waitForJobs(jobs, ids) : 0;
+    const status = wait && ids.length ? await waitForJobs(jobs, ids) : 0;
+    return status || (failed ? 1 : 0);
   } finally {
     await store.close();
   }

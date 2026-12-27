@@ -190,7 +190,7 @@ test('post refuses dirty, unpushed and unavailable shared stores before any regi
   expect(cli('post').code).toBe(0); // HEAD is an ancestor, not the remote tip.
 });
 
-test('preflights every selected key before inserting and posts keyed REFUSED tasks', async () => {
+test('preflights every selected key and refuses unchanged reds unless a reason is posted', async () => {
   const { repo, sql, cli } = await setup({
     a: task(['linux']),
     z: { ...task(['linux']), inputs: ['missing'] },
@@ -204,8 +204,35 @@ test('preflights every selected key before inserting and posts keyed REFUSED tas
   repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   expect(cli('record', 'a', '--outcome', 'red').code).toBe(0);
   expect(cli('plan').out).toContain('REFUSED a');
-  expect(cli('post', '--tasks', 'a').code).toBe(0);
-  expect(await sql`SELECT task FROM jobs`).toEqual([{ task: 'a' }]);
+  const refused = cli('post', '--tasks', 'a');
+  expect(refused.code).toBe(1);
+  expect(refused.out).toContain('REFUSED a');
+  expect(await sql`SELECT * FROM jobs`).toHaveLength(0);
+  expect(cli('post', '--rerun-red', 'retry after service recovery', '--tasks', 'a').code).toBe(0);
+  expect(await sql`SELECT task, rerun_reason FROM jobs`).toEqual([
+    { task: 'a', rerun_reason: 'retry after service recovery' },
+  ]);
+});
+
+test('post validates reasons, posts eligible siblings, upgrades open reasons and refuses claimed upgrades', async () => {
+  const { sql, cli } = await setup({ a: task(['linux']), b: task(['linux']) });
+  expect(cli('record', 'a', '--outcome', 'red').code).toBe(0);
+  for (const reason of ['', '  ', 'a\nb', 'a\rb', '😀'.repeat(201)]) {
+    expect(cli('post', '--rerun-red', reason).code).toBe(2);
+    expect(await sql`SELECT * FROM jobs`).toHaveLength(0);
+  }
+  const mixed = cli('post');
+  expect(mixed.code).toBe(1);
+  expect(mixed.out).toContain('REFUSED a');
+  expect(await sql`SELECT task FROM jobs`).toEqual([{ task: 'b' }]);
+  expect(cli('post', '--rerun-red', '😀'.repeat(200), '--tasks', 'b').code).toBe(0);
+  expect(await sql`SELECT rerun_reason FROM jobs`).toEqual([{ rerun_reason: '😀'.repeat(200) }]);
+  await sql`UPDATE jobs SET claim_host = 'busy', claim_token = 'other-invocation', claimed_at = 'now'`;
+  const claimed = cli('post', '--rerun-red', 'new reason', '--tasks', 'b');
+  expect(claimed.code).toBe(1);
+  expect(claimed.out).toContain('already claimed job');
+  expect(claimed.out).toContain('rerun reason not applied');
+  expect(await sql`SELECT rerun_reason FROM jobs`).toEqual([{ rerun_reason: '😀'.repeat(200) }]);
 });
 
 test('simultaneous posters share one open identity, scoped to project and key, and may retry terminal jobs', async () => {

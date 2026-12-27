@@ -233,6 +233,30 @@ test('a green result without a published proof leaves the job open', async () =>
   ]);
 });
 
+test('stored rerun reasons reach only their tasks while a refused sibling runs nothing', async () => {
+  const control = directory();
+  const f = await setup({ a: task('true'), b: task('true'), c: task(`touch '${control}/c'`) });
+  expect(f.post().code).toBe(0);
+  for (const id of ['a', 'b', 'c'])
+    expect(f.poster.cli(['record', id, '--outcome', 'red'], f.env).code).toBe(0);
+  for (const id of ['a', 'b'])
+    expect(f.post('--rerun-red', `reason ${id}`, '--tasks', id).code).toBe(0);
+  const result = f.work();
+  expect(result.code).toBe(1);
+  expect(existsSync(join(control, 'c'))).toBe(false);
+  expect(
+    await f.sql`SELECT task, outcome, rerun_reason FROM results WHERE outcome = 'green' ORDER BY task`,
+  ).toEqual([
+    { task: 'a', outcome: 'green', rerun_reason: 'reason a' },
+    { task: 'b', outcome: 'green', rerun_reason: 'reason b' },
+  ]);
+  expect(await f.sql`SELECT task, outcome FROM jobs ORDER BY task`).toEqual([
+    { task: 'a', outcome: 'green' },
+    { task: 'b', outcome: 'green' },
+    { task: 'c', outcome: 'red' },
+  ]);
+});
+
 test('rechecks the posted identity after provider startup changes the committed input', async () => {
   const control = directory();
   const f = await setup(

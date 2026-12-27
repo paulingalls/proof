@@ -386,3 +386,9 @@ work confirms the uncontested proof in Postgres for the posted key. Unconfirmed 
 return their claims; confirmed shared incomplete results terminate as incomplete. Reused
 shared proofs name the proving host, while executed outcomes name the worker host. Release
 retries reopen the registry connection and never announce success while it is unavailable.
+
+Nullable `rerun_reason` carries the poster's explicit unchanged-red override. Its update
+and worker claims use the same project transaction lock, so an unclaimed job can gain a
+reason but a claimed job cannot silently lose or replace its worker's reason. Plain posting
+keeps the existing unique-index deduplication path. Migration checks columns before ALTER,
+so reopening an already migrated registry needs no table-exclusive migration lock.

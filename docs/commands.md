@@ -1333,14 +1333,26 @@ A task may declare `platforms: [darwin, linux]`: a nonempty, nonrepeating list d
 two names. It only controls worker eligibility. It adds nothing to the key, though selecting
 the declaration file still keys its bytes. Local `run` eligibility is unchanged. Each selected
 task without `platforms` prints `<task>: no platforms`; a proven platform task prints
-`<task>: already PROVEN`. Other tasks use the same keys as `plan --json`, including keyed
-REFUSED tasks. If any eligible task has no key, post exits 2 naming its existing decision
+`<task>: already PROVEN`. Other tasks use the same keys as `plan --json`. An unchanged red is named as REFUSED
+and not posted without `--rerun-red <reason>`; eligible siblings still post, and the command
+exits 1 for any refusal. If any eligible task has no key, post exits 2 naming its existing decision
 reason before inserting any jobs.
 
 New requests print `posted job <id>: <task> key <key>`. An existing open job prints
 `already posted job <id>: <task> key <key>` and retains its original commit, platforms and
 poster. Open includes claimed jobs. At most one job is open per project/key; a terminal
 attempt permits another post while still unproven. Posting never executes a task.
+
+`--rerun-red <reason>` uses run's reason validation: one nonblank line, at most 200 Unicode
+code points. Invalid reasons exit 2 before inserts. For example:
+
+```sh
+proof post --rerun-red "retry after service recovery" --tasks a
+```
+
+The reason is stored on the job and supplied only to that task's ordinary eligibility and
+result metadata. Reposting with a reason updates an unclaimed open job; a claimed job prints
+`already claimed job <id>: <task>; rerun reason not applied` and exits 1 without changing it.
 
 Without `--wait`, successful posting exits 0. With it, post watches both newly posted and
 found-open jobs. Each completion prints once as
@@ -1383,7 +1395,7 @@ the posted key again after provider startup. Returned jobs are excluded for this
 The ordinary run path owns sandboxes, host core budget, lanes, providers, logs and result
 publication. It executes only the posted task IDs. Ordinary eligibility applies: a newly
 PROVEN job finishes green naming its proving host; an unchanged red finishes red without
-execution. Each task supplies its own result; an aggregate run failure does not turn green
+execution unless its posted job carries a rerun reason. Each task supplies its own result; an aggregate run failure does not turn green
 siblings red. Green requires confirmation of an uncontested shared proof of the posted key.
 A stored green without a published proof, or any unshared/uncertain result, returns its job.
 Shared red and incomplete results finish with this host's name. Failed release retries on

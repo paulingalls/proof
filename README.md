@@ -722,7 +722,15 @@ proof status --ref HEAD
 Use your repository's set and task names. Reposting finds the same open job for a project
 and key. `--wait` reports outcomes and finishing hosts, counts unclaimed jobs by platforms
 each minute, and exits 0 for all green or 1 for any other outcome. Interrupting leaves jobs
-available. Job completion alone does not publish proof; `status --ref` reads proof state.
+available. An unchanged red is named and left unposted unless `--rerun-red <reason>` is
+given; eligible siblings still post and a refusal exits 1. Reasons are one nonblank line,
+at most 200 Unicode code points, and follow ordinary result metadata. For example:
+
+```sh
+proof post --rerun-red "retry after service recovery" --tasks a
+```
+
+Job completion alone does not publish proof; `status --ref` reads proof state.
 Run a worker in a clean checkout of the same project, with its code, linked dependencies,
 remotes and shared store configured:
 

@@ -25,7 +25,7 @@ const commands: Record<string, [string, string]> = {
   ],
   post: [
     postUsage,
-    'Post unproven platform tasks to the shared registry; --wait exits 1 for any non-green job.',
+    'Post unproven platform tasks; unchanged reds require --rerun-red <reason>. --wait exits 1 for any non-green job.',
   ],
   work: [workUsage, 'Run posted jobs for this project and host; --once drains eligible jobs.'],
   status: [statusUsage, 'Show proof state at a committed ref.'],

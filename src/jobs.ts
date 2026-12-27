@@ -29,8 +29,12 @@ export async function initializeJobs(query: Query) {
     CHECK ((outcome IS NULL AND finishing_host IS NULL AND finished_at IS NULL) OR
       (outcome IS NOT NULL AND finishing_host IS NOT NULL AND finished_at IS NOT NULL))
   )`);
-  await query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS claim_token TEXT');
-  await query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS rerun_reason TEXT');
+  const existing = await query<{ column_name: string }>(
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'jobs'",
+  );
+  for (const column of ['claim_token', 'rerun_reason'])
+    if (!existing.some((row) => row.column_name === column))
+      await query(`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS ${column} TEXT`);
   const index = await query(
     "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'jobs_open_key'",
   );
@@ -54,27 +58,44 @@ export class Jobs {
     key: string,
     platforms: string[],
     host: string,
+    rerunReason?: string,
   ) {
-    const [created] = await this.query<Job>(
-      `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
+    const write = async (query: Query) => {
+      const [created] = await query<Job>(
+        `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (project, key) WHERE outcome IS NULL DO NOTHING RETURNING ${columns}`,
-      project,
-      commit,
-      task,
-      key,
-      JSON.stringify([...platforms].sort()),
-      host,
-      new Date().toISOString(),
-    );
-    if (created) return { job: created, created: true };
-    const [job] = await this.query<Job>(
-      `SELECT ${columns} FROM jobs WHERE project = ? AND key = ? AND outcome IS NULL`,
-      project,
-      key,
-    );
-    if (!job) throw new Error(`open job disappeared for task '${task}'`);
-    return { job, created: false };
+        project,
+        commit,
+        task,
+        key,
+        JSON.stringify([...platforms].sort()),
+        host,
+        new Date().toISOString(),
+        rerunReason ?? null,
+      );
+      if (created) return { job: created, created: true, reasonApplied: true };
+      let [job] = await query<Job>(
+        `SELECT ${columns} FROM jobs WHERE project = ? AND key = ? AND outcome IS NULL`,
+        project,
+        key,
+      );
+      if (!job) throw new Error(`open job disappeared for task '${task}'`);
+      if (rerunReason !== undefined) {
+        if (job.claim_host || job.claim_token) return { job, created: false, reasonApplied: false };
+        [job] = await query<Job>(
+          `UPDATE jobs SET rerun_reason = ? WHERE id = ? AND outcome IS NULL
+         AND claim_host IS NULL AND claim_token IS NULL RETURNING ${columns}`,
+          rerunReason,
+          job.id,
+        );
+        if (!job) throw new Error(`open job changed for task '${task}'`);
+      }
+      return { job, created: false, reasonApplied: true };
+    };
+    return rerunReason === undefined
+      ? write(this.query)
+      : this.backend.transaction(JSON.stringify(['jobs', project]), write);
   }
 
   async claim(project: string, platform: string, host: string, token: string, declined: string[]) {
