@@ -52,7 +52,6 @@ async function setup(tasks: Record<string, unknown> = { a: task() }, extra = {})
   const work = () => worker.cli(['work', '--once'], workerEnv);
   return { source, poster, worker, sql, env, workerEnv, post, work };
 }
-
 test('work refuses dirty checkouts, invalid options and missing or unreachable sharing before claims', async () => {
   const f = await setup();
   expect(f.post().code).toBe(0);
@@ -92,14 +91,12 @@ test('work refuses dirty checkouts, invalid options and missing or unreachable s
     { claim_host: null, outcome: null },
   ]);
 });
-
 test('a clean worker with no jobs exits zero', async () => {
   const f = await setup();
   const result = f.work();
   expect(result.code).toBe(0);
   expect(result.err).toBe('');
 });
-
 test('reopens a pre-extension registry and executes a legacy writer job', async () => {
   const f = await setup();
   const [{ key }] = JSON.parse(f.poster.cli(['plan', '--json'], f.env).out);
@@ -112,7 +109,6 @@ test('reopens a pre-extension registry and executes a legacy writer job', async 
     { outcome: 'green', poster_host: 'legacy-poster', rerun_reason: null },
   ]);
 });
-
 test('fetches the posted commit, uses ordinary sandboxes and publishes each task outcome', async () => {
   const control = directory();
   const f = await setup(
@@ -148,7 +144,6 @@ test('fetches the posted commit, uses ordinary sandboxes and publishes each task
   expect(f.poster.cli(['plan'], f.env).out).toContain('PROVEN a');
   expect(f.poster.cli(['plan'], f.env).out).toContain('REFUSED red');
 });
-
 test('claims no jobs for another project or another platform', async () => {
   const f = await setup();
   expect(f.post().code).toBe(0);
@@ -164,7 +159,6 @@ test('claims no jobs for another project or another platform', async () => {
   expect(f.work().code).toBe(0);
   expect(await f.sql`SELECT outcome FROM jobs`).toEqual([{ outcome: 'green' }]);
 });
-
 test('reuses a newly shared proof naming its proving host and refuses a newly unchanged red', async () => {
   const control = directory();
   const f = await setup(
@@ -222,8 +216,9 @@ test('two workers claim one job exactly once', async () => {
   });
   expect(f.post().code).toBe(0);
   const second = clone(f.source);
-  const lock = JSON.stringify(['jobs', 'work']);
-  await f.sql`SELECT pg_advisory_lock(hashtextextended(${lock}, 0))`;
+  await f.sql`BEGIN`;
+  await f.sql`LOCK TABLE jobs IN ACCESS EXCLUSIVE MODE`;
+  const [{ pid: blocker }] = await f.sql`SELECT pg_backend_pid() AS pid`;
   const observer = postgres.connect(f.env.PROOF_STORE);
   const children = [
     f.worker.spawnCli(['work', '--once'], f.workerEnv),
@@ -233,10 +228,15 @@ test('two workers claim one job exactly once', async () => {
     await waitFor(
       async () =>
         (
-          await observer`SELECT pid FROM pg_locks WHERE NOT granted AND classid = ((hashtextextended(${lock}, 0) >> 32) & 4294967295)::oid AND objid = (hashtextextended(${lock}, 0) & 4294967295)::oid`
+          await observer`WITH RECURSIVE blocked(pid) AS (
+            SELECT pid FROM pg_stat_activity WHERE ${blocker} = ANY(pg_blocking_pids(pid))
+            UNION
+            SELECT activity.pid FROM pg_stat_activity activity JOIN blocked
+              ON blocked.pid = ANY(pg_blocking_pids(activity.pid))
+          ) SELECT pid FROM blocked`
         ).length === 2,
     );
-    await f.sql`SELECT pg_advisory_unlock(hashtextextended(${lock}, 0))`;
+    await f.sql`ROLLBACK`;
     await waitFor(async () => existsSync(join(control, 'ready')));
     writeFileSync(join(control, 'release'), '');
     for (const child of children) {
@@ -246,7 +246,7 @@ test('two workers claim one job exactly once', async () => {
     expect(readFileSync(join(control, 'runs'), 'utf8')).toBe('run\n');
     expect(await f.sql`SELECT * FROM results`).toHaveLength(1);
   } finally {
-    await f.sql`SELECT pg_advisory_unlock(hashtextextended(${lock}, 0))`;
+    await f.sql`ROLLBACK`;
     for (const child of children) {
       child.kill('SIGKILL');
       await child.exited;
