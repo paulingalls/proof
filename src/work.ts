@@ -2,7 +2,7 @@ import { hostname } from 'node:os';
 import { declarations, workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
-import { Jobs } from './jobs';
+import { Jobs, LostClaim, renewalMilliseconds } from './jobs';
 import { key } from './key';
 import { UnreachableStore } from './postgres';
 import { executeRun } from './run';
@@ -20,8 +20,7 @@ export async function work(args: string[]) {
   const { project } = workerRoot(new RefTree(resolveRef('HEAD')));
   let store = await Store.open(project, true, 'work');
   let jobs = new Jobs(store.shared);
-  const token = crypto.randomUUID();
-  const held = new Set<string>();
+  const held = new Map<string, string>();
   const declined: string[] = [];
   let failed = false;
   let interrupted = 0;
@@ -40,12 +39,56 @@ export async function work(args: string[]) {
     process.on(signal, handler);
     return { signal, handler };
   });
+  let closing = false;
+  let renewalTimer: ReturnType<typeof setInterval> | undefined;
+  let renewing: Promise<void> | undefined;
+  let renewalFailure: unknown;
+  let renewalWarning = false;
+  function takeover(id: string) {
+    if (held.delete(id))
+      console.error(`job ${id}: another worker took it over; its result stays an ordinary result`);
+  }
+  async function renew() {
+    const claims = [...held];
+    try {
+      const renewed = await jobs.renew(claims);
+      renewalWarning = false;
+      for (const [id, token] of claims)
+        if (!renewed.has(id) && held.get(id) === token) takeover(id);
+    } catch (error) {
+      if (error instanceof UnreachableStore) {
+        if (!renewalWarning)
+          console.error(`renewal unavailable; retaining claims and retrying: ${error.message}`);
+        renewalWarning = true;
+      } else {
+        renewalFailure = error;
+        console.error(`renewal failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+  function startRenewal() {
+    if (closing || renewalTimer) return;
+    renewalTimer = setInterval(() => {
+      if (held.size && !renewing && renewalFailure === undefined)
+        renewing = renew().finally(() => {
+          renewing = undefined;
+        });
+    }, renewalMilliseconds);
+  }
+  async function stopRenewal() {
+    clearInterval(renewalTimer);
+    renewalTimer = undefined;
+    await renewing;
+  }
   async function release(id: string) {
+    const token = held.get(id);
+    if (!token) throw new Error(`missing held claim for job ${id}`);
     const deadline = recoveryDeadline ?? Date.now() + 30_000;
     let failure: UnreachableStore | undefined;
     do {
       try {
         if (failure) {
+          await stopRenewal();
           try {
             await store.close();
           } catch (error) {
@@ -53,12 +96,18 @@ export async function work(args: string[]) {
           }
           store = await Store.open(project, true, 'work');
           jobs = new Jobs(store.shared);
+          startRenewal();
         }
         await jobs.release(id, token);
         held.delete(id);
         recoveryDeadline = undefined;
-        return;
+        return true;
       } catch (error) {
+        if (error instanceof LostClaim) {
+          takeover(error.id);
+          recoveryDeadline = undefined;
+          return false;
+        }
         if (!(error instanceof UnreachableStore)) throw error;
         const changed = failure?.message !== error.message;
         failure = error;
@@ -70,21 +119,23 @@ export async function work(args: string[]) {
         await Bun.sleep(250);
       }
     } while (Date.now() < deadline);
-    throw new Error(`cannot release held jobs ${[...held].join(', ')}: ${failure?.message}`);
+    throw new Error(`cannot release held jobs ${[...held.keys()].join(', ')}: ${failure?.message}`);
   }
   try {
     while (!interrupted) {
-      const batch = await jobs.claim(project, process.platform, hostname(), token, declined);
-      for (const job of batch) held.add(job.id);
+      if (renewalFailure !== undefined) throw renewalFailure;
+      const batch = await jobs.claim(project, process.platform, hostname(), declined);
+      for (const job of batch) held.set(job.id, job.claim_token as string);
       if (interrupted) break;
       if (!batch.length) {
-        if (args.includes('--once')) return failed ? 1 : 0;
+        if (args.includes('--once')) break;
         if (!waiting) console.log('work: waiting for jobs');
         waiting = true;
         await Bun.sleep(250);
         continue;
       }
       waiting = false;
+      startRenewal();
       checkoutJob((batch[0] as (typeof batch)[number]).commit);
       const tree = new RefTree(resolveRef('HEAD'));
       const root = workerRoot(tree);
@@ -92,10 +143,12 @@ export async function work(args: string[]) {
         throw new Error(`job commit declares project '${root.project}', expected '${project}'`);
       await prepareWorker(root.worker, project);
       if (interrupted) break;
+      if (renewalFailure !== undefined) throw renewalFailure;
       resetDimensions();
       const document = declarations(tree);
       const runnable = [];
       for (const job of batch) {
+        if (!held.has(job.id)) continue;
         const task = document.tasks.get(job.task);
         if (!task) throw new Error(`undeclared posted task '${job.task}'`);
         const current = key(job.task, task, tree);
@@ -121,7 +174,9 @@ export async function work(args: string[]) {
           results.set(id, result);
         },
       });
+      if (renewalFailure !== undefined) throw renewalFailure;
       for (const job of runnable) {
+        if (!held.has(job.id)) continue;
         const result = results.get(job.task);
         const green = result?.proofHost !== undefined;
         const outcome = green
@@ -134,21 +189,28 @@ export async function work(args: string[]) {
               : undefined;
         if (outcome) {
           const host = result?.proofHost ?? hostname();
-          await jobs.finish(job.id, token, outcome, host);
+          try {
+            await jobs.finish(job.id, job.claim_token as string, outcome, host);
+          } catch (error) {
+            if (!(error instanceof LostClaim)) throw error;
+            takeover(error.id);
+            continue;
+          }
+          held.delete(job.id);
           console.log(`finished job ${job.id}: ${job.task} ${outcome} on ${host}`);
         } else {
-          await release(job.id);
+          if (!(await release(job.id))) continue;
           declined.push(job.id);
           console.log(`returned job ${job.id}: ${job.task}; not finished`);
         }
-        held.delete(job.id);
         if (!green && result?.outcome !== 'declined') failed = true;
       }
     }
-    return interrupted;
   } finally {
+    closing = true;
+    await stopRenewal();
     try {
-      for (const id of held) await release(id);
+      for (const id of held.keys()) await release(id);
     } finally {
       try {
         await store.close();
@@ -157,4 +219,6 @@ export async function work(args: string[]) {
       }
     }
   }
+  if (renewalFailure !== undefined) throw renewalFailure;
+  return interrupted || (failed ? 1 : 0);
 }
