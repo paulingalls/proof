@@ -156,6 +156,7 @@ try {
     if (code !== 0) break;
   }
 } catch (error) {
+  code = 1;
   console.error(`test-linux: ${error instanceof Error ? error.message : error}`);
 } finally {
   try {
