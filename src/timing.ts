@@ -10,6 +10,20 @@ export function median(rows: TimedResult[]) {
   );
 }
 
+export function cores(rows: (TimedResult & { cpu_seconds: number | null })[]) {
+  const samples = rows
+    .filter(
+      (row) =>
+        row.outcome === 'green' &&
+        row.cpu_seconds !== null &&
+        row.seconds !== null &&
+        row.seconds > 0,
+    )
+    .map((row) => (row.cpu_seconds as number) / (row.seconds as number))
+    .sort((a, b) => a - b);
+  return samples.length ? (samples[Math.ceil(0.9 * samples.length) - 1] as number) : null;
+}
+
 export function pricesFor(rows: TimedResult[]) {
   const prices = new Map<string, number>();
   for (const id of new Set(rows.map((row) => row.task))) {

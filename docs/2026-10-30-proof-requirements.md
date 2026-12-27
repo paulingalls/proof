@@ -266,6 +266,10 @@ The package has its own tests for its own behaviour, on synthetic repos it build
 - **R13. Metadata only:** task, key, outcome, host, commit, seconds, timestamps,
   dimension hashes and contradiction records. Never logs or output: app-a's logs can contain
   private personal data.
+  - **Amendment, Paul, 2026-12-26:** per-attempt CPU seconds are permitted result metadata,
+    paired with that attempt's wall seconds. CPU includes waited descendants. Historical
+    pricing uses the 90th percentile of recorded CPU seconds divided by positive wall seconds
+    across timed greens carrying CPU; older and manually recorded rows carry no CPU figure.
   - **Amendment, Paul, 2026-11-02:** new proofs store only `dimension:` identities in
     `env_hashes`; `why` compares dimensions only. No schema change; historical rows stay.
   - **Amendment, Paul, 2026-11-01:** declared non-secret dimension values may be stored per

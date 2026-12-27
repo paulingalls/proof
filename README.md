@@ -611,6 +611,10 @@ it uses the same kill, drain and escaped-process cleanup as timeout, recording r
 including short commands: the peak is the larger of sampled task RSS and the child's
 `resourceUsage().maxRSS`, which includes waited grandchildren. Choose caps from these peaks.
 Proven, unreached and refused tasks print no peak. A failed sampler aborts the run with exit 2.
+Executed tasks also print `; cores <n.n>` after peak memory: recorded CPU seconds divided
+by that attempt's wall seconds. CPU includes waited descendants; providers and Docker
+workloads outside that process tree are excluded. Host contention can lower observed cores.
+`proof stats` reports the historical 90th percentile of these ratios, rather than their median.
 
 RSS can miss compressed memory. Providers outlive tasks and are excluded; Docker containers
 are not descendants and are excluded. A process that leaves the group and loses its parent
