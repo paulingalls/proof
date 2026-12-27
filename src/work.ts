@@ -1,5 +1,5 @@
 import { hostname } from 'node:os';
-import { declarations } from './declarations';
+import { declarations, workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
 import { Jobs } from './jobs';
@@ -9,6 +9,7 @@ import { executeRun } from './run';
 import { runOptions } from './run-options';
 import type { TaskResult } from './run-task';
 import { Store } from './store';
+import { prepareWorker } from './worker-setup';
 
 export const workUsage = 'usage: proof work [--once]';
 
@@ -16,7 +17,7 @@ export async function work(args: string[]) {
   if (args.length && (args.length !== 1 || args[0] !== '--once')) throw new Error(workUsage);
   const dirty = dirtyPaths();
   if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
-  const { project } = declarations(new RefTree(resolveRef('HEAD')));
+  const { project } = workerRoot(new RefTree(resolveRef('HEAD')));
   let store = await Store.open(project, true, 'work');
   let jobs = new Jobs(store.shared);
   const token = crypto.randomUUID();
@@ -85,11 +86,14 @@ export async function work(args: string[]) {
       }
       waiting = false;
       checkoutJob((batch[0] as (typeof batch)[number]).commit);
-      resetDimensions();
       const tree = new RefTree(resolveRef('HEAD'));
+      const root = workerRoot(tree);
+      if (root.project !== project)
+        throw new Error(`job commit declares project '${root.project}', expected '${project}'`);
+      await prepareWorker(root.worker, project);
+      if (interrupted) break;
+      resetDimensions();
       const document = declarations(tree);
-      if (document.project !== project)
-        throw new Error(`job commit declares project '${document.project}', expected '${project}'`);
       const runnable = [];
       for (const job of batch) {
         const task = document.tasks.get(job.task);
