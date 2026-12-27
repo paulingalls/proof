@@ -53,13 +53,17 @@ test.skipIf(process.platform !== 'linux')(
       owner = Number(f.read('owner'));
       using db = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
       db.exec('PRAGMA busy_timeout = 5000');
-      const claim = db
-        .query<{ owner: number; pgid: number; price: number }, []>(
-          'SELECT owner, pgid, price FROM claims',
-        )
-        .get();
+      const read = () =>
+        db
+          .query<{ owner: number; pgid: number | null; price: number }, []>(
+            'SELECT owner, pgid, price FROM claims',
+          )
+          .get();
+      // The task can touch its marker before the run records the group it started.
+      await until(() => read()?.pgid != null);
+      const claim = read();
       expect(claim).toEqual({ owner, pgid: expect.any(Number), price: 1 });
-      group = claim?.pgid;
+      group = claim?.pgid ?? undefined;
       process.kill(owner, 'SIGSTOP');
       parent.kill('SIGKILL');
       await parent.exited;
