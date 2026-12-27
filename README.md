@@ -61,7 +61,7 @@ of all test time.
   their import closures; you declare only what imports cannot see, such as fixtures, SQL,
   spawned scripts and runtime files.
 - **A key is computed from the tree, never from a diff.** A task's key hashes its id, the
-  meaning of its declaration, the content of its tree-derived inputs, and declared
+  meaning of its declaration, the content or names of its tree-derived inputs, and declared
   dimensions. OS, CPU and Bun version are deliberately not in the key.
 - **Proofs live in one shared store.** Postgres (optional) stores metadata only: task, key,
   outcome, host, timings, dimension hashes, declared dimension values and contradictions,
@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.46.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.47.0"
 bunx proof --version
 ```
 
@@ -177,7 +177,8 @@ exempt:
   scripts/deploy.sh: run by hand at release
 ```
 
-- **Inputs** are git paths or globs (`'!pattern'` excludes, quoted), a JSON projection
+- **Inputs** are git paths or globs (`'!pattern'` excludes, quoted), names-only globs
+  (`{names: 'tests/**'}`), a JSON projection
   (`{path, json: [members]}`: only those members are keyed, so editing `scripts` in
   `package.json` above changes nothing), or `{imports-of: entry}`: the TypeScript import
   closure from that entry, omitting whole-statement `import type` and `export type` forms by default.
@@ -369,7 +370,7 @@ exempt:
 
   This applies to direct inputs, including every file a glob input matches (a glob a generator
   writes to stand in for a dynamic import is stripped too: list the files that must key in that
-  task's `keyed`), JSON and dotenv-name projections, resolver manifest members,
+  task's `keyed`), names-only paths, JSON and dotenv-name projections, resolver manifest members,
   and files reached through `imports-of` or `maestro`. Traversal continues through an unkeyed
   file, so its imports still key. Sandboxes keep exact bytes, and dirty inputs still RUN.
   Environment values and deprecated `{dotenv: path}` inputs do not enter keys. The commit first adopting `unkeyed` moves affected keys once;
@@ -414,6 +415,27 @@ exempt:
   task undecidable, naming the flow and reference. Declare other runtime reads, such as
   `assertScreenshot` reference images, with globs. For a declared task `a`, use
   `proof plan --json`, `proof run --tasks a`, and `proof lint` to inspect, execute and check ownership.
+- **File names only.** `{names: 'tests/**'}` selects the same files as a plain glob and
+  delivers their real contents, but keys only their sorted paths. Committed byte edits retain
+  proof; adding, deleting or renaming a match changes the key. Dirty selected inputs still
+  RUN and block publication. A plain input selecting the same file keys its content in either
+  order. Named input sets and `generate.inputs` accept this form too. Ordered `'!pattern'`
+  entries remove matching paths from both delivery and the key; `{names: '!pattern'}` is refused.
+  These are file paths; `dotenv-keys` below projects variable names inside one file.
+
+  Use this for a generator that lists test files to write one task per filename:
+
+  ```yaml
+  generate:
+    run: sh generator.sh
+    inputs: [generator.sh, {names: 'tests/**'}, '!tests/skip*']
+  ```
+
+  With `generator.sh` enumerating the retained `tests/*` paths, `proof plan --json` reuses
+  generated declarations after committed byte edits and generates again when names change.
+  **Risk:** a task command that reads the bytes of a names-only file keeps its green when
+  those bytes change and are committed, until the fresh super (`proof run --fresh`). Use a
+  plain input whenever those bytes can affect the result.
 - **Dotenv names** are tree-derived inputs:
   ```yaml
   inputs:

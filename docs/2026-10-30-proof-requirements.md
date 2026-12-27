@@ -88,6 +88,13 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   - declared dimension identities
 
   Nothing else goes into the key.
+  - **Amendment, Paul, 2026-12-27:** `{names: glob}` inputs contribute the sorted matching
+    paths instead of content or mode, for tasks and generators, including through named sets.
+    Files are delivered with their real contents. Ordered plain `!` negations remove matches;
+    an overlapping plain input retains content identity in either order. Adding, deleting or
+    renaming a match changes identity; committed byte edits do not. A task reading those bytes
+    retains green until the fresh super. Dirty selected inputs still RUN and block publishing
+    under R8, unchanged.
   - **Amendment, Paul, 2026-11-02**, relayed by app-a's lead and confirmed to this project's
     lead ("ok, let it know"): `rekey` is permanent. An explicit boolean task `carry: true`
     permits carrying its newest surviving green with this machine's dimension identities

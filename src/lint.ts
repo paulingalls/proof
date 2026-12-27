@@ -8,9 +8,10 @@ export function lint() {
   const findings: string[] = [];
   for (const [id, task] of tasks) {
     for (const input of task.inputs) {
-      if (typeof input === 'string') {
-        if (!input.startsWith('!') && matching(tree, input).next().done)
-          findings.push(`task '${id}': unmatched input '${input}'`);
+      if (typeof input === 'string' || 'names' in input) {
+        const pattern = typeof input === 'string' ? input : input.names;
+        if (!pattern.startsWith('!') && matching(tree, pattern).next().done)
+          findings.push(`task '${id}': unmatched input '${pattern}'`);
       } else {
         if ('dotenv' in input) continue;
         const path =

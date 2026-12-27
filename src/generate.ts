@@ -106,7 +106,10 @@ function attempt(
     const selected = select(decl, view, present, dirty.length > 0, tree);
     if (selected.reason) throw new Error(selected.reason);
     for (const input of decl.inputs) {
-      if (typeof input !== 'string' && 'path' in input) selected.paths.add(input.path);
+      if (typeof input !== 'string' && 'path' in input) {
+        selected.paths.add(input.path);
+        selected.names.delete(input.path);
+      }
     }
     for (const path of selected.paths) {
       if (!view.entry(path).mode) throw new Error(`missing input '${path}'`);
@@ -120,7 +123,11 @@ function attempt(
           decl.links ?? [],
           [...selected.paths]
             .sort()
-            .map((path) => [path, view.entry(path).mode, view.entry(path).blob]),
+            .map((path) =>
+              selected.names.has(path)
+                ? [path]
+                : [path, view.entry(path).mode, view.entry(path).blob],
+            ),
         ]),
       )
       .digest('hex');
