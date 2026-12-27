@@ -4,6 +4,7 @@ import pkg from '../package.json';
 import { type Generator, generate } from './generate';
 import { dirtyPaths, type RefTree } from './git';
 import { filePatterns, resolveDelivered, resolveUnkeyed } from './unkeyed';
+import { workerDeclaration } from './worker-setup';
 import { refuseDuplicateKeys } from './yaml-keys';
 
 export type Input =
@@ -163,6 +164,7 @@ export function declarationDocument(source: string, context: string, root: boole
     doc,
     root
       ? [
+          'worker',
           'generate',
           'version',
           'project',
@@ -182,6 +184,15 @@ export function declarationDocument(source: string, context: string, root: boole
     context,
   );
   return doc;
+}
+
+export function workerRoot(tree: RefTree) {
+  const context = `ref '${tree.ref}' proof.yaml`;
+  const doc = declarationDocument(tree.read('proof.yaml'), context, true);
+  if (doc.version !== 1) throw new Error(`${context}: version must be 1`);
+  const project = text(doc.project, `${context} project`);
+  const worker = 'worker' in doc ? workerDeclaration(doc.worker, tree, context) : undefined;
+  return { project, worker };
 }
 
 export function declarations(tree: RefTree, working = false) {
@@ -216,6 +227,7 @@ export function declarations(tree: RefTree, working = false) {
     if (root) {
       if (doc.version !== 1) throw new Error(`${context}: version must be 1`);
       text(doc.project, `${context} project`);
+      if ('worker' in doc) workerDeclaration(doc.worker, tree, context);
     }
     for (const [name, value] of Object.entries(
       mapping('inputs' in doc ? doc.inputs : {}, `${context} inputs`),
