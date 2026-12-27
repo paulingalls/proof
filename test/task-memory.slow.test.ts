@@ -125,6 +125,7 @@ test('unsupported platform refuses before any task starts', async () => {
   const { child, output } = preloaded(
     f,
     "Object.defineProperty(process, 'platform', { value: 'linux' });",
+    ['run', '--jobs', '1'],
   );
   try {
     await until(() => child.exitCode !== null);
