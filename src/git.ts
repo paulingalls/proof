@@ -217,3 +217,23 @@ export function remoteContains(commit: string) {
     .split('\n')
     .some((line) => line.startsWith('refs/remotes/') && line.endsWith(' '));
 }
+
+export function checkoutJob(commit: string) {
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(`invalid job commit '${commit}'`);
+  const dirty = dirtyPaths();
+  if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
+  const remotes = git('remote').trim().split('\n').filter(Boolean);
+  const failures: string[] = [];
+  for (const remote of remotes) {
+    try {
+      git('fetch', '--no-tags', '--', remote, commit);
+    } catch (error) {
+      failures.push(`${remote}: ${error}`);
+      continue;
+    }
+    git('checkout', '--detach', commit);
+    if (resolveRef('HEAD') !== commit) throw new Error(`work checkout did not reach ${commit}`);
+    return;
+  }
+  throw new Error(`cannot fetch job commit ${commit}: ${failures.join('; ') || 'no remotes'}`);
+}

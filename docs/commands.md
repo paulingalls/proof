@@ -1356,5 +1356,40 @@ proof status --ref HEAD
 ```
 
 This remains the way to read proof state. Store write access is execution authority: whoever
-can write jobs can have workers run a repository's commands at a commit. Worker execution is
-provided separately from this asking command.
+can write jobs can have workers run a repository's commands at a commit. Workers execute these requests through `proof work`.
+
+
+## Work
+
+Run in a worker-owned checkout of the project, with dependencies installed and the shared
+store configured:
+
+```sh
+proof work --once
+```
+
+The checkout must be clean, including staged and untracked files. Missing, excluded or
+unreachable sharing refuses startup with exit 2 before claiming. Each short atomic claim
+selects all open jobs of one eligible commit, earliest posting first, scoped to the project
+and this host's declared platform. Two worker invocations cannot own the same job.
+
+Work fetches the posted SHA from configured remotes in Git order until one supplies it,
+checks it out detached without force, and leaves HEAD there. Fetch or checkout failure is
+an operational error. Dirt before a subsequent checkout also refuses it. It reloads the
+committed declarations and resets dimension evaluations once per batch. Unavailable or
+mismatching keys are named and returned without task/provider execution; execution checks
+the posted key again after provider startup. Returned jobs are excluded for this invocation.
+
+The ordinary run path owns sandboxes, host core budget, lanes, providers, logs and result
+publication. It executes only the posted task IDs. Ordinary eligibility applies: a newly
+PROVEN job finishes green naming its proving host; an unchanged red finishes red without
+execution. Each task supplies its own result; an aggregate run failure does not turn green
+siblings red. Green requires confirmation of an uncontested shared proof of the posted key.
+A stored green without a published proof, or any unshared/uncertain result, returns its job.
+Shared red and incomplete results finish with this host's name. Failed release retries on
+a reopened store for up to ten seconds, then exits 2 naming held jobs if still unavailable.
+
+`--once` exits after no job it can take remains: 0 when all outcomes are green (including
+an empty queue or only key declines), 1 for non-green or unconfirmed outcomes, 2 for
+operational failures. Without it, work polls for more jobs. Finished jobs print
+`finished job <id>: <task> <outcome> on <host>`; returned jobs stay open for another worker.

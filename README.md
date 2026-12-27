@@ -705,7 +705,7 @@ Both print the same usage and description; `proof run -h` also works. Every comm
 these help forms.
 
 `plan`, `run`, `why`, `status`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`,
-`doctor`, `rekey`, `post` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
+`doctor`, `rekey`, `post`, `work` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
 
 `proof post` asks a worker to run unproven tasks declaring `platforms`. The field accepts a
 nonempty list of `darwin` and/or `linux`, without repeats. It is scheduling metadata, never
@@ -723,7 +723,19 @@ Use your repository's set and task names. Reposting finds the same open job for 
 and key. `--wait` reports outcomes and finishing hosts, counts unclaimed jobs by platforms
 each minute, and exits 0 for all green or 1 for any other outcome. Interrupting leaves jobs
 available. Job completion alone does not publish proof; `status --ref` reads proof state.
-The asking side ships here; worker execution follows separately.
+Run a worker in a clean checkout of the same project, with its code, linked dependencies,
+remotes and shared store configured:
+
+```sh
+proof work --once
+```
+
+It atomically takes this host's eligible jobs, one commit at a time in posting order,
+fetches that commit and leaves the checkout detached there. It uses the ordinary run path
+and publishes ordinary results/proofs. A job finishes green only with a confirmed shared
+proof; changed or unavailable keys and unshared results are returned for another worker.
+`--once` drains eligible work and exits 0 for green, 1 for other outcomes, or 2 for an
+operational error. Omit it to wait for more jobs. See [command details](docs/commands.md#work).
 
 `proof run` defaults to the machine’s `os.availableParallelism()` concurrent tasks.
 Use `proof run --jobs 2` to set a positive safe integer limit, or `proof run --jobs 1`
@@ -789,7 +801,7 @@ suite. The shape, using Docker and [Tailscale](https://tailscale.com):
    including older-client and worktree behavior. Then run `bunx proof doctor` on each machine.
 
 If the store is unreachable, proof-reading and execution commands say so and use that machine's own proofs;
-`post` refuses instead of falling back. Results recorded
+`post` and `work` refuse instead of falling back. Results recorded
 meanwhile aren't uploaded later. `invalidate` deletes locally but exits 2 if shared deletion cannot
 be confirmed, warning that the shared proof may survive. The store holds metadata only (task, key, outcome, host, timings, dimension hashes, declared
 dimension values), never logs or general command output. Losing the store costs re-runs and any pending job requests.

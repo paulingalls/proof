@@ -133,6 +133,16 @@ export class Store {
     return lookup(project, task, key, this.local.query, true);
   }
 
+  async sharedProof(project: string, task: string, key: string) {
+    if (!this.remote || this.offline) return;
+    try {
+      const proof = await lookup(project, task, key, this.remote.query, false);
+      return proof && !proof.red_commit ? proof : undefined;
+    } catch (error) {
+      this.fallback(error);
+    }
+  }
+
   async newestResult(project: string, task: string, key: string) {
     const local = await newestResult(project, task, key, this.local.query);
     if (this.remote && !this.offline) {

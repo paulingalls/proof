@@ -11,6 +11,8 @@ export type Job = {
   posted_at: string;
   claim_host: string | null;
   claimed_at: string | null;
+  claim_token: string | null;
+  rerun_reason: string | null;
   outcome: Outcome | null;
   finishing_host: string | null;
   finished_at: string | null;
@@ -27,6 +29,8 @@ export async function initializeJobs(query: Query) {
     CHECK ((outcome IS NULL AND finishing_host IS NULL AND finished_at IS NULL) OR
       (outcome IS NOT NULL AND finishing_host IS NOT NULL AND finished_at IS NOT NULL))
   )`);
+  await query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS claim_token TEXT');
+  await query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS rerun_reason TEXT');
   const index = await query(
     "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'jobs_open_key'",
   );
@@ -35,11 +39,11 @@ export async function initializeJobs(query: Query) {
 }
 
 const columns =
-  'id::text AS id, project, "commit", task, key, platforms, poster_host, posted_at, claim_host, claimed_at, outcome, finishing_host, finished_at';
+  'id::text AS id, project, "commit", task, key, platforms, poster_host, posted_at, claim_host, claimed_at, claim_token, rerun_reason, outcome, finishing_host, finished_at';
 
 export class Jobs {
   private readonly query: Query;
-  constructor(backend: Backend) {
+  constructor(private readonly backend: Backend) {
     this.query = backend.query;
   }
 
@@ -71,6 +75,54 @@ export class Jobs {
     );
     if (!job) throw new Error(`open job disappeared for task '${task}'`);
     return { job, created: false };
+  }
+
+  async claim(project: string, platform: string, host: string, token: string, declined: string[]) {
+    return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
+      // Bun encodes a jsonb-bound string as a JSON string; bind the serialized list as text.
+      const eligible = `project = ? AND outcome IS NULL AND claim_host IS NULL
+        AND claim_token IS NULL AND platforms::jsonb @> ?::text::jsonb
+        ${declined.length ? `AND id NOT IN (${declined.map(() => '?').join(', ')})` : ''}`;
+      const values = [project, JSON.stringify([platform]), ...declined];
+      const [oldest] = await query<{ commit: string }>(
+        `SELECT "commit" FROM jobs WHERE ${eligible}
+         GROUP BY "commit" ORDER BY MIN(posted_at), MIN(id) LIMIT 1`,
+        ...values,
+      );
+      if (!oldest) return [];
+      return query<Job>(
+        `UPDATE jobs SET claim_host = ?, claim_token = ?, claimed_at = ?
+         WHERE ${eligible} AND "commit" = ? RETURNING ${columns}`,
+        host,
+        token,
+        new Date().toISOString(),
+        ...values,
+        oldest.commit,
+      );
+    });
+  }
+
+  async finish(id: string, token: string, outcome: Outcome, host: string) {
+    const rows = await this.query(
+      `UPDATE jobs SET outcome = ?, finishing_host = ?, finished_at = ?
+       WHERE id = ? AND claim_token = ? AND outcome IS NULL RETURNING id`,
+      outcome,
+      host,
+      new Date().toISOString(),
+      id,
+      token,
+    );
+    if (!rows.length) throw new Error(`cannot finish job ${id}: claim ownership lost`);
+  }
+
+  async release(id: string, token: string) {
+    const rows = await this.query(
+      `UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL
+       WHERE id = ? AND claim_token = ? AND outcome IS NULL RETURNING id`,
+      id,
+      token,
+    );
+    if (!rows.length) throw new Error(`cannot release job ${id}: claim ownership lost`);
   }
 
   async read(ids: string[]) {

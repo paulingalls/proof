@@ -331,7 +331,7 @@ The package has its own tests for its own behaviour, on synthetic repos it build
 
 ### The interface
 - **R16. The CLI** follows design §4.6:
-  - `plan`, `run`, `why`, `status --ref`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`, `doctor`, `post [--set <name> | --tasks <id> ...] [--wait]`
+  - `plan`, `run`, `why`, `status --ref`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`, `doctor`, `post [--set <name> | --tasks <id> ...] [--wait]`, `work [--once]`
   - `plan --json` is for wrappers and hooks
   - `why <task>` shows the key's parts and which inputs changed since the newest proof
   - `run` exits nonzero on red or interruption, not on undecidable alone: it runs in commit hooks, where the

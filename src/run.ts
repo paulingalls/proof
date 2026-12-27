@@ -28,7 +28,14 @@ export async function executeRun({
   jobs,
   set,
   requested,
-}: ReturnType<typeof runOptions>) {
+  rerunReasons,
+  expectedKeys,
+  completed,
+}: ReturnType<typeof runOptions> & {
+  rerunReasons?: Map<string, string>;
+  expectedKeys?: Map<string, string>;
+  completed?: (id: string, result: TaskResult) => void;
+}) {
   const capacity = hostCapacity();
   const fresh = mode === '--fresh';
   const staged = mode === '--staged';
@@ -57,12 +64,13 @@ export async function executeRun({
     incomplete: 0,
     proven: 0,
     unreached: 0,
+    declined: 0,
   };
   let done = 0;
   let notRecorded = 0;
   const tally = () =>
     Object.entries(counts)
-      .filter(([outcome, count]) => outcome !== 'refused' || count > 0)
+      .filter(([outcome, count]) => !['refused', 'declined'].includes(outcome) || count > 0)
       .map(([outcome, count]) => `${outcome} ${count}`)
       .join(', ') + (notRecorded ? `, not recorded ${notRecorded}` : '');
   let failed = false;
@@ -142,7 +150,7 @@ export async function executeRun({
         inspection,
         fresh,
         since,
-        rerunReason,
+        rerunReasons?.get(id) ?? rerunReason,
       );
       preview.set(id, renderDecision(row));
       console.log(renderDecision(row));
@@ -219,7 +227,8 @@ export async function executeRun({
           fresh,
           strictInputs,
           since,
-          rerunReason,
+          rerunReason: rerunReasons?.get(id) ?? rerunReason,
+          expectedKey: expectedKeys?.get(id),
           live: jobs === 1,
           logFailed: () => {
             logFailed = true;
@@ -245,6 +254,7 @@ export async function executeRun({
           },
         }).finally(() => budget?.release(id));
         if (result) {
+          completed?.(id, result);
           if (result.gaps?.length) gaps.set(id, result.gaps);
           counts[result.outcome]++;
           if (result.outcome !== 'incomplete') done++;

@@ -2,6 +2,10 @@ type Resolution = { value: string; failure?: never } | { failure: string; value?
 const values = new Map<string, Resolution>();
 const timeout = 60_000;
 
+export function resetDimensions() {
+  values.clear();
+}
+
 export function dimension(name: string, command: string) {
   let resolved = values.get(command);
   if (resolved === undefined) {

@@ -7,6 +7,7 @@ import { rekeyUsage } from './rekey';
 import { runUsage } from './run';
 import { statsUsage } from './stats';
 import { whyUsage } from './why';
+import { workUsage } from './work';
 
 export const checkUsage = 'usage: proof check <cases.yaml>';
 export const planUsage = 'usage: proof plan [--since <ref>] [--set <name>] [--json]';
@@ -26,6 +27,7 @@ const commands: Record<string, [string, string]> = {
     postUsage,
     'Post unproven platform tasks to the shared registry; --wait exits 1 for any non-green job.',
   ],
+  work: [workUsage, 'Run posted jobs for this project and host; --once drains eligible jobs.'],
   status: [statusUsage, 'Show proof state at a committed ref.'],
   lint: [lintUsage, 'Check declarations and coverage against the staged tree.'],
   doctor: [doctorUsage, 'Check store health and declared dimension values.'],
