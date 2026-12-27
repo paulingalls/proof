@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.46.0
+
+- Providers may declare positive fractional `cores`. Each dependent task adds every needed
+  provider's declared cost to its own historical core price in the shared budget. Providers
+  hold no claims; their start, stop and idle time remain uncounted. Cost edits preserve
+  proofs unless the task selects the changed declaration bytes as input.
+
 ## 0.45.3
 
 - On macOS, scratch folders use the per-user cache folder when the system temporary

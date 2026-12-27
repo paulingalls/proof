@@ -212,7 +212,7 @@ export async function run(args: string[]) {
     const today = localDay(new Date());
     const history = (await store.history(initial.project, today, today)).results;
     const prices = pricesFor(history);
-    budget.history(history);
+    budget.history(history, initial.tasks, initial.providers);
     const longest = Math.max(0, ...prices.values());
     const unfinished = new Set(ids);
     const startProvider: Providers['start'] = (name, declaration, slot) => {

@@ -13,7 +13,7 @@ export type Input =
   | { dotenv: string; exclude?: string[] }
   | { 'imports-of': string; 'python-path'?: string[]; types?: true }
   | { maestro: string };
-export type Provider = { start: string; stop?: string; lane?: string };
+export type Provider = { start: string; stop?: string; lane?: string; cores?: number };
 export type Task = {
   run: string;
   inputs: Input[];
@@ -327,11 +327,19 @@ export function declarations(tree: RefTree, working = false) {
   )) {
     const label = `proof.yaml provider '${text(name, 'provider name')}'`;
     const provider = mapping(value, label);
-    fields(provider, ['start', 'stop', 'lane'], label);
+    fields(provider, ['start', 'stop', 'lane', 'cores'], label);
+    if (
+      'cores' in provider &&
+      (typeof provider.cores !== 'number' ||
+        !Number.isFinite(provider.cores) ||
+        provider.cores <= 0)
+    )
+      throw new Error(`${label} cores: expected a positive finite number`);
     const lane = 'lane' in provider ? text(provider.lane, `${label} lane`) : undefined;
     if (lane !== undefined && !lanes.has(lane)) throw new Error(`${label}: unknown lane '${lane}'`);
     providers.set(name, {
       start: text(provider.start, `${label} start`),
+      ...('cores' in provider ? { cores: provider.cores as number } : {}),
       lane,
       ...('stop' in provider ? { stop: text(provider.stop, `${label} stop`) } : {}),
     });

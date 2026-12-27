@@ -151,6 +151,13 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   build and the web export. They start only when some RUN task needs them. A task's key holds the task's own
   inputs, never a provider's whole input set. A stack gate's inputs include a coarse named set `$stack` (the
   backend source it exercises). Environment values do not enter keys.
+  - **Amendment, Paul, 2026-12-27:** a provider may declare `cores`, a positive finite number,
+    including fractions. Each task that needs it adds that cost, once per needed provider,
+    to its own R13 historical CPU price (one core without history, minimum 0.1) for the
+    lifetime of its task claim in the shared core budget. No claim belongs to a provider;
+    its start, stop and idle time between tasks are uncounted. A provider shared by concurrent
+    tasks declares each task's share. Admission, oversized-task progress and waiter rules
+    are unchanged. `cores` never enters keys; R3 still keys selected declaration bytes.
   - Paul, 2026-10-30: drop the provider-key class (absent, dummy or real). Real keys run only in
     the super run, which ignores proofs, so a dummy green cannot stand in for a real run.
     A class in the key would hide super reds from dummy proofs and prevent reuse of super greens.

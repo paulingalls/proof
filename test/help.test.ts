@@ -65,7 +65,7 @@ const declared = {
     'carry',
     'timeout',
   ],
-  'Provider fields': ['start', 'stop', 'lane'],
+  'Provider fields': ['start', 'stop', 'lane', 'cores'],
 };
 
 for (const args of [

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { command, hold, launch, observed, seed, share } from './support/budget';
+import { claims, command, hold, launch, observed, seed, share } from './support/budget';
 import { fixture, stop, task, until } from './support/jobs';
 
 for (const jobs of ['1', '4']) {
@@ -197,7 +197,8 @@ test('a long hold repeats each minute with the current claimed cores', async () 
     second.offset(30000);
     await until(() => (second?.calls().filter((line) => line === '30000:false').length ?? 0) >= 3);
     a.mark('release-a0');
-    await until(() => a.rows().some((row) => row.task === 'a0' && row.outcome === 'green'));
+    // The green row is written before the claim is released; the next line reads the ledger.
+    await until(() => claims(a).length === 1);
     second.offset(61000);
     await until(() => (second?.calls().filter((line) => line === '61000:false').length ?? 0) >= 3);
     second.offset(122000);
