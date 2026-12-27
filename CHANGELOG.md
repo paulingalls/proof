@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Executed attempts record CPU seconds, including waited descendants, and print observed cores.
+  Both stores migrate compatibly; historical and manual records retain no CPU figure.
+  `stats` reports p90 cores in text and JSON from timed greens with positive wall time.
+
 ## 0.44.2
 
 - Ordinary runs report all missing or dangling links after preview, before starting tasks,

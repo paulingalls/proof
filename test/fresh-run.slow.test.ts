@@ -431,7 +431,7 @@ test('fresh annotates red reruns, including contested reds, in both stores', asy
   const result = f.cli('run', '--fresh', '--jobs', '1');
   expect(result.code).toBe(0);
   for (const id of ['red', 'contested'])
-    expect(result.out.replace(/; peak \d+\.\d GB/g, '')).toContain(
+    expect(result.out.replace(/; peak \d+\.\d GB(?:; cores \d+\.\d)?/g, '')).toContain(
       `green ${id}; proof published; shared; rerun of red: fresh: scheduled fresh run\n`,
     );
   const db = new Database(join(f.env.PROOF_STATE_DIR, 'proof.db'));

@@ -502,11 +502,20 @@ and the result says `; killed at 1 GB cap; peak <n.n> GB`. An interrupt already 
 wins and records incomplete. Sampling failure aborts and drains active work, then exits 2
 with a task-memory sampler diagnostic.
 
-Each executed task's result includes `; peak <n.n> GB` before diagnostics and log paths.
+Each executed task's result includes `; peak <n.n> GB; cores <n.n>` before diagnostics and log paths.
 It describes the attempt whose log is printed, including on retries. It is the larger of
 the highest sampled total RSS and the child's `resourceUsage().maxRSS` in bytes (including
 waited grandchildren), so commands shorter than a sampling interval still report a peak.
 Proven, unreached and refused tasks have none. Use the printed peaks to choose caps.
+Cores are that attempt's CPU seconds divided by its positive wall seconds, to one decimal.
+CPU covers the command and its waited descendants, excluding providers and Docker workloads
+outside that process tree. It measures CPU received, which may be below demand on a busy host.
+For a task `nap` running `sleep 2`, `proof run --jobs 1` printed:
+
+```text
+green nap; proof published; peak 0.0 GB; cores 0.0
+```
+
 RSS can miss compressed memory. Providers and Docker containers are excluded, as is a
 process that leaves the group and loses its parent between two samples.
 
@@ -854,6 +863,14 @@ including dirty results. An even sample averages its middle two values; untimed
 and non-green results do not price skips. Run counts include green, red and incomplete results,
 timed or untimed, in the current window; manual invalidation records are excluded.
 
+Task rows also show `; cores <n.n>` when CPU history is available. This is the nearest-rank
+90th percentile of each result's CPU seconds divided by its own wall seconds, using all-time
+greens with a CPU figure and positive wall seconds, across keys and hosts like the median.
+It includes zero CPU; rows without an eligible sample omit the text suffix. Dimension splits
+are unchanged. For the `nap` run above, `proof stats` printed
+`nap: median 4.32s; 1 runs in 30d; cores 0.0` on a contended host.
+`proof stats --json` reported unrounded `cores: 0.008114789114065712` for that run.
+
 `stats --never-green` lists selected declared task ids with no green result under any key,
 one per line in declaration order, with no statistics trailer. Reds and incompletes do not
 count as green. Any green suffices, including an untimed or dirty result, an old key, or a
@@ -951,13 +968,14 @@ The first command adds this row immediately below `text`:
 It works with or without `--by` and `--set`, in any flag order. The shape is:
 
 ```text
-{days, tasks: [{task, median, runs, split?: {dimension, values: [{value, median, runs}]}}],
+{days, tasks: [{task, median, cores, runs, split?: {dimension, values: [{value, median, runs}]}}],
  estimate: {seconds, runs, unpriced}, saved: {current, previous}}
 ```
 
 Each saved window has `{seconds, totalSeconds, percent, unpricedSkips}`. Durations and medians
 are unrounded seconds; percentages are unrounded numbers on a 0–100 scale. Unavailable medians
-and percentages are `null`, as are absent dimension values. Zero remains numeric zero.
+and percentages are `null`, as are absent dimension values. Task `cores` is an unrounded
+number or `null` when unavailable. Zero remains numeric zero.
 Estimate `runs` counts current RUN tasks and `unpriced` lists their unpriced task ids.
 Nondeclaring tasks omit `split`. Empty split histories have `values: []`.
 Dimension values are stored: commands must not print secrets, even from ambient env.

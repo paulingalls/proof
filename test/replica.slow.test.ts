@@ -69,8 +69,21 @@ test('online record and run survive an outage without importing another machineâ
   expect(repo.cli(['run', '--tasks', 'check'], a).code).toBe(0);
   expect(clone.cli(['plan'], b).out.match(/^PROVEN /gm)).toHaveLength(2);
   expect(
-    rows('SELECT task, outcome, host, "commit", finished_at FROM results ORDER BY id'),
-  ).toEqual(await sql`SELECT task, outcome, host, "commit", finished_at FROM results ORDER BY id`);
+    rows(
+      'SELECT task, outcome, host, "commit", finished_at, seconds, cpu_seconds FROM results ORDER BY id',
+    ),
+  ).toEqual(
+    await sql`SELECT task, outcome, host, "commit", finished_at, seconds, cpu_seconds FROM results ORDER BY id`,
+  );
+  const [check] = await sql`SELECT seconds, cpu_seconds FROM results WHERE task = 'check'`;
+  expect(typeof check.cpu_seconds).toBe('number');
+  expect(Number.isFinite(check.cpu_seconds)).toBe(true);
+  expect(check.cpu_seconds).toBeGreaterThanOrEqual(0);
+  const stats = repo.cli(['stats', '--json'], a);
+  expect(stats.code).toBe(0);
+  expect(
+    JSON.parse(stats.out).tasks.find((row: { task: string }) => row.task === 'check').cores,
+  ).toBe(check.cpu_seconds / check.seconds);
   postgres.stop();
   try {
     const result = repo.cli(['plan'], a);

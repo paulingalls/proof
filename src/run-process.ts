@@ -132,9 +132,8 @@ export class RunProcesses {
         }, timeout * 1000);
       this.active.set(child, stopping);
       const code = await child.exited;
-      const peak = finishMemory
-        ? Math.max(finishMemory(), child.resourceUsage()?.maxRSS ?? 0)
-        : undefined;
+      const usage = child.resourceUsage();
+      const peak = finishMemory ? Math.max(finishMemory(), usage?.maxRSS ?? 0) : undefined;
       finishMemory = undefined;
       // A shell may exit before its foreground child has finished handling the signal.
       if (budgetKilled || (this.cancelled && (!stopping || this.hangupAt !== undefined)))
@@ -143,8 +142,10 @@ export class RunProcesses {
         const count = killMarkedProcesses(marker);
         if (count) console.log(`killed ${count} processes left by ${identity?.task}`);
       }
+      if (!usage) throw new Error(`resource usage unavailable for ${identity?.task ?? command}`);
+      const cpuSeconds = Number(usage.cpuTime.total) / 1_000_000;
       completed = true;
-      return { code, signal: child.signalCode, capture, budgetKilled, peak };
+      return { code, signal: child.signalCode, capture, budgetKilled, peak, cpuSeconds };
     } finally {
       finishMemory?.();
       clearTimeout(timer);
