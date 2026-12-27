@@ -68,14 +68,16 @@ for (const [operation, args] of [
   ['sysctl', ['run', '--jobs', '1']],
   ['proc_listallpids', ['run']],
 ] as const) {
-  test(`failed native ${operation} ${args.join(' ')} aborts loudly without publishing green`, async () => {
-    const sampling = operation === 'proc_pidinfo';
-    const f = fixture({
-      a: task(`echo $$ > scratch/leader; ${sampling ? wait('release') : 'true'}`),
-    });
-    const { child, output } = preloaded(
-      f,
-      `
+  test.skipIf(process.platform !== 'darwin')(
+    `failed native ${operation} ${args.join(' ')} aborts loudly without publishing green`,
+    async () => {
+      const sampling = operation === 'proc_pidinfo';
+      const f = fixture({
+        a: task(`echo $$ > scratch/leader; ${sampling ? wait('release') : 'true'}`),
+      });
+      const { child, output } = preloaded(
+        f,
+        `
       import { mock } from 'bun:test';
       const real = { ...(await import('bun:ffi')) };
       mock.module('bun:ffi', () => ({ ...real, dlopen(...args) {
@@ -99,32 +101,34 @@ for (const [operation, args] of [
         return { ...library, symbols };
       } }));
     `,
-      [...args],
-    );
-    try {
-      await until(() => child.exitCode !== null);
-      expect(await child.exited).toBe(2);
-      const [out, err] = await output;
-      expect(err).toContain('native process table');
-      expect(err).toContain(operation);
-      expect(out).not.toContain('green a;');
-      expect(f.rows().some((row) => row.outcome === 'green')).toBe(false);
-      expect(alive(Number(f.read('leader')))).toBe(false);
-    } finally {
-      f.mark('release');
-      if (child.exitCode === null) child.kill('SIGKILL');
-      await child.exited;
-      await output;
-      if (f.has('leader')) killGroup(Number(f.read('leader')));
-    }
-  }, 20000);
+        [...args],
+      );
+      try {
+        await until(() => child.exitCode !== null);
+        expect(await child.exited).toBe(2);
+        const [out, err] = await output;
+        expect(err).toContain('native process table');
+        expect(err).toContain(operation);
+        expect(out).not.toContain('green a;');
+        expect(f.rows().some((row) => row.outcome === 'green')).toBe(false);
+        expect(alive(Number(f.read('leader')))).toBe(false);
+      } finally {
+        f.mark('release');
+        if (child.exitCode === null) child.kill('SIGKILL');
+        await child.exited;
+        await output;
+        if (f.has('leader')) killGroup(Number(f.read('leader')));
+      }
+    },
+    20000,
+  );
 }
 
 test('unsupported platform refuses before any task starts', async () => {
   const f = fixture({ a: task('echo started > scratch/started') });
   const { child, output } = preloaded(
     f,
-    "Object.defineProperty(process, 'platform', { value: 'linux' });",
+    "Object.defineProperty(process, 'platform', { value: 'freebsd' });",
     ['run', '--jobs', '1'],
   );
   try {
@@ -133,7 +137,7 @@ test('unsupported platform refuses before any task starts', async () => {
     const [out, err] = await output;
     expect(f.has('started')).toBe(false);
     expect(err).toContain('native process table');
-    expect(err).toContain('linux');
+    expect(err).toContain('freebsd');
     expect(err).toContain('macOS');
     expect(out).not.toContain('green a;');
     expect(f.rows().some((row) => row.outcome === 'green')).toBe(false);

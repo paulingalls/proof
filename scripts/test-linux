@@ -1,0 +1,148 @@
+#!/usr/bin/env bun
+import { realpathSync } from 'node:fs';
+
+// The Postgres fixture owns its lifecycle separately; this runner also reaps dead host owners.
+const runnerLabel = 'dev.proof.test-linux';
+const ownerLabel = 'dev.proof.owner-pid';
+const version = '1.4.4';
+const image = `proof-test-linux:${version}`;
+const name = `proof-linux-${process.pid}-${crypto.randomUUID()}`;
+const files = ['linux', 'task-memory', 'timeout', 'orphan', 'jobs', 'task-cores'];
+const seconds = Number(process.env.PROOF_LINUX_DEADLINE_SECONDS ?? 780);
+if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 780)
+  throw new Error('test-linux deadline must be in (0, 780] seconds');
+let stopped: string | undefined;
+let active: ReturnType<typeof Bun.spawn> | undefined;
+let cleaning = false;
+function stop(reason: string) {
+  stopped ??= reason;
+  if (!cleaning) active?.kill('SIGKILL');
+}
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+  process.on(signal, () => stop(signal));
+const deadline = setTimeout(() => stop('deadline exceeded'), seconds * 1000);
+
+async function docker(args: string[], options: { input?: string; stream?: boolean; ms?: number } = {}) {
+  if (stopped && !cleaning) throw new Error(stopped);
+  const child = Bun.spawn(['docker', ...args], {
+    stdin: options.input === undefined ? 'ignore' : new Blob([options.input]),
+    stdout: options.stream ? 'inherit' : 'pipe',
+    stderr: options.stream ? 'inherit' : 'pipe',
+  });
+  active = child;
+  let expired = false;
+  const timer = setTimeout(() => {
+    expired = true;
+    child.kill('SIGKILL');
+  }, options.ms ?? 20000);
+  try {
+    const [code, out, err] = await Promise.all([
+      child.exited,
+      options.stream ? '' : new Response(child.stdout).text(),
+      options.stream ? '' : new Response(child.stderr).text(),
+    ]);
+    if (expired) throw new Error(`docker ${args[0]} timed out`);
+    if (stopped && !cleaning) throw new Error(stopped);
+    return { code, out, err };
+  } finally {
+    clearTimeout(timer);
+    active = undefined;
+  }
+}
+async function checked(args: string[], options?: Parameters<typeof docker>[1]) {
+  const result = await docker(args, options);
+  if (result.code !== 0) throw new Error(`docker ${args[0]}: ${result.err || result.code}`);
+  return result.out.trim();
+}
+async function inventory() {
+  const out = await checked(['ps', '-aq', '--filter', `label=${runnerLabel}=true`]);
+  return out ? out.split('\n') : [];
+}
+async function identity(id: string) {
+  const data = JSON.parse(await checked(['inspect', id]))[0];
+  const labels = data.Config.Labels ?? {};
+  const owner = labels[ownerLabel];
+  if (
+    labels[runnerLabel] !== 'true' ||
+    'com.docker.compose.project' in labels ||
+    !/^[1-9]\d*$/.test(owner ?? '') ||
+    !Number.isSafeInteger(Number(owner))
+  )
+    throw new Error(`refusing removal: invalid test-linux ownership for ${id}`);
+  return { name: data.Name.slice(1), owner: Number(owner) };
+}
+async function remove(id: string, owner: number) {
+  const found = await identity(id);
+  if (found.owner !== owner) throw new Error(`refusing removal: owner changed for ${id}`);
+  await checked(['rm', '-f', id]);
+  if ((await inventory()).includes(id)) throw new Error(`container remains after removal: ${id}`);
+}
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EPERM') return true;
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    return false;
+  }
+}
+async function cleanup() {
+  cleaning = true;
+  clearTimeout(deadline);
+  for (const id of await inventory()) {
+    const found = await identity(id);
+    if (found.name === name) await remove(id, process.pid);
+  }
+}
+let code = 1;
+try {
+  for (const id of await inventory()) {
+    const found = await identity(id);
+    if (!alive(found.owner)) await remove(id, found.owner);
+  }
+  const images = await checked(['image', 'ls', '-q', image]);
+  if (!images)
+    await checked(['build', '-t', image, '-'], {
+      input: `FROM oven/bun:${version}\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends git procps && rm -rf /var/lib/apt/lists/*\nUSER bun\n`,
+      stream: true,
+      ms: 240000,
+    });
+  // A second deadline inside the container survives loss of the host runner. --init reaps
+  // orphaned task zombies so process-group drainage can finish on Linux.
+  const command = `
+    let child;
+    const timer = setTimeout(() => {
+      if (child) process.kill(-child.pid, 'SIGKILL');
+      process.exit(124);
+    }, 700000);
+    for (const file of ${JSON.stringify(files)}) {
+      child = Bun.spawn(['bun', 'test', '--timeout=60000', 'test/' + file + '.slow.test.ts'], {
+        detached: true, stdio: ['ignore', 'inherit', 'inherit'],
+      });
+      const code = await child.exited;
+      if (code !== 0) process.exit(code);
+    }
+    clearTimeout(timer);
+  `;
+  await checked([
+    'create', '--rm', '--name', name, '--init', '--memory', '4g', '--memory-swap', '4g',
+    '--cpus', '2', '--network', 'none', '--label', `${runnerLabel}=true`,
+    '--label', `${ownerLabel}=${process.pid}`, '--mount',
+    `type=bind,source=${realpathSync(process.cwd())},target=/checkout,readonly`,
+    '--workdir', '/checkout', '--env', 'HOME=/tmp', '--env', 'TMPDIR=/tmp',
+    image, 'bun', '-e', command,
+  ]);
+  console.log(`test-linux: ${name}`);
+  code = (await docker(['start', '-a', name], { stream: true, ms: 720000 })).code;
+} catch (error) {
+  console.error(`test-linux: ${error instanceof Error ? error.message : error}`);
+} finally {
+  try {
+    await cleanup();
+  } catch (error) {
+    console.error(`test-linux cleanup: ${error instanceof Error ? error.message : error}`);
+    code = 1;
+  }
+}
+process.exit(stopped ? 1 : code);
