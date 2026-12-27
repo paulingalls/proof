@@ -58,14 +58,19 @@ test('generator caches committed byte edits and excluded paths but follows membe
     {
       generate: {
         run: 'sh generator.sh',
-        inputs: ['generator.sh', { names: 'tests/**' }, '!tests/skip*'],
+        inputs: [
+          'generator.sh',
+          { names: 'tests/**' },
+          '!tests/skip*',
+          { path: 'tests/a', json: ['x'] },
+        ],
       },
     },
-    { 'tests/a': 'real', 'tests/b': 'real', 'tests/skip': 'excluded' },
+    { 'tests/a': '{"x":"real"}', 'tests/b': 'real', 'tests/skip': 'excluded' },
   );
   const marker = join(r.path, '.git/invocations');
   r.commit({
-    'generator.sh': `test "$(cat tests/a)" = real || exit 9
+    'generator.sh': `grep -q real tests/a || exit 9
   test ! -e tests/skip || exit 8
   echo ran >> '${marker}'
   echo 'tasks:' > "$PROOF_DECLARATIONS/tasks.yaml"
@@ -90,26 +95,28 @@ test('generator caches committed byte edits and excluded paths but follows membe
   r.commit({});
   expect(rows().map((row) => row.task)).toEqual(['a', 'd']);
   expect(count()).toBe(4);
+  r.commit({ 'tests/a': '{"x":"real edit"}' });
+  rows();
+  expect(count()).toBe(5);
 });
 
 test('task names keep proof on byte edits, content wins, and why explains membership', () => {
   const names = { names: 'data/**' };
-  fixture(
-    {
-      inputs: { inner: [names], outer: ['run.sh', '$inner', '!data/skip*'] },
-      tasks: {
-        gate: { run: 'sh run.sh', inputs: ['$outer'] },
-        left: { run: 'sh run.sh', inputs: ['run.sh', names, 'data/b', '!data/skip*'] },
-        right: { run: 'sh run.sh', inputs: ['run.sh', 'data/b', names, '!data/skip*'] },
-      },
+  const left = { run: 'sh run.sh', inputs: ['run.sh', names, 'data/b', '!data/skip*'] };
+  const doc = {
+    inputs: { inner: [names], outer: ['run.sh', '$inner', '!data/skip*'] },
+    tasks: {
+      gate: { run: 'sh run.sh', inputs: ['$outer'] },
+      left,
+      right: { run: 'sh run.sh', inputs: ['run.sh', 'data/b', names, '!data/skip*'] },
     },
-    {
-      'data/a': 'real',
-      'data/b': 'real',
-      'data/skip': 'excluded',
-      'run.sh': 'test "$(cat data/a)" = real && test ! -e data/skip && cat data/a',
-    },
-  );
+  };
+  fixture(doc, {
+    'data/a': 'real',
+    'data/b': 'real',
+    'data/skip': 'excluded',
+    'run.sh': 'test "$(cat data/a)" = real && test ! -e data/skip && cat data/a',
+  });
   const run = cli('run');
   expect(run.code, run.out + run.err).toBe(0);
   expect(run.out).toContain('real');
@@ -118,8 +125,10 @@ test('task names keep proof on byte edits, content wins, and why explains member
   const edited = rows();
   expect(edited.map((row) => row.state)).toEqual(['PROVEN', 'RUN', 'RUN']);
   expect(edited[0]?.key).toBe(key as string);
-  expect(cli('why', 'gate').out).toContain('no inputs changed');
-  expect(cli('why', 'gate').out).not.toContain('data/skip');
+  const unchanged = cli('why', 'gate').out;
+  expect(unchanged).toContain('no inputs changed');
+  expect(unchanged).toContain('delivered keyed names data/a');
+  expect(unchanged).not.toContain('data/skip');
   function changed(expected: string[]) {
     const row = rows()[0];
     expect(row?.state).toBe('RUN');
@@ -140,6 +149,16 @@ test('task names keep proof on byte edits, content wins, and why explains member
   r.git('mv', 'data/c', 'data/d');
   r.commit({});
   changed(['removed file data/c', 'added file data/d']);
+  r.commit({
+    'proof.yaml': JSON.stringify({
+      version: 1,
+      project: 'names',
+      ...doc,
+      unkeyed: ['data/d'],
+      tasks: { ...doc.tasks, left: { ...left, keyed: ['data/d'] } },
+    }),
+  });
+  expect(cli('why', 'gate').out).toContain('now unkeyed data/d');
 });
 
 test('lint and historical check report unmatched names exactly like plain globs', () => {
