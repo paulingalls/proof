@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.45.2
+
+- A failed native process-table read during cleanup ends the run with exit 2, including
+  with `--jobs 1`, without publishing green.
+- On platforms other than macOS, runs refuse with exit 2 before starting any command.
+  Runs with nothing to execute still report proofs.
+
 ## 0.45.1
 
 - Refused runs take turns in arrival order for the shared core budget. Each admission

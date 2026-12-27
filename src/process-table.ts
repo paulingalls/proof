@@ -2,8 +2,13 @@ import { dlopen } from 'bun:ffi';
 
 type MemoryRow = { pid: number; parent: number; group: number; bytes: number };
 
+export function assertProcessTablePlatform() {
+  if (process.platform !== 'darwin')
+    throw new Error(`native process table: requires macOS, not ${process.platform}`);
+}
+
 function load() {
-  if (process.platform !== 'darwin') throw new Error('requires macOS');
+  assertProcessTablePlatform();
   const proc = dlopen('/usr/lib/libproc.dylib', {
     proc_listallpids: { args: ['ptr', 'i32'], returns: 'i32' },
     proc_pidinfo: { args: ['i32', 'i32', 'u64', 'ptr', 'i32'], returns: 'i32' },

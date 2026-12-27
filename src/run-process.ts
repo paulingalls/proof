@@ -1,6 +1,6 @@
 import { Capture, type LogIdentity } from './logs';
 import { signalProcess } from './process-signal';
-import { markedProcesses } from './process-table';
+import { assertProcessTablePlatform, markedProcesses } from './process-table';
 import { TaskMemories } from './task-memory';
 
 const originalParent = process.ppid;
@@ -88,6 +88,7 @@ export class RunProcesses {
       : undefined,
   ) {
     if (this.cancelled && !stopping) return { code: 1, signal: 'SIGKILL' as const };
+    assertProcessTablePlatform();
     const capture = identity ? new Capture(identity) : undefined;
     const marker = identity?.kind === 'tasks' ? crypto.randomUUID() : undefined;
     let child: ReturnType<typeof Bun.spawn> | undefined;
@@ -144,17 +145,20 @@ export class RunProcesses {
       completed = true;
       return { code, signal: child.signalCode, capture, budgetKilled, peak, cpuSeconds };
     } finally {
-      if (child && !completed) {
-        signalGroup(child.pid, 'SIGKILL');
-        await child.exited;
-        if (marker) killMarkedProcesses(marker);
-        while (signalGroup(child.pid, 0)) await Bun.sleep(10);
+      try {
+        if (child && !completed) {
+          signalGroup(child.pid, 'SIGKILL');
+          await child.exited;
+          if (marker) killMarkedProcesses(marker);
+          while (signalGroup(child.pid, 0)) await Bun.sleep(10);
+        }
+      } finally {
+        finishMemory?.();
+        clearTimeout(timer);
+        if (child) this.active.delete(child);
+        capture?.display();
+        if (!completed) capture?.finish(child ? 'incomplete' : 'green');
       }
-      finishMemory?.();
-      clearTimeout(timer);
-      if (child) this.active.delete(child);
-      capture?.display();
-      if (!completed) capture?.finish(child ? 'incomplete' : 'green');
     }
   }
 }
