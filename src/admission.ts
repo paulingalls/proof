@@ -42,3 +42,55 @@ export function admission(
   }
   return next;
 }
+
+type Active = {
+  id: string;
+  lane?: string;
+  done: Promise<void>;
+  ownsJob: boolean;
+  resume?: () => void;
+};
+
+export class Admissions {
+  readonly active = new Map<number, Active>();
+  private wake = () => {};
+  changed = Promise.resolve();
+  constructor(readonly jobs: number) {}
+  count() {
+    return [...this.active.values()].filter((entry) => entry.ownsJob).length;
+  }
+  listen() {
+    this.changed = new Promise<void>((resolve) => {
+      this.wake = resolve;
+    });
+  }
+  notify = () => this.wake();
+  entry(index: number) {
+    const entry = this.active.get(index);
+    if (!entry) throw new Error(`missing active task at ${index}`);
+    return entry;
+  }
+  suspend(index: number) {
+    if (this.jobs === 1) return;
+    this.entry(index).ownsJob = false;
+    this.notify();
+  }
+  async resume(index: number) {
+    const entry = this.entry(index);
+    if (entry.ownsJob) return;
+    await new Promise<void>((resolve) => {
+      entry.resume = resolve;
+      this.notify();
+    });
+  }
+  resumeReady(cancelled: boolean) {
+    for (const [, entry] of [...this.active].sort(([a], [b]) => a - b)) {
+      if (!entry.resume) continue;
+      if (this.count() >= this.jobs && !cancelled) break;
+      entry.ownsJob = true;
+      const resume = entry.resume;
+      entry.resume = undefined;
+      resume();
+    }
+  }
+}
