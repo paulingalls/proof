@@ -2,57 +2,8 @@ import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { alive, fixture, killGroup, preloaded, stop, task, until, wait } from './support/jobs';
-
-type Fixture = ReturnType<typeof fixture>;
-function seed(f: Fixture, id: string, samples: number[], seconds = 1) {
-  expect(f.repo.cli(['plan'], f.env).code).toBe(0);
-  const project = JSON.parse(readFileSync(join(f.repo.path, 'proof.yaml'), 'utf8')).project;
-  using db = new Database(join(f.env.PROOF_STATE_DIR, 'proof.db'));
-  db.exec('PRAGMA busy_timeout = 5000');
-  const insert = db.query(`INSERT INTO results
-    (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
-    VALUES (?, ?, 'history', 'green', ?, ?, 'host', 'commit', 0, ?)`);
-  for (const price of samples)
-    insert.run(project, id, seconds, seconds * price, new Date().toISOString());
-}
-function share(a: Fixture, b: Fixture, capacity: string) {
-  const declaration = JSON.parse(readFileSync(join(b.repo.path, 'proof.yaml'), 'utf8'));
-  b.repo.commit({ 'proof.yaml': JSON.stringify({ ...declaration, project: 'other' }) });
-  b.env.PROOF_STATE_DIR = a.env.PROOF_STATE_DIR;
-  return { ...a.env, PROOF_CPUS: capacity };
-}
-function launch(f: Fixture, env: Record<string, string>, ...args: string[]) {
-  const child = f.repo.spawnCli(['run', ...args], env);
-  let out = '';
-  const output = (async () => {
-    const decoder = new TextDecoder();
-    for await (const chunk of child.stdout) out += decoder.decode(chunk, { stream: true });
-    out += decoder.decode();
-  })();
-  const errors = new Response(child.stderr).text();
-  return {
-    child,
-    text: () => out,
-    async green() {
-      expect(await child.exited).toBe(0);
-      await output;
-      expect(await errors).toBe('');
-      return out;
-    },
-  };
-}
-function cleanupGroup(pid: number) {
-  try {
-    killGroup(pid);
-  } catch (error) {
-    // macOS cannot signal a group containing only zombies awaiting reaping.
-    if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
-  }
-}
-const hold = (id: string, price: string, claimed: string, capacity: number) =>
-  `core budget: holding ${id}; price ${price} cores; claimed ${claimed} of ${capacity} cores`;
-const command = (id: string) => `touch scratch/${id}; ${wait(`release-${id}`)}`;
+import { cleanupGroup, command, hold, launch, seed, share } from './support/budget';
+import { alive, fixture, preloaded, stop, task, until, wait } from './support/jobs';
 
 test('different repositories atomically share claims even at jobs=1 and report once per admission', async () => {
   const a = fixture({ a: task(command('a')) });

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.45.1
+
+- Refused runs take turns in arrival order for the shared core budget. Each admission
+  consumes a turn; dead runs and requests idle for two seconds stop blocking others.
+  Ordering applies among v0.45.1+ runs; v0.45.0 runs ignore the queue.
+- Long core-budget holds repeat about once a minute with current claimed cores and
+  identify when earlier runs are blocking admission.
+
 ## 0.45.0
 
 - Runs on one state directory atomically share estimated p90 task cores, including at

@@ -17,12 +17,14 @@ export function hostCapacity() {
 
 type Claim = { run: string; task: string; owner: number; pgid: number | null; price: number };
 
+type Waiter = { run: string; owner: number; requested: number };
+
 export class CoreBudget {
   private readonly db: Database;
   private readonly run = crypto.randomUUID();
   private readonly held = new Set<string>();
   private readonly prices = new Map<string, number>();
-  private reported = false;
+  private reportedAt: number | undefined;
 
   constructor(private readonly capacity: number) {
     const base = statePath();
@@ -33,6 +35,10 @@ export class CoreBudget {
         CREATE TABLE IF NOT EXISTS claims (
           run TEXT NOT NULL, task TEXT NOT NULL, owner INTEGER NOT NULL,
           pgid INTEGER, price REAL NOT NULL, PRIMARY KEY (run, task)
+        );
+        CREATE TABLE IF NOT EXISTS waiters (
+          sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
+          owner INTEGER NOT NULL, requested INTEGER NOT NULL
         )`);
     } catch (error) {
       this.db.close();
@@ -53,8 +59,10 @@ export class CoreBudget {
     if (this.owns(id)) return true;
     const price = this.prices.get(id) ?? 1;
     this.db.exec('BEGIN IMMEDIATE');
+    const now = Date.now();
     let claimed = 0;
     let admitted = false;
+    let earlier = 0;
     try {
       const claims = this.db.query<Claim, []>('SELECT * FROM claims').all();
       let count = 0;
@@ -69,11 +77,28 @@ export class CoreBudget {
           claimed += claim.price;
         }
       }
-      admitted = count === 0 || claimed + price <= this.capacity;
-      if (admitted)
+      const live: Waiter[] = [];
+      for (const waiter of this.db
+        .query<Waiter, []>('SELECT * FROM waiters ORDER BY sequence')
+        .all()) {
+        if (now - waiter.requested >= 2000 || !signalProcess(waiter.owner, 0))
+          this.db.query('DELETE FROM waiters WHERE run = ?').run(waiter.run);
+        else live.push(waiter);
+      }
+      const position = live.findIndex((waiter) => waiter.run === this.run);
+      earlier = position < 0 ? live.length : position;
+      admitted = earlier === 0 && (count === 0 || claimed + price <= this.capacity);
+      if (admitted) {
         this.db
           .query('INSERT INTO claims (run, task, owner, price) VALUES (?, ?, ?, ?)')
           .run(this.run, id, process.pid, price);
+        this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
+      } else {
+        this.db
+          .query(`INSERT INTO waiters (run, owner, requested) VALUES (?, ?, ?)
+            ON CONFLICT(run) DO UPDATE SET requested = excluded.requested`)
+          .run(this.run, process.pid, now);
+      }
       this.db.exec('COMMIT');
     } catch (error) {
       this.db.exec('ROLLBACK');
@@ -81,12 +106,12 @@ export class CoreBudget {
     }
     if (admitted) {
       this.held.add(id);
-      this.reported = false;
-    } else if (!this.reported) {
+      this.reportedAt = undefined;
+    } else if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
       console.log(
-        `core budget: holding ${id}; price ${price.toFixed(1)} cores; claimed ${claimed.toFixed(1)} of ${this.capacity} cores`,
+        `core budget: holding ${id}; price ${price.toFixed(1)} cores; claimed ${claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}`,
       );
-      this.reported = true;
+      this.reportedAt = now;
     }
     return admitted;
   }
@@ -112,6 +137,7 @@ export class CoreBudget {
   }
 
   close() {
+    this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
     this.db.close();
   }
 }
