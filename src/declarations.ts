@@ -4,6 +4,7 @@ import pkg from '../package.json';
 import { type Generator, generate } from './generate';
 import { dirtyPaths, type RefTree } from './git';
 import { filePatterns, resolveDelivered, resolveUnkeyed } from './unkeyed';
+import { workerDeclaration } from './worker-setup';
 import { refuseDuplicateKeys } from './yaml-keys';
 
 export type Input =
@@ -150,6 +151,50 @@ function linkList(value: unknown, label: string): string[] {
   ].sort();
 }
 
+export function declarationDocument(source: string, context: string, root: boolean) {
+  let parsed: unknown;
+  try {
+    parsed = Bun.YAML.parse(source);
+    refuseDuplicateKeys(source);
+  } catch (error) {
+    throw new Error(`${context}: ${error}`);
+  }
+  const doc = mapping(parsed, context);
+  fields(
+    doc,
+    root
+      ? [
+          'worker',
+          'generate',
+          'version',
+          'project',
+          'inputs',
+          'tasks',
+          'include',
+          'coverage',
+          'exempt',
+          'providers',
+          'lanes',
+          'dimensions',
+          'unkeyed',
+          'super-only',
+          'delivered',
+        ]
+      : ['inputs', 'tasks', 'unkeyed', 'super-only', 'delivered', 'exempt'],
+    context,
+  );
+  return doc;
+}
+
+export function workerRoot(tree: RefTree) {
+  const context = `ref '${tree.ref}' proof.yaml`;
+  const doc = declarationDocument(tree.read('proof.yaml'), context, true);
+  if (doc.version !== 1) throw new Error(`${context}: version must be 1`);
+  const project = text(doc.project, `${context} project`);
+  const worker = 'worker' in doc ? workerDeclaration(doc.worker, tree, context) : undefined;
+  return { project, worker };
+}
+
 export function declarations(tree: RefTree, working = false) {
   const sets = new Map<string, Input[]>();
   const tasks = new Map<string, Task>();
@@ -164,36 +209,7 @@ export function declarations(tree: RefTree, working = false) {
     return load(working ? readFileSync(path, 'utf8') : tree.read(path), context, root);
   }
   function load(source: string, context: string, root: boolean) {
-    let parsed: unknown;
-    try {
-      parsed = Bun.YAML.parse(source);
-      refuseDuplicateKeys(source);
-    } catch (error) {
-      throw new Error(`${context}: ${error}`);
-    }
-    const doc = mapping(parsed, context);
-    fields(
-      doc,
-      root
-        ? [
-            'generate',
-            'version',
-            'project',
-            'inputs',
-            'tasks',
-            'include',
-            'coverage',
-            'exempt',
-            'providers',
-            'lanes',
-            'dimensions',
-            'unkeyed',
-            'super-only',
-            'delivered',
-          ]
-        : ['inputs', 'tasks', 'unkeyed', 'super-only', 'delivered', 'exempt'],
-      context,
-    );
+    const doc = declarationDocument(source, context, root);
     for (const [path, value] of Object.entries(
       mapping('exempt' in doc ? doc.exempt : {}, `${context} exempt`),
     )) {
@@ -211,6 +227,7 @@ export function declarations(tree: RefTree, working = false) {
     if (root) {
       if (doc.version !== 1) throw new Error(`${context}: version must be 1`);
       text(doc.project, `${context} project`);
+      if ('worker' in doc) workerDeclaration(doc.worker, tree, context);
     }
     for (const [name, value] of Object.entries(
       mapping('inputs' in doc ? doc.inputs : {}, `${context} inputs`),

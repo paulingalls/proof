@@ -13,6 +13,10 @@ function git(...args: string[]) {
   return gitBytes(...args).toString();
 }
 
+export function gitDirectory() {
+  return git('rev-parse', '--absolute-git-dir').trim();
+}
+
 export function resolveRef(ref: string) {
   try {
     return git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`).trim();

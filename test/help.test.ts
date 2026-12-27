@@ -46,6 +46,7 @@ const declared = {
     'tasks',
     'include',
     'generate',
+    'worker',
     'coverage',
     'exempt',
     'providers',
@@ -217,4 +218,11 @@ test('run help describes shared core admission at every job count', () => {
   expect(out).toContain('including --jobs 1');
   expect(out).not.toContain('Above 1, host CPU');
   expect(out).toContain('PROOF_CPUS');
+});
+
+test('work help describes preparation before generation and retry after failure', () => {
+  const help = repo.cli(['work', '--help']).out;
+  expect(help).toContain('worker.setup');
+  expect(help).toContain('before generated declarations');
+  expect(help).toContain('retry after failure');
 });

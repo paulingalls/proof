@@ -334,13 +334,26 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   the posted key; local-only or uncertain results return their jobs. Per-task outcomes, not
   an aggregate run exit, finish jobs. `work --once` drains eligible work, exiting 0 for green,
   1 otherwise, or 2 for operational failures. Without it workers wait. Handled signals and
-  clean exit release unfinished claims. Killed-worker recovery and stale linked dependencies
-  are separate cards released with this one. `--wait` watches newly posted and found-open jobs, reports
+  clean exit release unfinished claims. Killed-worker recovery is a separate card released
+  with this one. `--wait` watches newly posted and found-open jobs, reports
   outcome/finishing host once each and unclaimed counts by exact platform list each minute,
   exits 0 for all green or 1 otherwise, and leaves jobs posted on interruption. Registry
   outcomes use `green`, `red`, `incomplete`; proof state still comes from `status --ref` and
   the existing result/proof store. Whoever can write to the store can have workers run a
   repository's commands at a commit. Worker execution follows through the same registry.
+
+  **Amendment, lead slate review, 2026-12-27 — checkout preparation:** root-only
+  `worker: {setup: <command>, inputs: [<patterns>]}` prepares a claimed commit before
+  includes and generated declarations are read. The command, ordered plain patterns/`!`
+  negations, and selected tracked paths, modes and contents form its identity. Each checkout
+  remembers only its current successful preparation; identical identities skip setup, while
+  changed commands, patterns or selected contents run it again. Without a worker declaration,
+  no setup runs. Unknown members, non-string/empty commands, projections, named sets, unmatched
+  patterns and empty selections are refused by work and lint with worker context. Setup
+  output follows generator logs: retained on failure, deleted on success. Before any attempt,
+  remove the previous success record because failure can leave partially changed dependencies.
+  A failing setup returns every claim, records no success or task result, runs no generated
+  declaration/provider/task code and exits 2 naming its retained log; the next start retries.
 
 ### The interface
 - **R16. The CLI** follows design §4.6:
