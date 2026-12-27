@@ -310,9 +310,28 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   contradictions, and release freshness ("every journey green at this tag" is a query).
   Ledger import dropped 2026-10-30: no current consumer needs it (the lead's reading; Paul may correct it).
 
+- **Amendment, 2026-12-27 — shared job registry beside R12–R15:** the shared Postgres
+  store also carries requests for workers to run repository tasks at a commit. Jobs record
+  project, commit, task, content key, eligible platforms, poster host/time, claim host/time,
+  outcome and finishing host/time. SQLite holds no jobs. The additive migration keeps schema
+  version 2 and permits existing schema-2 clients to keep reading/writing results.
+  `platforms` is a nonempty list of `darwin`/`linux` without repeats, scheduling only:
+  `platforms` never enters keys; R3 still keys selected declaration bytes. Without it tasks
+  run only where invoked and are never posted. `post` requires a shared store, a clean tree
+  and HEAD contained in a remote-tracking branch; missing/excluded/unreachable stores refuse
+  instead of falling back. It posts selected non-PROVEN tasks with plan's keys, at most one
+  open job per project/key (claimed is still open), and names skipped tasks and reasons.
+  Keyless selected platform tasks fail before inserts; keyed REFUSED tasks remain postable
+  in this asking-side increment. `--wait` watches newly posted and found-open jobs, reports
+  outcome/finishing host once each and unclaimed counts by exact platform list each minute,
+  exits 0 for all green or 1 otherwise, and leaves jobs posted on interruption. Registry
+  outcomes use `green`, `red`, `incomplete`; proof state still comes from `status --ref` and
+  the existing result/proof store. Whoever can write to the store can have workers run a
+  repository's commands at a commit. Worker execution follows through the same registry.
+
 ### The interface
 - **R16. The CLI** follows design §4.6:
-  - `plan`, `run`, `why`, `status --ref`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`, `doctor`
+  - `plan`, `run`, `why`, `status --ref`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`, `doctor`, `post [--set <name> | --tasks <id> ...] [--wait]`
   - `plan --json` is for wrappers and hooks
   - `why <task>` shows the key's parts and which inputs changed since the newest proof
   - `run` exits nonzero on red or interruption, not on undecidable alone: it runs in commit hooks, where the
@@ -342,12 +361,12 @@ The package has its own tests for its own behaviour, on synthetic repos it build
 
 ## 4. Non-goals
 
-- No remote execution in the core: `proof` runs where it is invoked. A repository may dispatch `proof run`
-  to another machine with its own tooling; the store carries the results and `status --ref` consumes them
-  (Paul, 2026-11-02). No build graph or CI caching service.
+- Local `run` executes where invoked. The shared registry now supports asking another host
+  to run eligible tasks, superseding the remote-execution non-goal of 2026-11-02.
+  `status --ref` still consumes proof from the existing store. No build graph or CI caching service.
   2026-12-27, Paul: "yes, card linux support. I realize this changes my original thought, but we have
   learned a lot since then"; "there would be a central registry where jobs would be posted ...
-  Basically a jobs system". This card adds Linux execution only; the registry follows in this sprint.
+  Basically a jobs system". Linux execution and the asking-side registry now ship; worker execution follows in this sprint.
   R6 remains unchanged: OS and CPU are not automatically keyed.
 - Not a Bazel/Nx replacement for builds: it decides and records test proof only.
 - No shadow mode. Paul chose to cut over directly, with R9's contested rule and R10's super backstop as the

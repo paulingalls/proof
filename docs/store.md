@@ -71,7 +71,7 @@ uses the existing result-bound contest marker, rendered as `contested: red at <c
 a later clean local green replaces it. Offline clones cannot learn unseen deletions.
 `flakes` excludes manual history; `stats` excludes manual result rows from run counts.
 
-Nothing is queued, replayed, or uploaded on reconnect. Local proofs are never
+Local result sharing queues, replays and uploads nothing on reconnect. Local proofs are never
 copied to Postgres retroactively. A missed share costs another run. Without a
 Postgres configuration, `plan`, `run` and `record` print no replica or sharing diagnostics.
 
@@ -345,3 +345,29 @@ if retaining every shared result matters. Keep the old volume until verified.
 Starting empty is also valid: initialize a fresh volume, update clients, and run
 doctor. Lost cache history costs reruns, not correctness. Local results are never
 uploaded retroactively, including after a host move.
+
+
+## Shared job registry
+
+Opening a shared store adds `jobs` in place in the existing schema transaction. Schema
+version stays 2; schema-2 clients such as v0.14.1 can still read and record results using
+syntax they understand. Older parsers do not accept the new `platforms` declaration field.
+SQLite replicas hold no jobs. Result/proof publication remains in the existing tables;
+finishing a job alone does not publish a proof.
+
+The registry records a decimal-string identity, project, commit, task, content key, platform
+list (JSON text), poster host and ISO posted time. Nullable claim host/time, outcome,
+finishing host/time carry the worker lifecycle. Outcome is `green`, `red` or `incomplete`;
+terminal rows require finishing host and time, while open rows carry neither. Open means
+outcome is NULL, including claimed jobs. A unique partial index on project/key prevents
+concurrent posters creating a second open job. Existing rows retain their identity, commit,
+platforms and poster; terminal attempts do not prevent a later post.
+
+`post` uses the shared store directly and refuses missing/excluded configuration or failed
+initialization/proof reads instead of falling back. Its local replica still supplies the
+existing local-red veto during proof decisions. Jobs are never copied to SQLite, replayed
+or cancelled on interruption. Losing Postgres loses pending requests as well as proof history.
+
+Whoever can write to the store can have workers run a repository's commands at a commit.
+Store writers must be trusted with that authority. This registry ships the asking side;
+workers extend the same job owner and publish proof through the existing result store.

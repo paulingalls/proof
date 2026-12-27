@@ -24,7 +24,6 @@ export async function initializeJobs(query: Query) {
     claim_host TEXT, claimed_at TEXT,
     outcome TEXT CHECK (outcome IN ('green', 'red', 'incomplete')),
     finishing_host TEXT, finished_at TEXT,
-    CHECK ((claim_host IS NULL) = (claimed_at IS NULL)),
     CHECK ((outcome IS NULL AND finishing_host IS NULL AND finished_at IS NULL) OR
       (outcome IS NOT NULL AND finishing_host IS NOT NULL AND finished_at IS NOT NULL))
   )`);

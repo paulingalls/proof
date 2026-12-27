@@ -170,6 +170,7 @@ tasks:
       - {imports-of: test/math.test.ts}
       - 'fixtures/**'
     sets: [commit, push]       # repository-owned task boundaries
+    platforms: [darwin, linux] # optional worker eligibility for proof post
     env: [CI]                  # caller env names passed into the sandbox
     links: [node_modules]      # untracked paths the sandbox links in
 coverage: ['src/**', 'scripts/**']
@@ -704,7 +705,25 @@ Both print the same usage and description; `proof run -h` also works. Every comm
 these help forms.
 
 `plan`, `run`, `why`, `status`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`,
-`doctor`, `rekey` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
+`doctor`, `rekey`, `post` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
+
+`proof post` asks a worker to run unproven tasks declaring `platforms`. The field accepts a
+nonempty list of `darwin` and/or `linux`, without repeats. It is scheduling metadata, never
+part of the declaration key; selected declaration file bytes still enter keys. Tasks without
+it run only where `proof run` is invoked. Posting requires a shared Postgres store, a clean
+tree and HEAD contained in a remote-tracking branch. It never runs the task locally.
+
+```sh
+proof post --set s
+proof post --tasks a b --wait
+proof status --ref HEAD
+```
+
+Use your repository's set and task names. Reposting finds the same open job for a project
+and key. `--wait` reports outcomes and finishing hosts, counts unclaimed jobs by platforms
+each minute, and exits 0 for all green or 1 for any other outcome. Interrupting leaves jobs
+available. Job completion alone does not publish proof; `status --ref` reads proof state.
+The asking side ships here; worker execution follows separately.
 
 `proof run` defaults to the machine’s `os.availableParallelism()` concurrent tasks.
 Use `proof run --jobs 2` to set a positive safe integer limit, or `proof run --jobs 1`
@@ -769,10 +788,14 @@ suite. The shape, using Docker and [Tailscale](https://tailscale.com):
    and `PROOF_STORE` ignores the list. See [project selection](docs/store.md#configure-clients-and-diagnose),
    including older-client and worktree behavior. Then run `bunx proof doctor` on each machine.
 
-If the store is unreachable, `proof` says so and uses that machine's own proofs; results recorded
+If the store is unreachable, proof-reading and execution commands say so and use that machine's own proofs;
+`post` refuses instead of falling back. Results recorded
 meanwhile aren't uploaded later. `invalidate` deletes locally but exits 2 if shared deletion cannot
 be confirmed, warning that the shared proof may survive. The store holds metadata only (task, key, outcome, host, timings, dimension hashes, declared
-dimension values), never logs or general command output. It's a cache: losing it costs re-runs, never correctness.
+dimension values), never logs or general command output. Losing the store costs re-runs and any pending job requests.
+
+**Trust boundary:** whoever can write to the shared store can have workers run a repository's
+commands at a commit. Give store write access only to principals trusted with that execution.
 
 ## How this repo uses proof
 
