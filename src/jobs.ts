@@ -136,6 +136,9 @@ export class Jobs {
   private async expire(query: Query, scope: string, values: string[]) {
     await query(
       `UPDATE jobs SET lease_lapses = lease_lapses + 1,
+       outcome = CASE WHEN lease_lapses >= 2 THEN 'incomplete' ELSE NULL END,
+       finishing_host = CASE WHEN lease_lapses >= 2 THEN claim_host ELSE NULL END,
+       finished_at = CASE WHEN lease_lapses >= 2 THEN clock_timestamp()::text ELSE NULL END,
        claim_host = NULL, claim_token = NULL, claimed_at = NULL, renewed_at = NULL
        WHERE ${scope} AND outcome IS NULL AND claim_token IS NOT NULL
        AND coalesce(renewed_at, claimed_at::timestamptz)
@@ -168,6 +171,7 @@ export class Jobs {
   }
 
   async read(ids: string[]) {
+    await this.expire(this.query, `id IN (${ids.map(() => '?').join(', ')})`, ids);
     const rows = await this.query<Job>(
       `SELECT ${columns} FROM jobs WHERE id IN (${ids.map(() => '?').join(', ')})`,
       ...ids,

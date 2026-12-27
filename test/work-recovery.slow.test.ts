@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { output, Postgres, waitFor } from './support/postgres';
 import { Repo } from './support/repo';
@@ -105,4 +106,28 @@ test('a killed worker lease is offered to a replacement after 90 seconds', async
   expect(result.code, result.err).toBe(0);
   expect(result.out.match(/finished job/g)).toHaveLength(1);
   expect(await f.sql`SELECT outcome FROM jobs`).toEqual([{ outcome: 'green' }]);
+});
+
+test('the third lapsed lease ends a waiting post as incomplete without fabricating results', async () => {
+  const f = await fixture();
+  const waiter = f.waiter();
+  const dead = new Set<number>();
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const worker = f.work();
+    const pids = await f.started(attempt);
+    const pid = pids.find((pid) => !dead.has(pid)) as number;
+    await kill(worker, pid);
+    dead.add(pid);
+    await f.age();
+  }
+  const result = await done(waiter);
+  expect(result.code, result.err).toBe(1);
+  expect(result.out.match(/finished job/g)).toHaveLength(1);
+  expect(result.out).toContain(`a incomplete on ${hostname()}`);
+  const [job] = await f.sql`SELECT outcome, finishing_host, finished_at FROM jobs`;
+  expect(job.outcome).toBe('incomplete');
+  expect(job.finishing_host).toBe(hostname());
+  expect(job.finished_at).toBeTruthy();
+  expect(await f.sql`SELECT * FROM results`).toHaveLength(0);
+  expect(await f.sql`SELECT * FROM proofs`).toHaveLength(0);
 });
