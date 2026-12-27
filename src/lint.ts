@@ -13,7 +13,7 @@ export function lint() {
         if (!pattern.startsWith('!') && matching(tree, pattern).next().done)
           findings.push(`task '${id}': unmatched input '${pattern}'`);
       } else {
-        if ('dotenv' in input) continue;
+        if ('dotenv' in input || 'generated' in input) continue;
         const path =
           'path' in input ? input.path : 'maestro' in input ? input.maestro : input['imports-of'];
         if (!tree.files.has(path)) findings.push(`task '${id}': missing input '${path}'`);

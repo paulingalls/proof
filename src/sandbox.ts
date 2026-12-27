@@ -241,9 +241,22 @@ export function inspectLinks(
 
 export class Sandbox {
   private readonly scratch = new Scratch('proof-sandbox-');
+  private declarations?: Scratch;
   readonly path = this.scratch.path;
   readonly root = realpathSync(this.path);
   private readonly files = new Map<string, { digest: string; executable: boolean } | undefined>();
+
+  materializeDeclarations(files: [string, string][]) {
+    this.declarations ??= new Scratch('proof-declarations-');
+    for (const [path, text] of files) {
+      if (isAbsolute(path) || path.split('/').some((part) => ['', '.', '..'].includes(part)))
+        throw new Error(`unsafe generated path '${path}'`);
+      const target = join(this.declarations.path, path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, text);
+    }
+    return this.declarations.path;
+  }
 
   materialize(
     selected: Set<string>,
@@ -452,11 +465,19 @@ export class Sandbox {
     }
   }
 
-  closeAsync() {
-    return this.scratch.closeAsync();
+  async closeAsync() {
+    try {
+      await this.scratch.closeAsync();
+    } finally {
+      await this.declarations?.closeAsync();
+    }
   }
 
   close() {
-    this.scratch.close();
+    try {
+      this.scratch.close();
+    } finally {
+      this.declarations?.close();
+    }
   }
 }

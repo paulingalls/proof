@@ -22,6 +22,8 @@ export async function why(args: string[]) {
     for (const [pattern, paths] of task.delivered ?? [])
       console.log(`delivered pattern ${pattern}: ${paths.length} files`);
     const parts = keyParts(task, new WorkingTree(view.tree, view.dirty));
+    for (const [path, hash] of parts.generated)
+      console.log(`delivered keyed generated file ${path} ${hash}`);
     for (const path of parts.names) console.log(`delivered keyed names ${path}`);
     for (const [path, mode, blob] of parts.files)
       console.log(`delivered keyed file ${path} ${mode} ${blob}`);
@@ -109,6 +111,14 @@ function compareParts(before: Parts, after: Parts, compareEnv: boolean) {
       ...parts.files.map(([path, mode, hash]) => [path, [mode, hash]] as [string, string[]]),
       ...parts.names.map((path) => [path, []] as [string, string[]]),
     ]);
+  const oldGenerated = new Map(before.generated);
+  const newGenerated = new Map(after.generated);
+  for (const path of [...new Set([...oldGenerated.keys(), ...newGenerated.keys()])].sort()) {
+    if (!oldGenerated.has(path)) differences.push(`added generated file ${path}`);
+    else if (!newGenerated.has(path)) differences.push(`removed generated file ${path}`);
+    else if (oldGenerated.get(path) !== newGenerated.get(path))
+      differences.push(`changed generated file ${path}`);
+  }
   const oldFiles = fileIdentities(before);
   const newFiles = fileIdentities(after);
   for (const path of [...new Set([...oldFiles.keys(), ...newFiles.keys()])].sort()) {

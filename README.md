@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.47.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.48.0"
 bunx proof --version
 ```
 
@@ -178,7 +178,7 @@ exempt:
 ```
 
 - **Inputs** are git paths or globs (`'!pattern'` excludes, quoted), names-only globs
-  (`{names: 'tests/**'}`), a JSON projection
+  (`{names: 'tests/**'}`), generated YAML (`{generated: 'tasks.yaml'}`), a JSON projection
   (`{path, json: [members]}`: only those members are keyed, so editing `scripts` in
   `package.json` above changes nothing), or `{imports-of: entry}`: the TypeScript import
   closure from that entry, omitting whole-statement `import type` and `export type` forms by default.
@@ -258,6 +258,26 @@ exempt:
   reports `no inputs changed`. Dirty edits RUN without publishing; `run --staged` can
   reuse proof. Sandboxes retain original bytes. Adopting this release invalidates pin
   readers once. Accepted risk: changed execution semantics retain greens until the fresh super.
+- **Read generated declarations.** A task input `{generated: 'tasks.yaml'}` matches relative
+  YAML paths written by root `generate` for the judged tree. The task receives only the matched
+  files, with original names and exact text, in `$PROOF_DECLARATIONS`, a directory outside its
+  checkout sandbox. This reuses the run's cached generator output; it does not generate again.
+  Names and whole-file text enter the key: comments and whitespace invalidate proof; unrelated
+  output and generator-source edits with identical matched text preserve it. For example:
+
+  ```yaml
+  tasks:
+    inspect:
+      run: cat "$PROOF_DECLARATIONS/tasks.yaml"
+      inputs: [{generated: tasks.yaml}]
+  ```
+
+  `proof run --jobs 1` prints that generated file. `run --staged` reads index output;
+  `check` and `status --ref` use the selected ref. Dirty generated output still blocks proof
+  publication, even when only an unmatched file differs. Without this input the task receives
+  no `PROOF_DECLARATIONS`. The form requires root `generate`, is forbidden in `generate.inputs`
+  (including named sets), and refuses unmatched, non-string, empty globs or extra members.
+  `why` names added, removed and changed generated paths.
 - **Generated declarations stay out of git.** Root `generate: {run, inputs, links?}` runs a
   generator in a sandbox containing its selected inputs from the judged tree. It writes included
   declarations (`inputs`, `tasks`, `unkeyed`, `super-only`, `delivered`, `exempt`) to the empty `$PROOF_DECLARATIONS`
@@ -575,7 +595,7 @@ keys or store records, so
 clones with different resource addresses can share proofs. Tasks without `needs: [stack]` receive
 none of its exports. Empty files preserve the existing lifecycle. See [the export rules](docs/commands.md#provider-environment)
 for names, conflicts and privacy. Included tasks use the root provider names;
-unknown names are declaration errors. `PROOF_TASK_ID` is also reserved in task `env`. `PROOF_LANE_SLOT` and `PROOF_RUN_PID` are reserved in task `env` and provider
+unknown names are declaration errors. `PROOF_TASK_ID` is also reserved in task `env`. `PROOF_DECLARATIONS`, `PROOF_LANE_SLOT` and `PROOF_RUN_PID` are reserved in task `env` and provider
 exports. `PROOF_LANES=ios=1 proof run --jobs 3` replaces the declared limit for that invocation;
 see [lane scheduling and failures](docs/commands.md#provider-environment) for details.
 

@@ -53,7 +53,7 @@ export async function rekey(args: string[]) {
     throw new Error('rekey requires a clean checkout at HEAD');
   }
   const tree = new RefTree('HEAD');
-  const { tasks, project } = declarations(tree);
+  const { tasks, project, generated } = declarations(tree);
   const { url, excluded } = storeConfig(project);
   if (excluded) console.error(excluded);
   const local = sqlite();
@@ -61,7 +61,7 @@ export async function rekey(args: string[]) {
   try {
     for (const backend of backends) await initialize(backend);
     const parts = new Map([...tasks].map(([id, task]) => [id, keyParts(task, tree)]));
-    const historical = historicalCarry(tree);
+    const historical = historicalCarry(tree, generated);
     const veto = new Map<string, Reason>();
     const reads = [];
     for (const backend of backends) {
@@ -209,7 +209,8 @@ type HistoricalRefusal =
   | 'input deleted'
   | 'input changed';
 
-function historicalCarry(tree: RefTree) {
+function historicalCarry(tree: RefTree, generated: [string, string][]) {
+  const currentOutput = new Map(generated);
   const history = new Map<
     string,
     { tree: RefTree; declarations: ReturnType<typeof declarations> } | HistoricalRefusal
@@ -254,6 +255,11 @@ function historicalCarry(tree: RefTree) {
         if (!b.mode || a.mode !== b.mode || a.blob !== b.blob)
           return { reason: 'input changed' as const };
       }
+      const oldOutput = new Map(old.declarations.generated);
+      if ((before.generated ?? []).some(([path]) => !currentOutput.has(path)))
+        return { reason: 'input deleted' as const };
+      if ((task.generated ?? []).some(([path, text]) => oldOutput.get(path) !== text))
+        return { reason: 'input changed' as const };
       const projected = {
         ...task,
         unkeyed: undefined,
