@@ -484,18 +484,21 @@ proof identity: slots, provider instances and limits do not change keys; changin
 whose bytes enter its key. Limits apply per `proof run`; separate invocations do not share
 capacity. Per-host locking across clones (design §4.11) remains a milestone Candidate.
 
-On macOS, after every task command ends, including completion, budget expiry and interruption,
-proof lists PIDs with `proc_listallpids`, reads their environments with
-`sysctl(KERN_PROCARGS2)`, and SIGKILLs processes carrying that command's
+On macOS and Linux, after every task command ends, including completion, budget expiry and
+interruption, proof enumerates processes and SIGKILLs those carrying that command's
 random, reserved `PROOF_TASK_ID` environment marker. It prints
 `killed <n> processes left by <task>` on stdout when the count is positive. Cleanup leaves the
 task outcome unchanged. The marker never enters keys or stored results. Providers receive no
-task marker: their detached resources live until `stop`. macOS hides other users' processes
-and some system or setuid descendants' environments; those processes can escape this cleanup.
-These native reads use Bun's built-in FFI and require macOS. There is no `ps` fallback.
-Unreadable or malformed per-PID replies are skipped because processes can exit or exec
-during a pass. Failed enumeration or failure to list and decode proof's own process
-exits 2 with a native process table diagnostic. Cleanup read failure prevents green publication.
+task marker: their detached resources live until `stop`. Both platforms can hide other users'
+and setuid descendants' environments; those processes can escape this cleanup.
+macOS uses Bun's built-in FFI: `proc_listallpids` and `sysctl(KERN_PROCARGS2)`. Unreadable or
+malformed per-PID replies are skipped for exit/exec races, preserving its native behaviour.
+Linux reads `/proc/<pid>/environ` as NUL-delimited entries and matches the entire marker entry.
+Processes that vanish mid-read and unreadable non-own environments are skipped. All other Linux
+read errors fail loudly. Neither backend runs `ps`. Failed enumeration or failure to read proof's
+own process exits 2 with a process table diagnostic; cleanup failure prevents green publication.
+Other platforms refuse before starting a command. OS and CPU do not enter keys automatically:
+a Linux green is reusable on a Mac unless the task declares a distinguishing dimension.
 A host-wide daemon a task starts and other tasks share (an `adb start-server`, say) inherits
 the marker and dies with the task that started it: start it from a provider without `stop` instead.
 
@@ -514,7 +517,8 @@ input bytes as usual.
 An optional `max-gb: 1` caps task RSS at one binary GB (2^30 bytes). It accepts positive
 whole numbers, has no default, and does not enter keys or change carry policy. A shared
 sampler runs once a second only while task commands run, reading parent, process group
-and resident bytes with one `proc_pidinfo(PROC_PIDTASKALLINFO)` call per PID. It spawns
+and resident bytes with `proc_pidinfo(PROC_PIDTASKALLINFO)` on macOS, or `/proc/<pid>/stat`
+and `VmRSS` in `/proc/<pid>/status` on Linux (kB converted to bytes). It spawns
 no subprocess. It sums process-group members and descendants and retains
 live tracked PIDs even after group changes or reparenting. Exceeding the cap takes the same
 SIGKILL, drain and marker cleanup path as timeout. The task records red, siblings continue,
@@ -526,7 +530,8 @@ Each executed task's result includes `; peak <n.n> GB; cores <n.n>` before diagn
 It describes the attempt whose log is printed, including on retries. It is the larger of
 the highest sampled total RSS and the child's `resourceUsage().maxRSS` in bytes (including
 waited grandchildren), so commands shorter than a sampling interval still report a peak.
-Proven, unreached and refused tasks have none. Use the printed peaks to choose caps.
+Peaks are printed, not stored, on every platform. Proven, unreached and refused tasks have none.
+Use the printed peaks to choose caps.
 Cores are that attempt's CPU seconds divided by its positive wall seconds, to one decimal.
 CPU covers the command and its waited descendants, excluding providers and Docker workloads
 outside that process tree. It measures CPU received, which may be below demand on a busy host.

@@ -118,7 +118,8 @@ Configuration environment:
 
 Supplied environment (not configuration switches):
   PROOF_TASK_ID: reserved random task-only cleanup marker; never keyed or stored.
-    When a task ends, proof kills marked processes macOS lets it see; outcomes unchanged.
+    When a task ends, proof kills marked processes macOS or Linux lets it see; outcomes unchanged.
+    Linux reads /proc; macOS uses native FFI. Other platforms refuse before execution (exit 2).
     Prints killed <n> processes left by <task>; hidden environments can escape.
     Providers are unmarked and their detached resources live until stop.
   PROOF_RUN_PID: proof process pid for provider start/stop; unavailable to tasks.

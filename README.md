@@ -622,14 +622,19 @@ survive a killed proof; their results can never be recorded, so the next allocat
 may delete their folder to make them fail rather than run on. Pid reuse can retain a dead
 folder until the reused pid exits.
 
-On macOS, proof also kills processes a task command left behind that escaped its process group
-(Playwright's `webServer`, for one); see [run output](docs/commands.md#provider-environment).
-Cleanup and memory sampling use macOS native process reads through Bun's built-in FFI;
-no `ps` subprocess runs. Other users' processes and some system or setuid descendants'
-environments are unreadable, so those descendants can escape marker cleanup.
-On platforms other than macOS, `proof run` refuses with exit 2 before starting any command;
-a run with nothing to execute still reports proofs. Failed process enumeration or an unreadable
-proof process fails loudly with exit 2; a cleanup read failure ends the run without publishing green.
+On macOS and Linux, proof also kills processes a task command left behind that escaped its
+process group (Playwright's `webServer`, for one); see [run output](docs/commands.md#provider-environment).
+macOS uses native process reads through Bun's built-in FFI. Linux reads parent and group from
+`/proc/<pid>/stat`, resident bytes from `status`, and task markers from `environ`; neither uses `ps`.
+Processes that exit mid-read and unreadable non-own environments are skipped. Other users' and
+setuid descendants' environments may be hidden, letting those descendants escape marker cleanup.
+Failed enumeration, unreadable proof process data, and other Linux read errors fail loudly with
+exit 2; a cleanup read failure prevents green publication. Every other platform refuses with exit 2
+before starting a command; a run with nothing to execute still reports proofs.
+
+OS and CPU are not automatically included in keys: a Linux green proves a task on a Mac too,
+unless the task declares a distinguishing [dimension](#declaring-tasks). Declare one when the result
+depends on the platform.
 
 Tasks may declare `timeout: 900` to limit the command to 900 seconds. The optional field
 accepts whole seconds from 1 to 2147483; without it there is no budget. Timing starts when
@@ -646,7 +651,8 @@ it uses the same kill, drain and escaped-process cleanup as timeout, recording r
 `killed at 1 GB cap; peak <n.n> GB`. Every executed task reports `; peak <n.n> GB`,
 including short commands: the peak is the larger of sampled task RSS and the child's
 `resourceUsage().maxRSS`, which includes waited grandchildren. Choose caps from these peaks.
-Proven, unreached and refused tasks print no peak. A failed sampler aborts the run with exit 2.
+Peaks are printed, not stored, on every platform. Proven, unreached and refused tasks print no peak.
+A failed sampler aborts the run with exit 2.
 Executed tasks also print `; cores <n.n>` after peak memory: recorded CPU seconds divided
 by that attempt's wall seconds. CPU includes waited descendants; providers and Docker
 workloads outside that process tree are excluded. Declare provider `cores` to include its
@@ -770,8 +776,8 @@ dimension values), never logs or general command output. It's a cache: losing it
 
 ## How this repo uses proof
 
-This repository declares four real tasks. `lint`, `typecheck` and `test-fast` belong to
-both `commit` and `push`; `test-slow` belongs to `push`. Each sandbox holds only the
+This repository declares five real tasks. `lint`, `typecheck` and `test-fast` belong to
+both `commit` and `push`; `test-slow` and `test-linux` belong to `push`. Each sandbox holds only the
 files its command reads. Coverage makes `proof lint` reject unowned source, script
 and test files.
 
@@ -792,15 +798,34 @@ bun --no-env-file src/cli.ts run --jobs 2 --set push
 ```
 
 A cold commit executes lint, typecheck and fast tests. Push reuses those staged proofs
-after commit and executes only slow tests; the next push reuses all four. A README-only
-commit runs no task. Editing `docs/store.md` selects slow tests because they execute its
+after commit and executes the host slow suite and Linux process-control suite; the next push
+reuses all five. A README-only commit runs no task. Editing `docs/store.md` selects slow tests because they execute its
 setup example. Test edits rerun lint and typecheck; fast and slow test inventories select
 their respective test task. The sprint gate retains `bun install --frozen-lockfile`.
 
-Both test scripts run under [`scripts/guarded`](scripts/guarded), which kills every
+The host test scripts run under [`scripts/guarded`](scripts/guarded), which kills every
 descendant on exit, timeout or memory cap. It is a repository script, not part of the
 package: proof's own suite spawns many `proof run` processes against synthetic
 repositories, and one runaway sweep is enough to exhaust a shared machine.
+
+The Linux gate requires Docker and builds a local image from `oven/bun:1.4.4` with git and procps
+once, then runs as the image's non-root user with no network. Run it from the repository root:
+
+```sh
+scripts/guarded --timeout 900 --max-gb 8 -- bun run test-linux
+```
+
+It mounts the current checkout (or proof's task sandbox) read-only, with state and temporary
+fixtures inside the container. Only the Linux, memory, timeout, orphan, jobs and task-cores files
+run there; macOS FFI fault injections stay on the host. That container has an init reaper. A
+first, short container without one runs the single case of a killed task process that nobody
+reaps, as on a worker whose PID 1 is not an init. Each container has a 4 GB memory limit with no
+extra swap and two CPUs, and they run one after the other. The runner's 780-second deadline
+reserves cleanup time inside the outer guard; independent container deadlines (120 and 700
+seconds) survive host runner loss. Normal exit, deadline and SIGINT/SIGTERM/SIGHUP remove its
+named containers after checking ownership labels and absence of a Compose project label. A later run reaps containers
+whose labelled host owner pid is dead. `PROOF_LINUX_DEADLINE_SECONDS` can shorten the host deadline
+for cleanup checks. `scripts/guarded` bounds host processes; the Linux runner bounds its container.
 
 ## How it was built
 

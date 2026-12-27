@@ -345,6 +345,10 @@ The package has its own tests for its own behaviour, on synthetic repos it build
 - No remote execution in the core: `proof` runs where it is invoked. A repository may dispatch `proof run`
   to another machine with its own tooling; the store carries the results and `status --ref` consumes them
   (Paul, 2026-11-02). No build graph or CI caching service.
+  2026-12-27, Paul: "yes, card linux support. I realize this changes my original thought, but we have
+  learned a lot since then"; "there would be a central registry where jobs would be posted ...
+  Basically a jobs system". This card adds Linux execution only; the registry follows in this sprint.
+  R6 remains unchanged: OS and CPU are not automatically keyed.
 - Not a Bazel/Nx replacement for builds: it decides and records test proof only.
 - No shadow mode. Paul chose to cut over directly, with R9's contested rule and R10's super backstop as the
   safety net.
