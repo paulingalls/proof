@@ -100,9 +100,18 @@ zeros, whitespace or exponent notation) or `os.availableParallelism()`.
 Runs sharing a state directory should use the same `PROOF_CPUS`.
 An invalid value exits 2 before work starts, even with an empty selection.
 
-A task starts when its price plus existing claims fits capacity. A task larger than
-capacity starts immediately when there are no claims and runs alone. Cheaper eligible
-tasks may pass a held task; a held `solo` task still blocks non-solo work.
+A refused run joins a shared queue in arrival order. Retries refresh its place; each
+successful task admission, including provider reacquisition, gives up that place. A later
+refusal joins the back. Earlier live waiters block other runs even when a later task would
+fit: free cores accumulate for the oldest waiter. Within that run, a cheaper eligible task
+may consume its turn; a held `solo` task still blocks non-solo work. A waiter lapses when
+its run dies or has not asked for two seconds, including after cancellation. Outstanding
+claims keep their separate process-liveness rules below. Ordering holds among v0.45.1+
+runs only; v0.45.0 runs ignore the queue.
+
+A task starts when no earlier run is waiting and its price plus existing claims fits
+capacity. A task larger than capacity starts when there are no claims and no earlier
+waiters, and runs alone.
 Jobs and lanes remain upper bounds. PROVEN tasks claim nothing.
 Provider starts and their detached or Docker resources claim no cores. Provider waits
 release task claims; the final RUN reacquires one before preparing or executing work.
@@ -112,9 +121,10 @@ in the task's detached group has exited.
 This budget estimates proof task demand; it does not measure unrelated host work or
 work inside Docker. It never samples host CPU load to decide admission.
 A hold prints `core budget: holding <task>; price <p> cores; claimed <c> of <capacity> cores`,
-with price and claimed cores to one decimal. A persistent hold prints once until a
-successful task admission, including reacquisition; provider starts and PROVEN skips
-do not reset reporting.
+with price and claimed cores to one decimal. When earlier waiters block admission it
+appends `; behind <n> earlier runs`. A persistent hold repeats about once a minute with
+current claimed cores. A successful task admission, including reacquisition, resets
+reporting; provider starts and PROVEN skips do not.
 
 `proof run --jobs 1` streams each task's combined stdout and stderr live to proof's stdout
 in declared execution order (also the default on a single-job machine). Task stdout and

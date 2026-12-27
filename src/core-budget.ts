@@ -24,7 +24,7 @@ export class CoreBudget {
   private readonly run = crypto.randomUUID();
   private readonly held = new Set<string>();
   private readonly prices = new Map<string, number>();
-  private reported = false;
+  private reportedAt: number | undefined;
 
   constructor(private readonly capacity: number) {
     const base = statePath();
@@ -59,6 +59,7 @@ export class CoreBudget {
     if (this.owns(id)) return true;
     const price = this.prices.get(id) ?? 1;
     this.db.exec('BEGIN IMMEDIATE');
+    const now = Date.now();
     let claimed = 0;
     let admitted = false;
     let earlier = 0;
@@ -76,7 +77,6 @@ export class CoreBudget {
           claimed += claim.price;
         }
       }
-      const now = Date.now();
       const live: Waiter[] = [];
       for (const waiter of this.db
         .query<Waiter, []>('SELECT * FROM waiters ORDER BY sequence')
@@ -106,12 +106,12 @@ export class CoreBudget {
     }
     if (admitted) {
       this.held.add(id);
-      this.reported = false;
-    } else if (!this.reported) {
+      this.reportedAt = undefined;
+    } else if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
       console.log(
         `core budget: holding ${id}; price ${price.toFixed(1)} cores; claimed ${claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}`,
       );
-      this.reported = true;
+      this.reportedAt = now;
     }
     return admitted;
   }
