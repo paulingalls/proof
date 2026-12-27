@@ -406,7 +406,10 @@ test('wait fails loudly on a disappeared job or registry read failure', async ()
   }
 });
 
-test('a completion without terminal metadata cannot produce a successful wait', async () => {
+test.each([
+  'finishing host',
+  'finishing time',
+])('a completion missing its %s cannot produce a successful wait', async (missing) => {
   const { repo, sql, env } = await setup({ a: task(['linux']), b: task(['linux']) });
   const waiter = watch(repo, ['post', '--wait'], env);
   try {
@@ -414,11 +417,11 @@ test('a completion without terminal metadata cannot produce a successful wait', 
       async () =>
         waiter.text().includes('posted job') && (await sql`SELECT * FROM jobs`).length === 2,
     );
-    try {
-      await sql`UPDATE jobs SET outcome = 'green' WHERE task = 'a'`;
-    } catch {
-      /* Arrange a malformed worker completion; the registry must reject it. */
-    }
+    await expect(
+      sql`UPDATE jobs SET outcome = 'green',
+        finishing_host = ${missing === 'finishing host' ? null : 'worker'},
+        finished_at = ${missing === 'finishing time' ? null : 'now'} WHERE task = 'a'`,
+    ).rejects.toThrow('jobs_check');
     await sql`UPDATE jobs SET outcome = 'green', finishing_host = 'worker', finished_at = 'now' WHERE task = 'b'`;
     await waitFor(async () => waiter.text().includes('b green on worker'));
     expect(waiter.text()).not.toContain('a green');
