@@ -1,9 +1,36 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 let root: string | undefined;
+
+function selectRoot() {
+  const temporary = tmpdir();
+  if (process.platform !== 'darwin') return temporary;
+  const folder = (name: string) => {
+    const result = Bun.spawnSync(['/usr/bin/getconf', name]);
+    const path = result.stdout.toString().trim();
+    if (result.exitCode !== 0 || !path)
+      throw new Error(
+        `getconf ${name} failed: ${result.stderr.toString().trim() || 'empty output'}`,
+      );
+    return path;
+  };
+  const managed = folder('DARWIN_USER_TEMP_DIR');
+  const cache = folder('DARWIN_USER_CACHE_DIR');
+  return [managed, '/tmp'].some((path) => realpathSync(path) === realpathSync(temporary))
+    ? cache
+    : temporary;
+}
 
 function remove(path: string) {
   rmSync(path, { recursive: true, force: true });
@@ -57,8 +84,8 @@ export class Scratch {
 
   constructor(prefix: 'proof-sandbox-' | 'proof-declarations-') {
     if (root === undefined) {
-      root = tmpdir();
-      reap(root);
+      root = selectRoot();
+      for (const directory of new Set([root, tmpdir()])) reap(directory);
     }
     this.path = mkdtempSync(join(root, prefix));
     writeFileSync(`${this.path}.owner`, String(process.pid));
