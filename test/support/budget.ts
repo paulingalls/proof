@@ -1,8 +1,8 @@
 import { Database } from 'bun:sqlite';
 import { expect } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type fixture, killGroup, wait } from './jobs';
+import { type fixture, killGroup, preloaded, wait } from './jobs';
 
 type Fixture = ReturnType<typeof fixture>;
 export function seed(f: Fixture, id: string, samples: number[], seconds = 1) {
@@ -53,3 +53,37 @@ export function cleanupGroup(pid: number) {
 export const hold = (id: string, price: string, claimed: string, capacity: number) =>
   `core budget: holding ${id}; price ${price} cores; claimed ${claimed} of ${capacity} cores`;
 export const command = (id: string) => `touch scratch/${id}; ${wait(`release-${id}`)}`;
+
+export function observed(f: ReturnType<typeof fixture>, capacity: string) {
+  f.env = { ...f.env, PROOF_CPUS: capacity } as typeof f.env;
+  const clock = join(f.directory(), 'clock');
+  const calls = join(f.directory(), 'calls');
+  writeFileSync(clock, '0');
+  writeFileSync(calls, '');
+  const running = preloaded(
+    f,
+    `
+    import { CoreBudget } from ${JSON.stringify(new URL('../../src/core-budget.ts', import.meta.url).pathname)};
+    import { readFileSync, appendFileSync } from 'node:fs';
+    const claim = CoreBudget.prototype.claim;
+    CoreBudget.prototype.claim = function(id) {
+      const offset = Number(readFileSync(${JSON.stringify(clock)}, 'utf8'));
+      const now = Date.now;
+      let admitted;
+      try {
+        Date.now = () => now() + offset;
+        admitted = claim.call(this, id);
+        return admitted;
+      } finally {
+        Date.now = now;
+        appendFileSync(${JSON.stringify(calls)}, offset + ':' + admitted + '\\n');
+      }
+    };
+  `,
+  );
+  return {
+    ...running,
+    offset: (value: number) => writeFileSync(clock, String(value)),
+    calls: () => readFileSync(calls, 'utf8').trim().split('\n'),
+  };
+}
