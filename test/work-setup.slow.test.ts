@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { Postgres } from './support/postgres';
 import { Repo } from './support/repo';
@@ -128,5 +128,114 @@ YAML
       { outcome: 'green' },
       { outcome: 'green' },
     ]);
+  });
+  test('remembers only the latest setup identity: tracked bytes, ordered patterns and negations', async () => {
+    const worker = { setup: setupCommand, inputs: ['dep*', '!dep-excluded'] };
+    const tasks = { a: task('true', ['input', 'dep-excluded']) };
+    const f = await fixture({ worker, tasks }, { 'dep-excluded': 'first' });
+    async function run(files: Record<string, string>, count: number) {
+      f.poster.commit(files);
+      f.post();
+      const result = f.work();
+      expect(result.code, result.err + result.out).toBe(0);
+      expect(bytes(f.worker, '.prepared/count')).toBe('setup\n'.repeat(count));
+      expect(await f.sql`SELECT outcome FROM jobs WHERE outcome IS DISTINCT FROM 'green'`).toEqual(
+        [],
+      );
+    }
+    await run({ input: 'A' }, 1);
+    await run({ dependency: 'new', input: 'B' }, 2);
+    await run({ 'dep-excluded': 'second' }, 2);
+    await run({ dependency: 'old', input: 'D' }, 3);
+    await run(
+      { 'proof.yaml': document({ ...worker, inputs: ['dependency'] }, { tasks }), input: 'E' },
+      4,
+    );
+  });
+
+  test('a command-only edit prepares again for a previously unproven task', async () => {
+    const tasks = {
+      a: task(),
+      b: { ...task('test "$(cat .prepared/value)" = replacement'), links: ['.prepared'] },
+    };
+    const f = await fixture({ tasks });
+    f.post('--tasks', 'a');
+    expect(f.work().code).toBe(0);
+    f.poster.commit({
+      'proof.yaml': document(
+        { setup: `${setupCommand}; echo replacement > .prepared/value`, inputs: ['dependency'] },
+        { tasks },
+      ),
+    });
+    f.post('--tasks', 'b');
+    const result = f.work();
+    expect(result.code, result.err + result.out).toBe(0);
+    expect(bytes(f.worker, '.prepared/count')).toBe('setup\nsetup\n');
+    expect(bytes(f.worker, '.prepared/value')).toBe('replacement\n');
+    expect(await f.sql`SELECT outcome FROM jobs`).toEqual([
+      { outcome: 'green' },
+      { outcome: 'green' },
+    ]);
+  });
+
+  test('failed setup retains its log, releases every claim and invalidates old preparation before retry', async () => {
+    const f = await fixture();
+    const control = join(f.source.path, '.git');
+    const flag = join(control, 'fail');
+    const markers = ['generator', 'provider', 'a', 'b'].map((name) => join(control, name));
+    const worker = {
+      setup: `${setupCommand}; echo setup-out; echo setup-err >&2; test ! -f '${flag}'`,
+      inputs: ['dependency'],
+    };
+    const extra = {
+      tasks: Object.fromEntries(
+        ['a', 'b'].map((id) => [id, { ...task(`touch '${control}/${id}'`), needs: ['service'] }]),
+      ),
+      providers: { service: { start: `touch '${control}/provider'` } },
+      generate: {
+        run: `touch '${control}/generator'; echo '{}' > "$PROOF_DECLARATIONS/empty.yaml"`,
+        inputs: ['input'],
+      },
+    };
+    f.poster.commit({ 'proof.yaml': document(worker, extra) });
+    f.post('--tasks', 'a');
+    expect(f.work().code).toBe(0);
+    f.source.write('.git/fail', 'fail');
+    const failedCommit = f.poster.commit({ dependency: 'broken', input: 'Y' });
+    f.post();
+    for (const marker of markers) rmSync(marker, { force: true });
+    const failed = f.work();
+    expect(failed.code).toBe(2);
+    expect(failed.err).toContain('worker setup');
+    const log = failed.err.match(/; log: (.+)/)?.[1] as string;
+    expect(existsSync(log)).toBe(true);
+    expect(readFileSync(log, 'utf8')).toContain('setup-out');
+    expect(readFileSync(log, 'utf8')).toContain('setup-err');
+    expect(
+      await f.sql`SELECT claim_host, claim_token, claimed_at, outcome FROM jobs WHERE outcome IS NULL`,
+    ).toEqual([
+      { claim_host: null, claim_token: null, claimed_at: null, outcome: null },
+      { claim_host: null, claim_token: null, claimed_at: null, outcome: null },
+    ]);
+    expect(await f.sql`SELECT * FROM results WHERE "commit" = ${failedCommit}`).toEqual([]);
+    for (const marker of markers) expect(existsSync(marker)).toBe(false);
+    // Hold Y out of eligibility so the next attempt must visit the old X identity.
+    const foreign = process.platform === 'darwin' ? 'linux' : 'darwin';
+    await f.sql`UPDATE jobs SET platforms = ${JSON.stringify([foreign])} WHERE outcome IS NULL`;
+    f.poster.commit({ dependency: 'old', input: 'X-again' });
+    f.post();
+    for (const marker of markers) rmSync(marker, { force: true });
+    const old = f.work();
+    expect(old.code, old.out + old.err).toBe(2);
+    for (const marker of markers) expect(existsSync(marker)).toBe(false);
+    rmSync(flag);
+    const retry = f.work();
+    expect(retry.code, retry.err + retry.out).toBe(0);
+    expect(bytes(f.worker, '.prepared/count')).toBe('setup\n'.repeat(4));
+    await f.sql`UPDATE jobs SET platforms = ${JSON.stringify([process.platform])} WHERE outcome IS NULL`;
+    expect(f.work().code).toBe(0);
+    expect(await f.sql`SELECT outcome FROM jobs WHERE outcome IS DISTINCT FROM 'green'`).toEqual(
+      [],
+    );
   });
 });
