@@ -128,7 +128,7 @@ for (const unset of [false, true]) {
       expect(owner).toBe(String(child.pid));
       expect([existsSync(path), existsSync(`${path}.owner`)]).toEqual([false, false]);
       for (const { path, live } of planted)
-        expect([existsSync(path), existsSync(`${path}.owner`)]).toEqual([live, live]);
+        expect([existsSync(path), existsSync(`${path}.owner`)], path).toEqual([live, live]);
     } finally {
       for (const { path } of planted) {
         rmSync(path, { recursive: true, force: true });
@@ -159,6 +159,6 @@ Bun.spawnSync = function(command, ...args) {
   });
   expect(result.err).toContain('injected getconf failure');
   expect(result.code).not.toBe(0);
-  expect(result.err).toContain('getconf');
+  expect(result.err).toContain('getconf DARWIN_USER_TEMP_DIR failed: lookup failed');
   expect(f.has('ran')).toBe(false);
 });
