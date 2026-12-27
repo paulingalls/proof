@@ -135,6 +135,8 @@ export class RunProcesses {
       if (marker) {
         const count = killMarkedProcesses(marker);
         if (count) console.log(`killed ${count} processes left by ${identity?.task}`);
+        // A member that dropped the marker would otherwise hold the run until it exits by itself.
+        signalGroup(child.pid, 'SIGKILL');
         while (signalGroup(child.pid, 0)) await Bun.sleep(10);
       }
       if (!usage) throw new Error(`resource usage unavailable for ${identity?.task ?? command}`);
