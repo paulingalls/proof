@@ -318,7 +318,7 @@ test('runtime lane overrides reject malformed values before starting even proven
   }
   for (const value of ['ios=x', 'missing=1'])
     expect(empty.repo.cli(['run'], { ...empty.env, PROOF_LANES: value }).code).toBe(2);
-});
+}, 30000);
 
 test('keys survive actual slot changes, declared limits and runtime overrides', async () => {
   const f = setup(

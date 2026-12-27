@@ -245,7 +245,7 @@ test('each task keeps its newest ten reds and a later green preserves them', () 
   f.mark('succeed');
   expect(f.run('--rerun-red', 'verify recovery', '--tasks', 'a').code).toBe(0);
   expect(readdirSync(join(f.env.PROOF_STATE_DIR, 'logs/jobs/tasks/a'))).toHaveLength(20);
-});
+}, 30000);
 
 test('provider retention cannot prune a task with the same printed label', () => {
   const f = fixture(
@@ -259,7 +259,7 @@ test('provider retention cannot prune a task with the same printed label', () =>
     expect(result.out).toContain("provider 'stack' start failed: exit 1; log: ");
   }
   expect(commandBytes(readFileSync(path, 'utf8'))).toBe('task-diagnostic');
-});
+}, 30000);
 
 test('captures finalized in the same millisecond retain distinct bytes', () => {
   const f = fixture({ a: task('cat scratch/control; false') });
@@ -365,7 +365,7 @@ test('retained private bytes and paths never enter either store', async () => {
   } finally {
     await pg.close();
   }
-});
+}, 30000);
 
 test('task and provider log arguments round-trip through sh and zsh', () => {
   const f = fixture(

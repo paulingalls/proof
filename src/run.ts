@@ -1,9 +1,9 @@
 import { availableParallelism } from 'node:os';
 import { Admissions, admission } from './admission';
 import { BlobPool } from './blob-pool';
+import { CoreBudget, hostCapacity } from './core-budget';
 import { declarations, selectTasks } from './declarations';
 import { RefTree, resolveRef } from './git';
-import { HostCpu, hostCapacity } from './host-cpu';
 import { key } from './key';
 import { Lanes } from './lanes';
 import { currentTree, decide, inspectTaskLinks, renderDecision, Since } from './plan';
@@ -97,7 +97,11 @@ export async function run(args: string[]) {
       .join(', ') + (notRecorded ? `, not recorded ${notRecorded}` : '');
   let failed = false;
   let logFailed = false;
-  const processes = new RunProcesses();
+  let budget: CoreBudget | undefined;
+  const processes = new RunProcesses((id, pid) => {
+    if (!budget) throw new Error('core budget is not open');
+    budget.bind(id, pid);
+  });
   const pool = new BlobPool();
   const providers = new Providers(
     async (command, stopping, name, environment) => {
@@ -147,9 +151,8 @@ export async function run(args: string[]) {
     selected.providers,
   );
   const providerMismatches = new Map<string, string>();
-  let cpu: HostCpu | undefined;
   try {
-    if (jobs > 1) cpu = new HostCpu(capacity);
+    budget = new CoreBudget(capacity);
     console.log(`run: ${ids.length} tasks, jobs ${jobs}`);
     const preview = new Map<string, string>();
     const initial = selected;
@@ -171,7 +174,6 @@ export async function run(args: string[]) {
         since,
         rerunReason,
       );
-      cpu?.check();
       preview.set(id, renderDecision(row));
       console.log(renderDecision(row));
       if (!fresh && row.state === 'RUN' && !task.needs?.length) {
@@ -208,7 +210,9 @@ export async function run(args: string[]) {
         );
     }
     const today = localDay(new Date());
-    const prices = pricesFor((await store.history(initial.project, today, today)).results);
+    const history = (await store.history(initial.project, today, today)).results;
+    const prices = pricesFor(history);
+    budget.history(history);
     const longest = Math.max(0, ...prices.values());
     const unfinished = new Set(ids);
     const startProvider: Providers['start'] = (name, declaration, slot) => {
@@ -226,7 +230,7 @@ export async function run(args: string[]) {
     const runningNeeds = new Map<string, Set<string>>();
     const summaries: string[][] = [];
     const pending = ids.map((id, index) => ({ index, id, lane: initial.tasks.get(id)?.lane }));
-    const admissions = new Admissions(jobs);
+    const admissions = new Admissions(jobs, budget);
     const active = admissions.active;
     const jobCount = () => admissions.count();
     const notify = admissions.notify;
@@ -269,7 +273,7 @@ export async function run(args: string[]) {
           fail: () => {
             failed = true;
           },
-        });
+        }).finally(() => budget?.release(id));
         if (result) {
           if (result.gaps?.length) gaps.set(id, result.gaps);
           counts[result.outcome]++;
@@ -298,13 +302,12 @@ export async function run(args: string[]) {
     while (pending.length || active.size || starting) {
       admissions.listen();
       try {
-        cpu?.check();
         processes.memory.check();
+        admissions.resumeReady(processes.cancelled);
       } catch (error) {
         fatal ??= { error };
         processes.abort();
       }
-      admissions.resumeReady(processes.cancelled);
       let gated = false;
       const excluded = new Set<string>();
       try {
@@ -326,11 +329,6 @@ export async function run(args: string[]) {
           if (next < 0) break;
           const candidate = pending[next] as (typeof pending)[number];
           const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
-          if (!proven && cpu && !cpu.permits(active.size)) {
-            cpu.reportHold(candidate.id, active.size);
-            gated = true;
-            break;
-          }
           if (
             jobs > 1 &&
             !processes.cancelled &&
@@ -349,7 +347,6 @@ export async function run(args: string[]) {
               if (!starting && !providers.startingUnlaned()) {
                 const provider = selected.providers.get(waiting);
                 if (!provider) throw new Error(`unknown provider '${waiting}'`);
-                cpu?.admitted();
                 starting = startProvider(waiting, provider)
                   .then(
                     () => {},
@@ -366,8 +363,12 @@ export async function run(args: string[]) {
               continue;
             }
           }
+          if (!proven && !processes.cancelled && !budget.claim(candidate.id)) {
+            gated = true;
+            excluded.add(candidate.id);
+            continue;
+          }
           const entry = pending.splice(next, 1)[0] as (typeof pending)[number];
-          if (!proven) cpu?.admitted();
           const running = {
             id: entry.id,
             lane: entry.lane,
@@ -384,20 +385,17 @@ export async function run(args: string[]) {
         fatal ??= { error };
         processes.abort();
       }
-      if (!active.size && !starting) break;
+      if (!active.size && !starting && !gated) break;
       await Promise.race([
         admissions.changed,
         ...(starting ? [starting] : []),
         ...[...active.values()].map((entry) => entry.done),
-        ...(gated && cpu ? [cpu.next] : []),
-        ...(cpu && !fatal ? [cpu.failure] : []),
+        Bun.sleep(100),
         ...(!fatal ? [processes.memory.failure] : []),
       ]);
     }
     if (jobs > 1) summary.push(...summaries.flat());
-    cpu?.close();
     if (fatal) throw fatal.error;
-    cpu?.check();
     processes.memory.check();
     await store.skip(initial.project, skipped);
     await providers.stopExcept(new Set());
@@ -434,7 +432,7 @@ export async function run(args: string[]) {
     }
     throw error;
   } finally {
-    cpu?.close();
+    budget?.close();
     try {
       await store.close();
     } finally {

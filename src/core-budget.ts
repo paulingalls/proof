@@ -1,0 +1,117 @@
+import { Database } from 'bun:sqlite';
+import { mkdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+import { join } from 'node:path';
+import { statePath } from './config';
+import { signalProcess } from './process-signal';
+import { cores } from './timing';
+
+export function hostCapacity() {
+  const value = process.env.PROOF_CPUS;
+  if (value === undefined) return availableParallelism();
+  const capacity = Number(value);
+  if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(capacity))
+    throw new Error('PROOF_CPUS must be a positive safe integer');
+  return capacity;
+}
+
+type Claim = { run: string; task: string; owner: number; pgid: number | null; price: number };
+
+export class CoreBudget {
+  private readonly db: Database;
+  private readonly run = crypto.randomUUID();
+  private readonly held = new Set<string>();
+  private readonly prices = new Map<string, number>();
+  private reported = false;
+
+  constructor(private readonly capacity: number) {
+    const base = statePath();
+    mkdirSync(base, { recursive: true });
+    this.db = new Database(join(base, 'core-budget.db'));
+    try {
+      this.db.exec(`PRAGMA busy_timeout = 5000;
+        CREATE TABLE IF NOT EXISTS claims (
+          run TEXT NOT NULL, task TEXT NOT NULL, owner INTEGER NOT NULL,
+          pgid INTEGER, price REAL NOT NULL, PRIMARY KEY (run, task)
+        )`);
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  history(rows: Parameters<typeof cores>[0]) {
+    for (const id of new Set(rows.map((row) => row.task)))
+      this.prices.set(id, Math.max(0.1, cores(rows.filter((row) => row.task === id)) ?? 1));
+  }
+
+  owns(id: string) {
+    return this.held.has(id);
+  }
+
+  claim(id: string) {
+    if (this.owns(id)) return true;
+    const price = this.prices.get(id) ?? 1;
+    this.db.exec('BEGIN IMMEDIATE');
+    let claimed = 0;
+    let admitted = false;
+    try {
+      const claims = this.db.query<Claim, []>('SELECT * FROM claims').all();
+      let count = 0;
+      for (const claim of claims) {
+        if (
+          !signalProcess(claim.owner, 0) &&
+          (claim.pgid === null || !signalProcess(-claim.pgid, 0))
+        ) {
+          this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(claim.run, claim.task);
+        } else {
+          count++;
+          claimed += claim.price;
+        }
+      }
+      admitted = count === 0 || claimed + price <= this.capacity;
+      if (admitted)
+        this.db
+          .query('INSERT INTO claims (run, task, owner, price) VALUES (?, ?, ?, ?)')
+          .run(this.run, id, process.pid, price);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+    if (admitted) {
+      this.held.add(id);
+      this.reported = false;
+    } else if (!this.reported) {
+      console.log(
+        `core budget: holding ${id}; price ${price.toFixed(1)} cores; claimed ${claimed.toFixed(1)} of ${this.capacity} cores`,
+      );
+      this.reported = true;
+    }
+    return admitted;
+  }
+
+  bind(id: string, pgid: number) {
+    if (
+      this.db.query('UPDATE claims SET pgid = ? WHERE run = ? AND task = ?').run(pgid, this.run, id)
+        .changes !== 1
+    )
+      throw new Error(`missing core claim for '${id}'`);
+  }
+
+  release(id: string) {
+    if (!this.owns(id)) return;
+    const claim = this.db
+      .query<Claim, [string, string]>('SELECT * FROM claims WHERE run = ? AND task = ?')
+      .get(this.run, id);
+    if (!claim) throw new Error(`missing core claim for '${id}'`);
+    if (claim.pgid !== null && signalProcess(-claim.pgid, 0))
+      throw new Error(`task group ${claim.pgid} still holds core claim for '${id}'`);
+    this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(this.run, id);
+    this.held.delete(id);
+  }
+
+  close() {
+    this.db.close();
+  }
+}

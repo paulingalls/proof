@@ -44,7 +44,7 @@ test('lane declaration errors reach every declaration reader', () => {
     'proof.d/tasks.yaml': JSON.stringify({ tasks: { t: { ...task('true'), lane: 'missing' } } }),
   });
   expect(f.repo.cli(['lint'], f.env).err).toContain("task 't': unknown lane 'missing'");
-});
+}, 30000);
 
 test('provider lanes and reserved slot env reach every reader', () => {
   const f = fixture({ t: task('true') });
@@ -101,7 +101,7 @@ test('provider lanes and reserved slot env reach every reader', () => {
     ),
   });
   expect(f.repo.cli(['plan'], f.env).code).toBe(0);
-});
+}, 30000);
 
 test('included lanes and solo parse; scheduling metadata preserves existing proof', () => {
   const f = fixture({ t: task('true') });

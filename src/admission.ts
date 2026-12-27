@@ -1,3 +1,4 @@
+import type { CoreBudget } from './core-budget';
 import type { Lanes } from './lanes';
 
 type Pending = { index: number; id: string; lane?: string };
@@ -13,7 +14,7 @@ export function admission(
 ) {
   if (active.some(({ lane }) => lane === 'solo')) return -1;
   const solo = pending.findIndex(({ lane }) => lane === 'solo');
-  if (solo >= 0) return active.length ? -1 : solo;
+  if (solo >= 0) return active.length || excluded.has((pending[solo] as Pending).id) ? -1 : solo;
   const seconds = (entry: Pending) => prices.get(entry.id) ?? longest;
   const work = new Map<string | undefined, number>();
   for (const entry of pending) {
@@ -55,7 +56,10 @@ export class Admissions {
   readonly active = new Map<number, Active>();
   private wake = () => {};
   changed = Promise.resolve();
-  constructor(readonly jobs: number) {}
+  constructor(
+    readonly jobs: number,
+    private readonly budget: CoreBudget,
+  ) {}
   count() {
     return [...this.active.values()].filter((entry) => entry.ownsJob).length;
   }
@@ -71,13 +75,14 @@ export class Admissions {
     return entry;
   }
   suspend(index: number) {
+    this.budget.release(this.entry(index).id);
     if (this.jobs === 1) return;
     this.entry(index).ownsJob = false;
     this.notify();
   }
   async resume(index: number) {
     const entry = this.entry(index);
-    if (entry.ownsJob) return;
+    if (entry.ownsJob && this.budget.owns(entry.id)) return;
     await new Promise<void>((resolve) => {
       entry.resume = resolve;
       this.notify();
@@ -86,7 +91,10 @@ export class Admissions {
   resumeReady(cancelled: boolean) {
     for (const [, entry] of [...this.active].sort(([a], [b]) => a - b)) {
       if (!entry.resume) continue;
-      if (this.count() >= this.jobs && !cancelled) break;
+      if (!cancelled) {
+        if (!entry.ownsJob && this.count() >= this.jobs) continue;
+        if (!this.budget.claim(entry.id)) continue;
+      }
       entry.ownsJob = true;
       const resume = entry.resume;
       entry.resume = undefined;
