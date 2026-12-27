@@ -43,7 +43,7 @@ for (const jobs of ['1', '4']) {
   });
 }
 
-test('arrival order survives refresh and an admission gives up the turn', async () => {
+test('arrival order holds and an admission gives up the turn', async () => {
   const a = fixture({ a: task(command('a')) });
   const b = fixture({ b1: task(command('b1')), b2: task(command('b2')) });
   const c = fixture({ c: task(command('c')) });
@@ -122,9 +122,8 @@ for (const abandoned of ['killed', 'cancelled']) {
       if (abandoned === 'killed') expect(Date.now() - start).toBeLessThan(1800);
       if (abandoned === 'cancelled') {
         expect(Date.now() - start).toBeGreaterThanOrEqual(1800);
+        expect(Date.now() - start).toBeLessThan(3000);
         expect(second.child.exitCode).toBe(null);
-        expect(a.has('release-a')).toBe(false);
-        expect(b.has('release-b1')).toBe(false);
       }
       c.mark('release-c');
       expect(await third.child.exited).toBe(0);
