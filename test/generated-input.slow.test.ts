@@ -148,6 +148,17 @@ test('generated input cannot carry across changed matched output', () => {
   expect(result.code, result.out + result.err).toBe(0);
   expect(result.out).toContain('local: carried 0');
   expect(row().state).toBe('RUN');
+  const script = readFileSync(join(r.path, 'generator.sh'), 'utf8');
+  r.commit({
+    'generator.sh': `${script}
+cp other "$PROOF_DECLARATIONS/nested/added.yaml"`,
+  });
+  run();
+  r.commit({ 'generator.sh': script });
+  const dropped = cli('rekey', '--apply');
+  expect(dropped.code, dropped.out + dropped.err).toBe(0);
+  expect(dropped.out).toContain('local: carried 0');
+  expect(row().state).toBe('RUN');
 });
 
 test('provider cannot export the reserved declarations directory', () => {
@@ -166,16 +177,23 @@ test('provider cannot export the reserved declarations directory', () => {
 test('declaration readers refuse invalid forms and generator self-reads with context', () => {
   fixture();
   const base = JSON.parse(readFileSync(join(r.path, 'proof.yaml'), 'utf8'));
+  const nonempty = "task 'gate' input 1 (quote '!' patterns): expected a nonempty string";
   const cases = [
-    { input: { generated: 3 } },
-    { input: { generated: '' } },
-    { input: { generated: ' ' } },
-    { input: { generated: '*', extra: true } },
-    { input: { generated: 'absent.yaml' } },
-    { noGenerate: true },
-    { taskEnv: true },
-    { generatorInput: true },
-    { generatorSet: true },
+    { input: { generated: 3 }, message: nonempty },
+    { input: { generated: '' }, message: nonempty },
+    { input: { generated: ' ' }, message: nonempty },
+    {
+      input: { generated: '*', extra: true },
+      message: "task 'gate' input 1 (quote '!' patterns): unknown field 'extra'",
+    },
+    {
+      input: { generated: 'absent.yaml' },
+      message: "task 'gate': unmatched generated input 'absent.yaml'",
+    },
+    { noGenerate: true, message: "task 'gate': generated input requires root generate" },
+    { taskEnv: true, message: "task 'gate': PROOF_DECLARATIONS is reserved" },
+    { generatorInput: true, message: 'generated inputs are not supported' },
+    { generatorSet: true, message: 'generated inputs are not supported' },
   ];
   for (const entry of cases) {
     const doc = structuredClone(base);
@@ -194,9 +212,7 @@ test('declaration readers refuse invalid forms and generator self-reads with con
     for (const command of ['plan', 'lint']) {
       const result = cli(command);
       expect(result.code, result.out + result.err).toBe(2);
-      expect(result.err).toContain(
-        'generatorInput' in entry || 'generatorSet' in entry ? 'generate' : "task 'gate'",
-      );
+      expect(result.err).toContain(entry.message);
     }
     if ('generatorInput' in entry || 'generatorSet' in entry)
       expect(
