@@ -46,6 +46,7 @@ for (const children of [true, false])
     expect(row.seconds).toBeGreaterThan(0);
     if (children) expect(row.cpu_seconds).toBeGreaterThanOrEqual(1.8);
     else {
+      expect(row.seconds).toBeGreaterThanOrEqual(2);
       expect(row.cpu_seconds).toBeGreaterThanOrEqual(0);
       expect(row.cpu_seconds).toBeLessThan(0.5);
     }
