@@ -225,6 +225,9 @@ test('post validates reasons, posts eligible siblings, upgrades open reasons and
   expect(mixed.code).toBe(1);
   expect(mixed.out).toContain('REFUSED a');
   expect(await sql`SELECT task FROM jobs`).toEqual([{ task: 'b' }]);
+  expect(cli('post', '--rerun-red', 'not red, so not applied', '--tasks', 'b').code).toBe(0);
+  expect(await sql`SELECT rerun_reason FROM jobs`).toEqual([{ rerun_reason: null }]);
+  expect(cli('record', 'b', '--outcome', 'red').code).toBe(0);
   expect(cli('post', '--rerun-red', '😀'.repeat(200), '--tasks', 'b').code).toBe(0);
   expect(await sql`SELECT rerun_reason FROM jobs`).toEqual([{ rerun_reason: '😀'.repeat(200) }]);
   await sql`UPDATE jobs SET claim_host = 'busy', claim_token = 'other-invocation', claimed_at = 'now'`;

@@ -45,7 +45,7 @@ export async function post(args: string[]) {
   try {
     const jobs = new Jobs(store.shared);
     let failed = false;
-    const eligible: { task: string; key: string; platforms: string[] }[] = [];
+    const eligible: { task: string; key: string; platforms: string[]; reason?: string }[] = [];
     for (const [task, decl] of selected) {
       if (!decl.platforms) {
         console.log(`${task}: no platforms`);
@@ -74,10 +74,15 @@ export async function post(args: string[]) {
         continue;
       }
       if (!('key' in decision)) throw new Error(`${task}: ${decision.reason}`);
-      eligible.push({ task, key: decision.key, platforms: decl.platforms });
+      eligible.push({
+        task,
+        key: decision.key,
+        platforms: decl.platforms,
+        reason: 'rerunReason' in decision ? decision.rerunReason : undefined,
+      });
     }
     const ids: string[] = [];
-    for (const { task, key, platforms } of eligible) {
+    for (const { task, key, platforms, reason } of eligible) {
       const { job, created, reasonApplied } = await jobs.post(
         document.project,
         commit,
@@ -85,7 +90,7 @@ export async function post(args: string[]) {
         key,
         platforms,
         hostname(),
-        rerunReason,
+        reason,
       );
       if (!reasonApplied) {
         console.log(`already claimed job ${job.id}: ${task}; rerun reason not applied`);
