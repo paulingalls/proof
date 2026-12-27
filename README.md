@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.45.1"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.45.2"
 bunx proof --version
 ```
 
@@ -592,8 +592,9 @@ On macOS, proof also kills processes a task command left behind that escaped its
 Cleanup and memory sampling use macOS native process reads through Bun's built-in FFI;
 no `ps` subprocess runs. Other users' processes and some system or setuid descendants'
 environments are unreadable, so those descendants can escape marker cleanup.
-Unsupported platforms, failed process enumeration, or an unreadable proof process fail
-loudly with exit 2; a cleanup read failure prevents publishing green.
+On platforms other than macOS, `proof run` refuses with exit 2 before starting any command;
+a run with nothing to execute still reports proofs. Failed process enumeration or an unreadable
+proof process fails loudly with exit 2; a cleanup read failure ends the run without publishing green.
 
 Tasks may declare `timeout: 900` to limit the command to 900 seconds. The optional field
 accepts whole seconds from 1 to 2147483; without it there is no budget. Timing starts when
