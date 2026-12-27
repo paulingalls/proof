@@ -4,6 +4,7 @@ import {
   linuxGroupHasLiveMember,
   linuxMarkedProcesses,
   linuxMemoryRows,
+  linuxProcessAlive,
 } from './process-table-linux';
 
 type MemoryRow = { pid: number; parent: number; group: number; bytes: number };
@@ -11,6 +12,11 @@ type MemoryRow = { pid: number; parent: number; group: number; bytes: number };
 export function assertProcessTablePlatform() {
   if (process.platform !== 'darwin' && process.platform !== 'linux')
     throw new Error(`native process table: requires macOS or Linux, not ${process.platform}`);
+}
+
+export function processAlive(pid: number) {
+  if (!signalProcess(pid, 0)) return false;
+  return process.platform !== 'linux' || linuxProcessAlive(pid);
 }
 
 export function groupAlive(group: number) {

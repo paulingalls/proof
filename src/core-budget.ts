@@ -4,8 +4,7 @@ import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { statePath } from './config';
 import type { Provider, Task } from './declarations';
-import { signalProcess } from './process-signal';
-import { groupAlive } from './process-table';
+import { groupAlive, processAlive } from './process-table';
 import { cores } from './timing';
 
 export function hostCapacity() {
@@ -76,7 +75,7 @@ export class CoreBudget {
       const claims = this.db.query<Claim, []>('SELECT * FROM claims').all();
       let count = 0;
       for (const claim of claims) {
-        if (!signalProcess(claim.owner, 0) && (claim.pgid === null || !groupAlive(claim.pgid))) {
+        if (!processAlive(claim.owner) && (claim.pgid === null || !groupAlive(claim.pgid))) {
           this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(claim.run, claim.task);
         } else {
           count++;
@@ -87,7 +86,7 @@ export class CoreBudget {
       for (const waiter of this.db
         .query<Waiter, []>('SELECT * FROM waiters ORDER BY sequence')
         .all()) {
-        if (now - waiter.requested >= 2000 || !signalProcess(waiter.owner, 0))
+        if (now - waiter.requested >= 2000 || !processAlive(waiter.owner))
           this.db.query('DELETE FROM waiters WHERE run = ?').run(waiter.run);
         else live.push(waiter);
       }

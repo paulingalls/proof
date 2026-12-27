@@ -43,8 +43,12 @@ function stat(pid: number) {
   if (!match || integer(match[1], path) !== pid) failure(path, 'malformed process stat');
   return { state: match[2], parent: integer(match[3], path), group: integer(match[4], path) };
 }
-// Signal 0 still reaches a group whose members are all dead but unreaped, and a PID 1 that
-// is not an init never reaps them.
+// Signal 0 still reaches dead but unreaped processes; a PID 1 that is not an init
+// never reaps them.
+export function linuxProcessAlive(pid: number) {
+  const row = stat(pid);
+  return row !== undefined && row.state !== 'Z';
+}
 export function linuxGroupHasLiveMember(group: number) {
   for (const pid of pids()) {
     const row = stat(pid);
