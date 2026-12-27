@@ -89,16 +89,21 @@ export class Admissions {
     });
   }
   resumeReady(cancelled: boolean) {
+    let held = false;
     for (const [, entry] of [...this.active].sort(([a], [b]) => a - b)) {
       if (!entry.resume) continue;
       if (!cancelled) {
         if (!entry.ownsJob && this.count() >= this.jobs) continue;
-        if (!this.budget.claim(entry.id)) continue;
+        if (!this.budget.claim(entry.id)) {
+          held = true;
+          continue;
+        }
       }
       entry.ownsJob = true;
       const resume = entry.resume;
       entry.resume = undefined;
       resume();
     }
+    return held;
   }
 }

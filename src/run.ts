@@ -301,9 +301,10 @@ export async function run(args: string[]) {
     let starting: Promise<void> | undefined;
     while (pending.length || active.size || starting) {
       admissions.listen();
+      let held = false;
       try {
         processes.memory.check();
-        admissions.resumeReady(processes.cancelled);
+        held = admissions.resumeReady(processes.cancelled);
       } catch (error) {
         fatal ??= { error };
         processes.abort();
@@ -386,13 +387,23 @@ export async function run(args: string[]) {
         processes.abort();
       }
       if (!active.size && !starting && !gated) break;
+      // Nothing notifies this loop when another run releases its claim, so only a held task
+      // polls; a timer left pending would also keep a finished run alive until it fired.
+      let poll: ReturnType<typeof setTimeout> | undefined;
+      const polled =
+        gated || held
+          ? new Promise<void>((wake) => {
+              poll = setTimeout(wake, 100);
+            })
+          : undefined;
       await Promise.race([
         admissions.changed,
         ...(starting ? [starting] : []),
         ...[...active.values()].map((entry) => entry.done),
-        Bun.sleep(100),
+        ...(polled ? [polled] : []),
         ...(!fatal ? [processes.memory.failure] : []),
       ]);
+      clearTimeout(poll);
     }
     if (jobs > 1) summary.push(...summaries.flat());
     if (fatal) throw fatal.error;
