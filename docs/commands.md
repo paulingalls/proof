@@ -871,7 +871,6 @@ are unchanged. For the `nap` run above, `proof stats` printed
 `nap: median 4.32s; 1 runs in 30d; cores 0.0` on a contended host.
 `proof stats --json` reported unrounded `cores: 0.008114789114065712` for that run.
 
-
 `stats --never-green` lists selected declared task ids with no green result under any key,
 one per line in declaration order, with no statistics trailer. Reds and incompletes do not
 count as green. Any green suffices, including an untimed or dirty result, an old key, or a
