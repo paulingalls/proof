@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { Postgres } from './support/postgres';
+import { output, Postgres, waitFor } from './support/postgres';
 import { Repo } from './support/repo';
 
 const repos: Repo[] = [];
@@ -176,6 +176,36 @@ YAML
       { outcome: 'green' },
       { outcome: 'green' },
     ]);
+  });
+
+  test('SIGTERM during setup returns unfinished claims and exits with the signal', async () => {
+    const f = await fixture();
+    const control = join(f.source.path, '.git');
+    f.poster.commit({
+      'proof.yaml': document(
+        { setup: `touch '${control}/setup-ready'; sleep 100`, inputs: ['dependency'] },
+        { tasks: { a: task(`touch '${control}/task-ran'`) } },
+      ),
+    });
+    f.post();
+    const child = f.worker.spawnCli(['work', '--once'], f.workerEnv);
+    const done = output(child);
+    try {
+      await waitFor(async () => existsSync(join(control, 'setup-ready')));
+      child.kill('SIGTERM');
+      await waitFor(async () => child.exitCode !== null);
+      const result = await done;
+      expect(result.code, result.err + result.out).toBe(143);
+      expect(await f.sql`SELECT claim_host, claim_token, outcome FROM jobs`).toEqual([
+        { claim_host: null, claim_token: null, outcome: null },
+      ]);
+      expect(await f.sql`SELECT * FROM results`).toHaveLength(0);
+      expect(existsSync(join(control, 'task-ran'))).toBe(false);
+      expect(existsSync(join(f.worker.path, '.git/proof-worker-setup'))).toBe(false);
+    } finally {
+      child.kill('SIGKILL');
+      await done;
+    }
   });
 
   test('failed setup retains its log, releases every claim and invalidates old preparation before retry', async () => {
