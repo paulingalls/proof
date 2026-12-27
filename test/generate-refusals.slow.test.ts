@@ -30,6 +30,26 @@ function failed(result: ReturnType<Repo['cli']>, reason: string, log = true) {
   }
 }
 
+for (const form of ['task', 'generate']) {
+  test(`${form} refuses the removed names input form`, () => {
+    const env = fixture();
+    r.commit({
+      'x/a': 'hello',
+      'proof.yaml':
+        form === 'task'
+          ? "version: 1\nproject: generator-refusals\ntasks:\n  gate: {run: 'true', inputs: [{names: 'x/**'}]}\n"
+          : root.replace('generator.sh, data', "generator.sh, data, {names: 'x/**'}"),
+    });
+    const result = r.cli(['plan'], env);
+    if (form === 'generate') failed(result, "unknown field 'names'", false);
+    else {
+      expect(result.code, result.out + result.err).toBe(2);
+      expect(result.err).toContain("task 'gate'");
+      expect(result.err).toContain("unknown field 'names'");
+    }
+  });
+}
+
 test('every declaration reader fails on a broken generator despite warm cache and ignored output', () => {
   const env = fixture();
   expect(r.cli(['record', 'gate', '--outcome', 'green'], env).code).toBe(0);

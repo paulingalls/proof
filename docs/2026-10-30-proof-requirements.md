@@ -103,6 +103,9 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     renaming a match changes identity; committed byte edits do not. A task reading those bytes
     retains green until the fresh super. Dirty selected inputs still RUN and block publishing
     under R8, unchanged.
+    **Withdrawn by Paul, 2026-12-27:** the sole consumer dropped this form after tracing
+    its generator's byte reads; no consumer remains. Reading those bytes could retain false
+    greens after committed changes. The form is removed in 0.49.0.
   - **Amendment, Paul, 2026-11-02**, relayed by app-a's lead and confirmed to this project's
     lead ("ok, let it know"): `rekey` is permanent. An explicit boolean task `carry: true`
     permits carrying its newest surviving green with this machine's dimension identities

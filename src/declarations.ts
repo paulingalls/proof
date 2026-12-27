@@ -8,7 +8,6 @@ import { refuseDuplicateKeys } from './yaml-keys';
 
 export type Input =
   | string
-  | { names: string }
   | { generated: string }
   | { path: string; json: string[] }
   | { path: string; 'dotenv-keys': true }
@@ -70,12 +69,6 @@ function patterns(value: unknown, context: string): Input[] {
     if ('generated' in projection) {
       fields(projection, ['generated'], label);
       return { generated: text(projection.generated, label) };
-    }
-    if ('names' in projection) {
-      fields(projection, ['names'], label);
-      const names = text(projection.names, label);
-      if (names.startsWith('!')) throw new Error(`${label}: negate with a plain '!' entry`);
-      return { names };
     }
     if ('maestro' in projection) {
       fields(projection, ['maestro'], label);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.49.0
+
+- Removed `{names: glob}` inputs from tasks, generators and named sets. The sole consumer
+  dropped the form after tracing byte reads; no consumer remains, and reading those bytes
+  could retain false greens after committed changes. Existing proofs for tasks without the
+  form keep their keys.
+
 ## 0.48.0
 
 - Tasks accept `{generated: glob}` inputs to read selected YAML files from the run's cached

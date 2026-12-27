@@ -60,7 +60,6 @@ export function keyParts(task: Task, tree: RefTree, historical = false) {
     if (selection.manifests.includes(path)) continue;
     const { mode, blob } = tree.entry(path);
     if (mode && blob) {
-      if (selection.names.has(path)) continue;
       let identity = blob;
       if (path === 'package.json' || path.endsWith('/package.json')) {
         const text = read(path);
@@ -176,7 +175,6 @@ export function keyParts(task: Task, tree: RefTree, historical = false) {
     generated: (task.generated ?? []).map(([path, text]): [string, string] => [path, hash(text)]),
     unkeyed,
     superOnly: unkeyed.filter((path) => task.superOnly?.has(path)),
-    names: [...selection.names].filter((path) => !task.unkeyed?.has(path)).sort(),
     files: files.filter(([path]) => !task.unkeyed?.has(path)),
     members: [...members.values()]
       .filter(([path]) => !task.unkeyed?.has(path))

@@ -91,7 +91,6 @@ Input forms:
   Strings/globs, ordered quoted '!' negation, and $name references to named inputs.
   {generated: glob} keys whole generated YAML files, delivered through $PROOF_DECLARATIONS.
     Task-only; requires root generate; each glob must match. Named sets are supported.
-  {names: glob} keys sorted paths and delivers real files; plain overlapping inputs key content.
   {path, json: [members]}, {path, dotenv-keys: true}, {dotenv, exclude?: [names]},
   {imports-of: entry}, {imports-of: entry, types: true}, {maestro: flow}.
   JS/TS closures omit whole-statement import type/export type forms by default.
