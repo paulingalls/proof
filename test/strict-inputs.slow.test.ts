@@ -103,7 +103,7 @@ for (const fresh of [false, true])
   test(`strict verification identifies a flake (${fresh ? 'fresh proven' : 'unproven'})`, () => {
     const f = fixture(
       (marker) =>
-        `echo attempt >> '${marker}'; if test ! -e '${marker}.once'; then touch '${marker}.once'; ${fresh ? 'sleep 0.5' : burn}; exit 1; fi; ${fresh ? 'true' : 'if test -f assets/a; then sleep 2; fi'}`,
+        `echo attempt >> '${marker}'; if test ! -e '${marker}.once'; then touch '${marker}.once'; ${fresh ? 'sleep 0.5' : burn}; exit 1; fi; if test -f assets/a; then sleep 2; fi`,
     );
     if (fresh) {
       f.repo.write('.git/attempts.once', 'ready');
@@ -119,10 +119,12 @@ for (const fresh of [false, true])
     );
     const [red, green] = rows.slice(-2);
     expect(rows.every((row) => row.task === 'read' && row.key === green?.key)).toBe(true);
+    expect(red?.seconds).toBeGreaterThanOrEqual(fresh ? 0.5 : 0.9);
+    expect(green?.seconds).toBeGreaterThanOrEqual(2);
+    expect(red?.seconds).not.toBe(green?.seconds);
     if (!fresh) {
       expect(red?.cpu_seconds).toBeGreaterThanOrEqual(0.9);
       expect(green?.cpu_seconds).toBeLessThan(0.5);
-      expect(green?.seconds).toBeGreaterThanOrEqual(2);
     }
     expect(f.rows<{ result_id: number }>('proofs')).toMatchObject([{ result_id: green?.id }]);
     expect(result.out).not.toContain('declaration gap');
