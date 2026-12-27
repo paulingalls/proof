@@ -2,7 +2,7 @@ import { hostname } from 'node:os';
 import { declarations, workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
-import { Jobs } from './jobs';
+import { Jobs, renewalMilliseconds } from './jobs';
 import { key } from './key';
 import { UnreachableStore } from './postgres';
 import { executeRun } from './run';
@@ -39,6 +39,44 @@ export async function work(args: string[]) {
     process.on(signal, handler);
     return { signal, handler };
   });
+  let closing = false;
+  let renewalTimer: ReturnType<typeof setInterval> | undefined;
+  let renewing: Promise<void> | undefined;
+  let renewalFailure: unknown;
+  let renewalWarning = false;
+  async function renew() {
+    const claims = [...held];
+    try {
+      const renewed = await jobs.renew(claims);
+      renewalWarning = false;
+      for (const [id, token] of claims)
+        if (!renewed.has(id) && held.get(id) === token)
+          throw new Error(`renewal of job ${id}: claim ownership lost`);
+    } catch (error) {
+      if (error instanceof UnreachableStore) {
+        if (!renewalWarning)
+          console.error(`renewal unavailable; retaining claims and retrying: ${error.message}`);
+        renewalWarning = true;
+      } else {
+        renewalFailure = error;
+        console.error(`renewal failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+  function startRenewal() {
+    if (closing || renewalTimer) return;
+    renewalTimer = setInterval(() => {
+      if (held.size && !renewing && renewalFailure === undefined)
+        renewing = renew().finally(() => {
+          renewing = undefined;
+        });
+    }, renewalMilliseconds);
+  }
+  async function stopRenewal() {
+    clearInterval(renewalTimer);
+    renewalTimer = undefined;
+    await renewing;
+  }
   async function release(id: string) {
     const token = held.get(id);
     if (!token) throw new Error(`missing held claim for job ${id}`);
@@ -47,6 +85,7 @@ export async function work(args: string[]) {
     do {
       try {
         if (failure) {
+          await stopRenewal();
           try {
             await store.close();
           } catch (error) {
@@ -54,6 +93,7 @@ export async function work(args: string[]) {
           }
           store = await Store.open(project, true, 'work');
           jobs = new Jobs(store.shared);
+          startRenewal();
         }
         await jobs.release(id, token);
         held.delete(id);
@@ -75,6 +115,7 @@ export async function work(args: string[]) {
   }
   try {
     while (!interrupted) {
+      if (renewalFailure !== undefined) throw renewalFailure;
       const batch = await jobs.claim(project, process.platform, hostname(), declined);
       for (const job of batch) held.set(job.id, job.claim_token as string);
       if (interrupted) break;
@@ -86,6 +127,7 @@ export async function work(args: string[]) {
         continue;
       }
       waiting = false;
+      startRenewal();
       checkoutJob((batch[0] as (typeof batch)[number]).commit);
       const tree = new RefTree(resolveRef('HEAD'));
       const root = workerRoot(tree);
@@ -93,6 +135,7 @@ export async function work(args: string[]) {
         throw new Error(`job commit declares project '${root.project}', expected '${project}'`);
       await prepareWorker(root.worker, project);
       if (interrupted) break;
+      if (renewalFailure !== undefined) throw renewalFailure;
       resetDimensions();
       const document = declarations(tree);
       const runnable = [];
@@ -122,6 +165,7 @@ export async function work(args: string[]) {
           results.set(id, result);
         },
       });
+      if (renewalFailure !== undefined) throw renewalFailure;
       for (const job of runnable) {
         const result = results.get(job.task);
         const green = result?.proofHost !== undefined;
@@ -148,6 +192,8 @@ export async function work(args: string[]) {
     }
     return interrupted;
   } finally {
+    closing = true;
+    await stopRenewal();
     try {
       for (const id of held.keys()) await release(id);
     } finally {

@@ -147,6 +147,16 @@ export class Jobs {
     );
   }
 
+  async renew(claims: [string, string][]) {
+    const rows = await this.query<{ id: string }>(
+      `UPDATE jobs SET renewed_at = clock_timestamp() WHERE outcome IS NULL
+       AND (${claims.map(() => '(id = ? AND claim_token = ?)').join(' OR ')})
+       RETURNING id::text AS id`,
+      ...claims.flat(),
+    );
+    return new Set(rows.map((row) => row.id));
+  }
+
   async finish(id: string, token: string, outcome: Outcome, host: string) {
     const rows = await this.query(
       `UPDATE jobs SET outcome = ?, finishing_host = ?, finished_at = ?
@@ -162,7 +172,7 @@ export class Jobs {
 
   async release(id: string, token: string) {
     const rows = await this.query(
-      `UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL
+      `UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL, renewed_at = NULL
        WHERE id = ? AND claim_token = ? AND outcome IS NULL RETURNING id`,
       id,
       token,

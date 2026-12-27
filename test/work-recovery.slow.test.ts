@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import { output, Postgres, waitFor } from './support/postgres';
+import { Postgres, waitFor } from './support/postgres';
 import { Repo } from './support/repo';
 
 const postgres = new Postgres();
@@ -12,6 +12,12 @@ const groups = new Set<number>();
 beforeAll(() => postgres.start(), 180_000);
 afterAll(() => postgres.close());
 afterEach(async () => {
+  for (const repo of repos) {
+    const control = join(repo.path, '.git/control');
+    if (existsSync(control))
+      for (const name of readdirSync(control).filter((name) => name.startsWith('start-')))
+        groups.add(Number(name.split('-').at(-1)));
+  }
   for (const child of children.splice(0)) {
     if (child.exitCode === null) {
       signal(child.pid, 'SIGCONT');
@@ -43,7 +49,7 @@ async function fixture(names = ['a']) {
     names.map((name) => [
       name,
       {
-        run: `echo $$ > '${control}/start-${name}-'$$; while [ ! -f '${control}/release-'$$ ]; do sleep 0.05; done`,
+        run: `touch '${control}/start-${name}-'$$; while [ ! -f '${control}/release-'$$ ]; do sleep 0.05; done`,
         inputs: ['input'],
         platforms: [process.platform],
       },
@@ -62,20 +68,38 @@ async function fixture(names = ['a']) {
   function spawn(repo: Repo, args: string[]) {
     const child = repo.spawnCli(args, env(repo));
     children.push(child);
-    return { child, result: output(child) };
+    let err = '';
+    const stderr = (async () => {
+      const decoder = new TextDecoder();
+      for await (const chunk of child.stderr) err += decoder.decode(chunk, { stream: true });
+      err += decoder.decode();
+      return err;
+    })();
+    const result = Promise.all([child.exited, new Response(child.stdout).text(), stderr]).then(
+      ([code, out, err]) => ({ code, out, err }),
+    );
+    return { child, result, stderr: () => err };
   }
   const work = () => spawn(clone(source), ['work', '--once']);
   const starts = () => readdirSync(control).filter((name) => name.startsWith('start-'));
   async function started(count: number) {
     await waitFor(async () => starts().length === count);
-    const pids = starts().map((name) => Number(readFileSync(join(control, name), 'utf8')));
+    const pids = starts().map((name) => Number(name.split('-').at(-1)));
     for (const pid of pids) groups.add(pid);
     return pids;
   }
   const release = (pid: number) => writeFileSync(join(control, `release-${pid}`), '');
   const age = () =>
-    sql`UPDATE jobs SET claimed_at = (clock_timestamp() - interval '91 seconds')::text WHERE outcome IS NULL AND claim_token IS NOT NULL`;
-  return { sql, work, started, release, age, waiter: () => spawn(poster, ['post', '--wait']) };
+    sql`UPDATE jobs SET renewed_at = NULL, claimed_at = (clock_timestamp() - interval '91 seconds')::text WHERE outcome IS NULL AND claim_token IS NOT NULL`;
+  return {
+    sql,
+    work,
+    starts,
+    started,
+    release,
+    age,
+    waiter: () => spawn(poster, ['post', '--wait']),
+  };
 }
 async function done(run: ReturnType<Awaited<ReturnType<typeof fixture>>['work']>) {
   await waitFor(async () => run.child.exitCode !== null);
@@ -131,3 +155,55 @@ test('the third lapsed lease ends a waiting post as incomplete without fabricati
   expect(await f.sql`SELECT * FROM results`).toHaveLength(0);
   expect(await f.sql`SELECT * FROM proofs`).toHaveLength(0);
 });
+
+test('a working worker keeps both jobs beyond ninety seconds and finishes each once', async () => {
+  const f = await fixture(['a', 'b']);
+  const waiter = f.waiter();
+  const first = f.work();
+  const pids = await f.started(2);
+  const claims = await f.sql`SELECT id, claim_token FROM jobs ORDER BY id`;
+  const deadline = Date.now() + 95_000;
+  while (Date.now() < deadline) await Bun.sleep(250);
+  const second = f.work();
+  await waitFor(async () => second.child.exitCode !== null || f.starts().length !== 2);
+  expect(f.starts()).toHaveLength(2);
+  expect((await done(second)).code).toBe(0);
+  expect(await f.sql`SELECT id, claim_token FROM jobs ORDER BY id`).toEqual(claims);
+  for (const pid of pids) f.release(pid);
+  expect((await done(first)).code).toBe(0);
+  const result = await done(waiter);
+  expect(result.code, result.err).toBe(0);
+  expect(result.out.match(/finished job/g)).toHaveLength(2);
+  expect(await f.sql`SELECT task, outcome FROM results ORDER BY task`).toEqual([
+    { task: 'a', outcome: 'green' },
+    { task: 'b', outcome: 'green' },
+  ]);
+}, 150_000);
+
+test('a renewal outage is reported and retried without surrendering the claim', async () => {
+  const f = await fixture();
+  await f.sql.unsafe(`CREATE FUNCTION fail_renewal() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'injected renewal outage' USING ERRCODE = '57P01'; END $$`);
+  await f.sql.unsafe(`CREATE TRIGGER renewal_outage BEFORE UPDATE OF renewed_at ON jobs
+    FOR EACH ROW WHEN (NEW.renewed_at IS NOT NULL) EXECUTE FUNCTION fail_renewal()`);
+  const worker = f.work();
+  const [pid] = await f.started(1);
+  const deadline = Date.now() + 25_000;
+  while (!worker.stderr().includes('renewal unavailable') && Date.now() < deadline)
+    await Bun.sleep(50);
+  expect(worker.stderr()).toContain('renewal unavailable; retaining claims and retrying');
+  expect(worker.stderr()).not.toContain('ownership lost');
+  await f.sql.unsafe('DROP TRIGGER renewal_outage ON jobs');
+  const retry = Date.now() + 25_000;
+  while (
+    !(await f.sql`SELECT id FROM jobs WHERE renewed_at IS NOT NULL`).length &&
+    Date.now() < retry
+  )
+    await Bun.sleep(100);
+  expect(await f.sql`SELECT id FROM jobs WHERE renewed_at IS NOT NULL`).toHaveLength(1);
+  f.release(pid as number);
+  const result = await done(worker);
+  expect(result.code, result.err).toBe(0);
+  expect(result.err.match(/renewal unavailable/g)).toHaveLength(1);
+  expect(await f.sql`SELECT outcome FROM jobs`).toEqual([{ outcome: 'green' }]);
+}, 60_000);
