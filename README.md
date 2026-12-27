@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.45.2"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.46.0"
 bunx proof --version
 ```
 
@@ -497,6 +497,7 @@ version: 1
 project: provider-demo
 providers:
   stack:
+    cores: 0.25
     start: |
       printf 'URL=%s\n' "$ADDRESS" > "$PROOF_PROVIDER_ENV"
       echo stack-ready
@@ -527,6 +528,13 @@ every dependent must declare that same lane. Tasks and their provider instance r
 `PROOF_LANE_SLOT` (0 through limit minus one). PROVEN tasks take no slot and start nothing.
 Optional `stop` runs for every attempted instance after the last selected dependent,
 including on task failure, startup failure or interruption.
+
+Optional `cores` declares a positive finite number, including fractions. Each task that needs
+this provider adds that cost to its own estimated cores for as long as its task claim lives.
+A provider shared by tasks running at once declares each task's share. Provider start, stop,
+and idle time between tasks are not counted; no claim belongs to a provider. Without `cores`,
+the provider adds no cost. Adding or changing it preserves proof keys, except when a task
+selects the changed declaration bytes (for example, `proof.yaml`) as input.
 
 Above one job, a long provider start does not hold the run hostage. A task waiting on a
 start gives up its job slot until the provider is ready, then takes one back before its
@@ -614,7 +622,9 @@ including short commands: the peak is the larger of sampled task RSS and the chi
 Proven, unreached and refused tasks print no peak. A failed sampler aborts the run with exit 2.
 Executed tasks also print `; cores <n.n>` after peak memory: recorded CPU seconds divided
 by that attempt's wall seconds. CPU includes waited descendants; providers and Docker
-workloads outside that process tree are excluded. Host contention can lower observed cores.
+workloads outside that process tree are excluded. Declare provider `cores` to include its
+cost in admission pricing; the measured summary stays unchanged. Host contention can lower
+observed cores.
 `proof stats` reports the historical 90th percentile of these ratios, rather than their median.
 
 RSS can miss compressed memory. Providers outlive tasks and are excluded; Docker containers
@@ -674,7 +684,9 @@ Tasks declaring the reserved `lane: solo` run first, alone, in declared order. T
 start by lane pressure (pending median time divided by lane capacity; unlaned tasks divided
 by `--jobs`), then longest median, then declared order, so the longest lane starts first.
 Every run, including `--jobs 1`, shares an atomic core budget with runs using the same
-state directory. Refused runs take turns by arrival, giving up their place on each
+state directory. A task pays its all-time p90 cores (one without history, minimum 0.1)
+plus the declared `cores` of every provider it needs. The hold line names the held task
+with this full price. Refused runs take turns by arrival, giving up their place on each
 admission. Long holds report again about once a minute. Jobs, lanes and solo precedence
 still apply. See the [command reference](docs/commands.md) for pricing, waiter expiry,
 provider claims, oversized tasks and mixed-version limits.

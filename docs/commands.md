@@ -79,8 +79,8 @@ any unlaned provider start already in progress. Provider starts claim no cores.
 A task starting a laned provider retains its lane slot and releases its job slot while waiting;
 unlaned tasks also release their job slot during startup. When ready, an admitted task
 reacquires a job slot before running its command.
-Reacquisition reserves task cores again through the shared budget. At most N task
-commands run concurrently with `--jobs N`. A `solo` task remains exclusive during startup.
+Reacquisition reserves the full task price, including needed providers, again through the
+shared budget. At most N task commands run concurrently with `--jobs N`. A `solo` task remains exclusive during startup.
 `--jobs 1` preserves serial execution and live output.
 `--jobs` accepts a positive safe integer. The mode (`--fresh`, `--staged` or `--since <ref>`),
 `--strict-inputs`, `--jobs N` and `--set <name>` may appear in any order.
@@ -94,7 +94,12 @@ proof run --fresh --set commit --jobs 1
 
 Every run, including `--jobs 1`, shares an atomic core budget with runs using the same
 state directory. A task's estimated price is its all-time p90 cores from timed green
-results across hosts, with one core for missing history and a minimum of 0.1 cores.
+results across hosts, with one core for missing history and a minimum of 0.1 cores,
+plus the declared `cores` of every provider it needs, each added once. Provider `cores`
+is optional and accepts positive finite numbers, including fractions. A provider shared by
+tasks running at once declares each task's share. Without `cores`, its added cost is zero.
+These costs are read at run entry with history. They never enter proof keys, except when
+a task selects the declaration's changed bytes (for example, `proof.yaml`) as input.
 Capacity is `PROOF_CPUS` (a positive safe integer in decimal notation, without leading
 zeros, whitespace or exponent notation) or `os.availableParallelism()`.
 Runs sharing a state directory should use the same `PROOF_CPUS`.
@@ -113,16 +118,19 @@ A task starts when no earlier run is waiting and its price plus existing claims 
 capacity. A task larger than capacity starts when there are no claims and no earlier
 waiters, and runs alone.
 Jobs and lanes remain upper bounds. PROVEN tasks claim nothing.
-Provider starts and their detached or Docker resources claim no cores. Provider waits
-release task claims; the final RUN reacquires one before preparing or executing work.
+No claim belongs to a provider: its start, stop and idle time between tasks are uncounted.
+During a task claim, its price includes declared provider costs, including for detached or
+Docker resources. Provider waits release task claims; the final RUN reacquires one before
+preparing or executing work.
 Claims last through task cleanup. If a run dies, its claim remains until every process
 in the task's detached group has exited.
 
 This budget estimates proof task demand; it does not measure unrelated host work or
-work inside Docker. It never samples host CPU load to decide admission.
+work inside Docker; provider declarations supply the costs outside task process trees.
+It never samples host CPU load to decide admission.
 A hold prints `core budget: holding <task>; price <p> cores; claimed <c> of <capacity> cores`,
-with price and claimed cores to one decimal. When earlier waiters block admission it
-appends `; behind <n> earlier runs`. A persistent hold repeats about once a minute with
+with the held task's full price (including needed providers) and claimed cores to one decimal.
+When earlier waiters block admission it appends `; behind <n> earlier runs`. A persistent hold repeats about once a minute with
 current claimed cores. A successful task admission, including reacquisition, resets
 reporting; provider starts and PROVEN skips do not.
 

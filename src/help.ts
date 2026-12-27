@@ -85,6 +85,7 @@ Task fields:
 Provider fields:
   start: command (required); stop: teardown command (optional).
   lane: declared lane name (optional); one instance per used slot when laned.
+  cores: positive finite number (optional); added to each dependent task's core price.
 
 Input forms:
   Strings/globs, ordered quoted '!' negation, and $name references to named inputs.
