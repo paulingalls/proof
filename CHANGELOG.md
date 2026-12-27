@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.45.0
 
 - Runs on one state directory atomically share estimated p90 task cores, including at
   one job. Claims survive a killed run while its task group lives. This replaces host
