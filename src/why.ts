@@ -22,6 +22,7 @@ export async function why(args: string[]) {
     for (const [pattern, paths] of task.delivered ?? [])
       console.log(`delivered pattern ${pattern}: ${paths.length} files`);
     const parts = keyParts(task, new WorkingTree(view.tree, view.dirty));
+    for (const path of parts.names) console.log(`delivered keyed names ${path}`);
     for (const [path, mode, blob] of parts.files)
       console.log(`delivered keyed file ${path} ${mode} ${blob}`);
     for (const [path, mode, member, hash] of parts.members)
@@ -96,13 +97,20 @@ function compareParts(before: Parts, after: Parts, compareEnv: boolean) {
         !old.unkeyed.includes(path) &&
         old.tree.files.has(path) &&
         current.tree.files.has(path) &&
-        (old.files.some(([p]) => p === path) || old.members.some(([p]) => p === path))
+        (old.names.includes(path) ||
+          old.files.some(([p]) => p === path) ||
+          old.members.some(([p]) => p === path))
       )
         differences.push(
           `now ${label === 'unkeyed' && current.superOnly.includes(path) ? 'super-only' : label} ${path}`,
         );
-  const oldFiles = new Map(before.files.map(([path, mode, hash]) => [path, [mode, hash]]));
-  const newFiles = new Map(after.files.map(([path, mode, hash]) => [path, [mode, hash]]));
+  const fileIdentities = (parts: Parts) =>
+    new Map<string, string[]>([
+      ...parts.files.map(([path, mode, hash]) => [path, [mode, hash]] as [string, string[]]),
+      ...parts.names.map((path) => [path, []] as [string, string[]]),
+    ]);
+  const oldFiles = fileIdentities(before);
+  const newFiles = fileIdentities(after);
   for (const path of [...new Set([...oldFiles.keys(), ...newFiles.keys()])].sort()) {
     const old = oldFiles.get(path);
     const current = newFiles.get(path);

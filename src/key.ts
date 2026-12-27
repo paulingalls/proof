@@ -59,10 +59,12 @@ export function select(
   const paths = new Set<string>();
   const manifests = new Set<string>();
   const whole = new Set<string>();
+  const names = new Set<string>();
   const traces: { label: string; paths: Set<string> }[] = [];
   const removed = new Map<string, { negation: string; trace: string }>();
   let reason: string | undefined;
-  for (const pattern of task.inputs) {
+  for (const input of task.inputs) {
+    const pattern = typeof input !== 'string' && 'names' in input ? input.names : input;
     if (typeof pattern !== 'string') {
       if ('imports-of' in pattern) {
         const found = closure(pattern['imports-of'], view, pattern['python-path'], pattern.types);
@@ -102,9 +104,11 @@ export function select(
           if (trace) removed.set(path, { negation: pattern, trace: trace.label });
         }
         whole.delete(path);
+        names.delete(path);
       } else {
         paths.add(path);
-        whole.add(path);
+        if (typeof input !== 'string' && 'names' in input) names.add(path);
+        else whole.add(path);
       }
     }
     if (!matched) {
@@ -114,6 +118,7 @@ export function select(
   }
   return {
     paths,
+    names: new Set([...names].filter((path) => !whole.has(path))),
     removed,
     manifests: [...manifests].filter((path) => paths.has(path) && !whole.has(path)),
     reason,
@@ -196,10 +201,15 @@ export function key(id: string, task: Task, tree: RefTree, dirty: string[] = [])
 
 export function serializeKey(
   id: string,
-  parts: Pick<ReturnType<typeof keyParts>, 'declaration' | 'files' | 'members'>,
+  parts: Pick<ReturnType<typeof keyParts>, 'declaration' | 'files' | 'members' | 'names'>,
   identities: [string, string][],
 ) {
-  const tuple: unknown[] = [4, id, parts.declaration, [...parts.files, ...parts.members]];
+  const tuple: unknown[] = [
+    4,
+    id,
+    parts.declaration,
+    [...parts.files, ...parts.members, ...parts.names.map((path) => [path])],
+  ];
   if (identities.length) tuple.push(identities.map(([name, hash]) => ['env', name, hash]));
   return new Bun.CryptoHasher('sha256').update(JSON.stringify(tuple)).digest('hex');
 }

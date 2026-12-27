@@ -766,7 +766,7 @@ status exits 1 here because the task has no proof.
 
 `proof why <task>` starts with the task's `plan` decision, then prints its current key
 parts: current declared sandbox inputs labeled `delivered` and `keyed`, with file identities
-and modes, JSON member identities, declared dimension names
+and modes, names-only paths, JSON member identities, declared dimension names
 (without values), and the declaration hash. These parts use the files on disk, including staged
 and unstaged edits, deletions and untracked additions that Git does not ignore. Git decides whether a
 tracked path is clean, so a line-ending or LFS filter never reads as a change; blob ids of
@@ -785,6 +785,12 @@ Plan's dirty-input eligibility stays the same. Resolver-only manifests print
 `delivered keyed member package.json <member> <mode> <hash>` lines instead of a `delivered keyed file package.json` line.
 A version-only edit reports `no inputs changed` in the comparison even when the dirty rule
 requires RUN; a resolution-member edit reports, for example, `changed member package.json name`.
+
+Names-only inputs print `delivered keyed names <path>` without a content hash or mode.
+Committed byte edits retain proof and report `no inputs changed`; membership changes report
+`added file <path>` or `removed file <path>` (both for a rename). Dirty selected inputs still
+RUN and block publication. A task reading these bytes retains green after committed byte edits
+until the fresh super. Plain overlapping inputs key the content in either declaration order.
 
 Root delivery prints one summary per distinct pattern, such as
 `delivered pattern assets/**: 2 files`, counting every tracked match before task selection
@@ -1153,9 +1159,13 @@ ordinary duplicate, exclusion and representative checks. Generated text has the 
 committed text; adding `generate` alone does not change task keys.
 
 `inputs` uses the task input language, including named sets from the root and committed includes,
-ordered patterns, imports-of, maestro and path projections. `{dotenv}` is refused, including through
-named sets. Every selected file is delivered and hashed whole, including filenames, executable mode
-and package versions; projections do not trim generator inputs. Missing or unmatched inputs fail.
+ordered patterns, `{names: glob}`, imports-of, maestro and path projections. `{dotenv}` is refused, including through
+named sets. Every selected file is delivered with its real contents. Names-only inputs key only
+sorted matching paths: committed byte edits reuse the cache; additions, deletions and renames
+regenerate. Ordered plain `!` negations remove paths from delivery and identity. Plain overlapping
+inputs win in either order. Other selected files are hashed whole, including filenames, executable
+mode and package versions; explicit projections also retain whole-byte generator identity.
+Missing or unmatched inputs fail.
 `links` has the same explicit checkout-path trust and escape checks as task links; installed tools
 can be linked. As with tasks, absolute paths remain accessible. The environment contains `PATH`,
 `HOME`, `TMPDIR` when present, plus `PROOF_DECLARATIONS`.
@@ -1172,7 +1182,8 @@ dirty declaration; `run` publishes no proof and `record red` contests nothing. W
 output is unchanged, unrelated dirt permits publication.
 
 Output is cached under `PROOF_STATE_DIR/generated` (or the normal state directory), keyed by the
-expanded generator declaration and whole input identity. Unchanged inputs reuse it across refs;
+expanded generator declaration and input identity (paths only for names-only inputs, whole files
+otherwise). Unchanged identities reuse it across refs;
 changed inputs or commands generate again. Cache entries are published atomically; concurrent cold
 misses may both execute. The newest 32 entries are retained. Deleting the cache forces regeneration.
 Failed runs, missing inputs and unparsable output exit 2 naming `proof.yaml generate` and a retained
@@ -1204,7 +1215,7 @@ that opt-in, a missing whole-statement type target leaves the task decidable; a 
 target makes it undecidable.
 `types` must be literal `true` when present; false, null and other values are refused.
 It is refused on `.py` entries, with or without `python-path`. Named input sets and
-generator inputs accept the same forms.
+generator inputs accept the same forms, including `{names: glob}`.
 
 For an entry at `test/math.test.ts`:
 

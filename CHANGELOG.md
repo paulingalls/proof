@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.47.0
+
+- Tasks, generators and named input sets accept `{names: glob}` to key sorted file paths
+  while delivering real contents. Committed byte edits preserve identity; additions, deletions
+  and renames invalidate it. Plain overlapping inputs retain content identity; ordered `!`
+  negations exclude both delivery and identity. `why` names added and removed paths.
+- A task reading names-only bytes can retain green after committed edits until the fresh super.
+  Dirty selected inputs still run and block publication.
+
 ## 0.46.0
 
 - Providers may declare positive fractional `cores`. Each dependent task adds every needed
