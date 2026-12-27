@@ -208,9 +208,10 @@ test('plan and stats help describe totals and never-green inventory', () => {
   expect(repo.cli(['help', 'stats']).out).toContain('never-green');
 });
 
-test('run help describes host CPU admission above one job', () => {
+test('run help describes shared core admission at every job count', () => {
   const out = repo.cli(['help', 'run']).out;
-  expect(out).toContain('host CPU');
-  expect(out).toContain('Above 1');
+  expect(out).toContain('shared core budget');
+  expect(out).toContain('including --jobs 1');
+  expect(out).not.toContain('Above 1, host CPU');
   expect(out).toContain('PROOF_CPUS');
 });

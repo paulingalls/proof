@@ -10,6 +10,10 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+export function withoutResources(output: string) {
+  return output.replace(/; peak \d+\.\d GB(?:; cores \d+\.\d)?/g, '');
+}
+
 const cli = new URL('../../src/cli.ts', import.meta.url).pathname;
 
 export function isolatedEnv() {

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.45.0
+
+- Runs on one state directory atomically share estimated p90 task cores, including at
+  one job. Claims survive a killed run while its task group lives. This replaces host
+  CPU sampling; provider waits release claims and final RUN decisions reacquire them.
+
+- Executed attempts record CPU seconds, including waited descendants, and print observed cores.
+  Both stores migrate compatibly; historical and manual records retain no CPU figure.
+  `stats` reports p90 cores in text and JSON from timed greens with positive wall time.
+
 ## 0.44.2
 
 - Ordinary runs report all missing or dangling links after preview, before starting tasks,

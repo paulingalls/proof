@@ -2,7 +2,7 @@ import { selectTasks } from './declarations';
 import { generateEvents } from './generate';
 import { currentTree, decide } from './plan';
 import { localDay, Store } from './store';
-import { estimate, format, median, midpoint, pricesFor } from './timing';
+import { cores, estimate, format, median, midpoint, pricesFor } from './timing';
 
 export const statsUsage =
   'usage: proof stats [--never-green | [--since Nd] [--by <dimension>]] [--set <name>] [--json]';
@@ -93,18 +93,22 @@ export async function stats(args: string[]) {
     for (const id of tasks.keys()) {
       const rows = results.filter((row) => row.task === id);
       const price = prices.get(id) ?? null;
+      const taskCores = cores(rows);
       const count = rows.filter(inWindow).length;
       const report: {
         task: string;
         median: number | null;
+        cores: number | null;
         runs: number;
         split?: {
           dimension: string;
           values: { value: string | null; median: number | null; runs: number }[];
         };
-      } = { task: id, median: price, runs: count };
+      } = { task: id, median: price, cores: taskCores, runs: count };
       reports.push(report);
-      lines.push(`${id}: median ${timing(price)}; ${count} runs in ${days}d`);
+      lines.push(
+        `${id}: median ${timing(price)}; ${count} runs in ${days}d${taskCores === null ? '' : `; cores ${taskCores.toFixed(1)}`}`,
+      );
       if (by && tasks.get(id)?.dimensions?.some(([name]) => name === by)) {
         const groups = new Map<string | null, typeof rows>();
         for (const row of rows.filter(inWindow)) {

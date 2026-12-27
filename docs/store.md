@@ -102,6 +102,15 @@ schema version stays 2, and v0.14.1 clients continue opening and writing the sto
 backfilled: older clients' results appear under `(no recorded value)` in `stats --by`.
 These stored facts do not change keys, skip pricing or savings.
 
+Executed attempts store nullable `results.cpu_seconds DOUBLE PRECISION` alongside wall
+`seconds` in both Postgres and the local replica. Units are CPU seconds for the command and
+its waited descendants; providers and Docker workloads outside that process tree are excluded.
+Both measurements belong to the same attempt, including strict-input retries and verified
+flakes' separate red and green rows. Manual `proof record` and invalidation rows have no CPU
+figure. Opening a store adds the nullable column in place under the schema transaction/lock;
+schema version stays 2. Existing rows remain NULL, and older clients can still insert by named
+columns without supplying CPU. No history is backfilled.
+
 The first client at this version migrates a fresh, unversioned or schema-1 store to schema 2
 under the schema transaction/lock. Any command opening the store can migrate it, including
 `doctor`. A client predating schema 2 then exits 2 naming the stored and supported versions until it

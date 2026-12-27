@@ -47,7 +47,7 @@ of all test time.
   over your tailnet. The store holds metadata only and is a cache: losing it costs reruns,
   never correctness.
 - **Built for agent-scale concurrency.** Parallel jobs, resource lanes for simulators and
-  devices, providers that start shared stacks once, a host-wide CPU gate so concurrent
+  devices, providers that start shared stacks once, a shared core budget so concurrent
   runs share one machine, and runs that stop when the caller that started them dies.
 - **Built by agents, under a bar.** Claude implemented and reviewed nearly all of it as an
   [xp-plugin](https://github.com/paulingalls/xp-plugin) team, with a human lead holding
@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.44.2"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.45.0"
 bunx proof --version
 ```
 
@@ -611,6 +611,10 @@ it uses the same kill, drain and escaped-process cleanup as timeout, recording r
 including short commands: the peak is the larger of sampled task RSS and the child's
 `resourceUsage().maxRSS`, which includes waited grandchildren. Choose caps from these peaks.
 Proven, unreached and refused tasks print no peak. A failed sampler aborts the run with exit 2.
+Executed tasks also print `; cores <n.n>` after peak memory: recorded CPU seconds divided
+by that attempt's wall seconds. CPU includes waited descendants; providers and Docker
+workloads outside that process tree are excluded. Host contention can lower observed cores.
+`proof stats` reports the historical 90th percentile of these ratios, rather than their median.
 
 RSS can miss compressed memory. Providers outlive tasks and are excluded; Docker containers
 are not descendants and are excluded. A process that leaves the group and loses its parent
@@ -668,14 +672,28 @@ and effective limit, even for empty selections or limits above the task count.
 Tasks declaring the reserved `lane: solo` run first, alone, in declared order. The rest
 start by lane pressure (pending median time divided by lane capacity; unlaned tasks divided
 by `--jobs`), then longest median, then declared order, so the longest lane starts first.
-Above one job, a host CPU gate also limits admissions: it samples whole-host CPU each
-second and slows admission past half the capacity (`os.availableParallelism()`, or
-`PROOF_CPUS`), so separate proof runs on one machine share it. PROVEN tasks bypass the
-gate. See [scheduling](docs/commands.md) for the exact bands.
-When the gate holds a task, stdout prints
-`host CPU: holding <task>; busy <b> of <capacity> CPUs, <n> running`, with busy CPUs
-to one decimal. A persistent hold prints once until a task admission or an unlaned
-provider start resets reporting; the next hold then prints again.
+Every run, including `--jobs 1`, shares an atomic core budget with runs using the same
+state directory. A task's estimated price is its all-time p90 cores from timed green
+results across hosts, with one core for missing history and a minimum of 0.1 cores.
+Capacity is `PROOF_CPUS` (a positive safe integer) or `os.availableParallelism()`.
+Runs sharing a state directory should use the same `PROOF_CPUS`.
+An invalid value exits 2 before work starts, even with an empty selection.
+
+A task starts when its price plus existing claims fits capacity. A task larger than
+capacity starts immediately when there are no claims and runs alone. Cheaper eligible
+tasks may pass a held task; a held `solo` task still blocks non-solo work.
+Jobs and lanes remain upper bounds. PROVEN tasks claim nothing.
+Provider starts and their detached or Docker resources claim no cores. Provider waits
+release task claims; the final RUN reacquires one before preparing or executing work.
+Claims last through task cleanup. If a run dies, its claim remains until every process
+in the task's detached group has exited.
+
+This budget estimates proof task demand; it does not measure unrelated host work or
+work inside Docker. It never samples host CPU load to decide admission.
+A hold prints `core budget: holding <task>; price <p> cores; claimed <c> of <capacity> cores`,
+with price and claimed cores to one decimal. A persistent hold prints once until a
+successful task admission, including reacquisition; provider starts and PROVEN skips
+do not reset reporting.
 
 Run mode (`--fresh`, `--staged` or `--since <ref>`), `--strict-inputs`, `--jobs N`
 and `--set <name>` may appear in any order, for example

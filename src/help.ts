@@ -26,7 +26,7 @@ const commands: Record<string, [string, string]> = {
   doctor: [doctorUsage, 'Check store health and declared dimension values.'],
   run: [
     runUsage,
-    'Run selected tasks with machine parallelism by default; --jobs 1 streams live. Above 1, host CPU admission gating uses PROOF_CPUS capacity. --strict-inputs audits undeclared reads. Unchanged reds are REFUSED; --rerun-red <reason> overrides, and --fresh is exempt.',
+    'Run selected tasks with machine parallelism by default; --jobs 1 streams live. A shared core budget uses PROOF_CPUS capacity, including --jobs 1. --strict-inputs audits undeclared reads. Unchanged reds are REFUSED; --rerun-red <reason> overrides, and --fresh is exempt.',
   ],
   record: [recordUsage, 'Record an externally obtained task result.'],
   rekey: [
@@ -37,7 +37,7 @@ const commands: Record<string, [string, string]> = {
   flakes: [flakesUsage, 'Report tasks ranked by contradictions.'],
   stats: [
     statsUsage,
-    'Report timings, --never-green inventory, optional dimension splits, the RUN estimate and time saved; supports JSON. Generation hits, runs and median are local to this machine, independent of --set/--by; failed runs count.',
+    'Report timings, p90 cores, --never-green inventory, optional dimension splits, the RUN estimate and time saved; supports JSON. Generation hits, runs and median are local to this machine, independent of --set/--by; failed runs count.',
   ],
   why: [whyUsage, 'Explain current key parts and changes since the newest proof.'],
   help: [helpUsage, 'Show general help or help for one command.'],
@@ -107,10 +107,10 @@ Configuration environment:
     First line is the URL; optional remaining project names restrict sharing.
     Without a URL, proof uses the local SQLite store only.
   PROOF_STATE_DIR: state directory; otherwise XDG_STATE_HOME/proof,
-    otherwise HOME/.local/state/proof. Contains proof.db, retained logs and generate-events.jsonl.
+    otherwise HOME/.local/state/proof. Contains proof.db, core-budget.db, retained logs and generate-events.jsonl.
     Deleting generate-events.jsonl resets local generation figures.
   HOME: fallback base for configuration and state paths.
-  PROOF_CPUS: host CPU gate capacity; positive safe integer, default os.availableParallelism().
+  PROOF_CPUS: shared core budget capacity; positive safe integer, default os.availableParallelism().
   PROOF_LANES=name=N,...: override declared lane limits for a run.
 
 Supplied environment (not configuration switches):

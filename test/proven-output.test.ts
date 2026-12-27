@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Task } from '../src/declarations';
-import { Repo } from './support/repo';
+import { Repo, withoutResources } from './support/repo';
 
 const repos: Repo[] = [];
 const dirs: string[] = [];
@@ -47,7 +47,7 @@ for (const jobs of ['1', '2']) {
       const result = s.cli('run', '--jobs', jobs);
       expect(result.code).toBe(0);
       expect(result.err).toBe('');
-      expect(result.out.replace(/(green executed; proof published); peak \d+\.\d GB/, '$1')).toBe(
+      expect(result.out).toBe(
         [
           `run: 2 tasks, jobs ${jobs}`,
           ...plan,
@@ -73,7 +73,7 @@ for (const jobs of ['1', '2']) {
     const result = s.cli('run', '--jobs', jobs);
     expect(result.code).toBe(0);
     expect(result.err).toBe('');
-    expect(result.out.replace(/(green executed; proof published); peak \d+\.\d GB/, '$1')).toBe(
+    expect(withoutResources(result.out)).toBe(
       [
         `run: 2 tasks, jobs ${jobs}`,
         ...plan,

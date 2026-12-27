@@ -1,8 +1,8 @@
 import { loadavg } from 'node:os';
 import type { BlobPool } from './blob-pool';
+import { hostCapacity } from './core-budget';
 import type { Task } from './declarations';
 import type { RefTree } from './git';
-import { hostCapacity } from './host-cpu';
 import { selection } from './key';
 import { logSuffix, notDelivered, redDiagnostics } from './logs';
 import { BASE_ENV, type Providers } from './providers';
@@ -50,6 +50,7 @@ export async function runAttempt({
   logFailed,
 }: Context) {
   let seconds: number | null = null;
+  let cpuSeconds: number | null = null;
   let outcome: 'incomplete' | 'green' | 'red' = 'incomplete';
   let unbuilt: string | undefined;
   let log = '';
@@ -111,6 +112,7 @@ export async function runAttempt({
             ? 'green'
             : 'red';
     seconds = (performance.now() - started) / 1000;
+    cpuSeconds = result.cpuSeconds ?? null;
     const reading =
       result.capture && outcome !== 'green'
         ? `host load ${startLoad.toFixed(1)} -> ${endLoad.toFixed(1)} on ${capacity} CPUs`
@@ -134,10 +136,11 @@ export async function runAttempt({
           : `; killed at budget after ${task.timeout} seconds`
         : '') +
       (result.peak === undefined ? '' : peakMemory(result.peak)) +
+      (cpuSeconds !== null && seconds > 0 ? `; cores ${(cpuSeconds / seconds).toFixed(1)}` : '') +
       notDelivered(omitted) +
       (hints.git ? '; the sandbox is not a git checkout' : '') +
       (reading ? `; ${reading}` : '') +
       logSuffix(retained);
   }
-  return { outcome, seconds, unbuilt, log, omitted, delivered };
+  return { outcome, seconds, cpuSeconds, unbuilt, log, omitted, delivered };
 }

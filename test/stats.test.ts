@@ -93,6 +93,39 @@ test('all-time green medians price actual skips and expose unpriced tasks', () =
   );
 });
 
+test('cores use p90 of eligible timed greens and preserve zero', () => {
+  const { cli, db } = fixture({ a: task(), b: task(), c: task() });
+  expect(cli('plan').code).toBe(0);
+  using history = db();
+  const insert = history.query(`INSERT INTO results
+    (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
+    VALUES ('stats', ?, 'history', ?, ?, ?, 'host', 'commit', 0, ?)`);
+  const sample = (id: string, outcome: string, seconds: number | null, cpu: number | null) =>
+    insert.run(id, outcome, seconds, cpu, new Date().toISOString());
+  for (const [i, ratio] of [4, 0.25, 0.25, 0.25, 4, 0.25, 0.25, 0.25, 0.25, 0.25].entries())
+    sample('a', 'green', i + 1, (i + 1) * ratio);
+  for (const outcome of ['red', 'incomplete'])
+    for (let i = 0; i < 2; i++) sample('b', outcome, 4, 16);
+  for (let i = 0; i < 2; i++) {
+    sample('b', 'green', 4, null);
+    sample('b', 'green', 0, 16);
+  }
+  sample('b', 'green', null, 16);
+  sample('c', 'green', 4, 0);
+  const text = cli('stats');
+  expect(text.code).toBe(0);
+  expect(text.out).toContain('a: median 5.5s; 10 runs in 30d; cores 4.0');
+  expect(text.out.split('\n').find((line) => line.startsWith('b:'))).not.toContain('cores');
+  expect(text.out).toContain('c: median 4s; 1 runs in 30d; cores 0.0');
+  const json = cli('stats', '--json');
+  expect(json.code).toBe(0);
+  expect(JSON.parse(json.out).tasks).toMatchObject([
+    { task: 'a', cores: 4 },
+    { task: 'b', cores: null },
+    { task: 'c', cores: 0 },
+  ]);
+});
+
 test('calendar windows, roster scope and current RUN estimate use exactly the selected history', () => {
   const { repo, cli, db } = fixture({
     a: { ...task(), sets: ['push'] },
@@ -126,6 +159,7 @@ test('calendar windows, roster scope and current RUN estimate use exactly the se
   const skip = (id: string, offset: number, count: number, project = 'stats') =>
     history.query('INSERT INTO skips VALUES (?, ?, ?, ?)').run(project, id, day(offset), count);
   for (const seconds of [10, 20, 90]) result('a', 'green', seconds, boundary(-10));
+  history.exec("UPDATE results SET cpu_seconds = seconds * 4 WHERE task = 'a'");
   result('b', 'green', 40, boundary(-10));
   result('a', 'red', 60, boundary(-1));
   result('a', 'incomplete', 360, boundary(-3));
@@ -147,7 +181,7 @@ test('calendar windows, roster scope and current RUN estimate use exactly the se
       TZ: 'Etc/GMT-14',
     });
   const expected =
-    'a: median 20s; 2 runs in 2d\nb: median 40s; 0 runs in 2d\nc: median unavailable; 0 runs in 2d\nproven: median 30s; 0 runs in 2d\nestimated 1m for 3 RUN tasks; unpriced 1: c\nsaved 1m of 2m in 2d (50%); previous 2d: 25%\n';
+    'a: median 20s; 2 runs in 2d; cores 4.0\nb: median 40s; 0 runs in 2d\nc: median unavailable; 0 runs in 2d\nproven: median 30s; 0 runs in 2d\nestimated 1m for 3 RUN tasks; unpriced 1: c\nsaved 1m of 2m in 2d (50%); previous 2d: 25%\n';
   expect(stats('--since', '2d', '--set', 'push')).toEqual({ code: 0, out: expected, err: '' });
   expect(stats('--set', 'push', '--since', '2d').out).toBe(expected);
   expect(stats('--since', '2d').out).toContain('excluded: median 9999s; 1 runs in 2d');
@@ -156,6 +190,10 @@ test('calendar windows, roster scope and current RUN estimate use exactly the se
   expect(stats('--since', '2d', '--set', 'push').out.trim().split('\n').at(-1)).toBe(
     'saved 1m of 2m in 2d (50%); previous 2d: 25%; unpriced skips: 2 current, 4 previous',
   );
+  for (const window of ['1d', '2d', '30d']) {
+    const report = JSON.parse(stats('--json', '--since', window, '--set', 'push').out);
+    expect(report.tasks.find((row: { task: string }) => row.task === 'a').cores).toBe(4);
+  }
   const report = JSON.parse(stats('--json', '--since', '2d', '--set', 'push').out);
   expect(report.saved).toEqual({
     current: { seconds: 60, totalSeconds: 120, percent: 50, unpricedSkips: 2 },
@@ -171,7 +209,7 @@ test('calendar windows, roster scope and current RUN estimate use exactly the se
     'saved 0m of 0m in 2d (unavailable); previous 2d: unavailable',
   );
   const zero = JSON.parse(stats('--json', '--since', '2d').out);
-  expect(zero.tasks[0]).toEqual({ task: 'a', median: 0, runs: 1 });
+  expect(zero.tasks[0]).toEqual({ task: 'a', median: 0, cores: null, runs: 1 });
   expect(zero.saved.current).toEqual({
     seconds: 0,
     totalSeconds: 0,
@@ -304,9 +342,9 @@ test('dimension splits reconcile window runs and JSON shares text figures', () =
       expect(report).toEqual({
         days: 2,
         tasks: [
-          { task: 'a', median: 50, runs: 10, ...(by.length ? { split } : {}) },
-          { task: 'b', median: null, runs: 0 },
-          ...(set.length ? [] : [{ task: 'excluded', median: null, runs: 0 }]),
+          { task: 'a', median: 50, cores: null, runs: 10, ...(by.length ? { split } : {}) },
+          { task: 'b', median: null, cores: null, runs: 0 },
+          ...(set.length ? [] : [{ task: 'excluded', median: null, cores: null, runs: 0 }]),
         ],
         estimate: {
           seconds: 50,

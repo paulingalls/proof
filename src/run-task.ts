@@ -217,6 +217,7 @@ export async function runTask(
         if (processes.cancelled) {
           result.outcome = 'incomplete';
           result.seconds = null;
+          result.cpuSeconds = null;
         } else {
           const retry = new Sandbox();
           sandboxes.push(retry);
@@ -280,6 +281,7 @@ export async function runTask(
             current.dimensionValues,
             fresh ? 'super' : 'ordinary',
             decision.rerunReason,
+            recorded.cpuSeconds,
           );
           sharing = stored.sharing;
           if (stored.deletedLocal) summary.push(`deleted proof local ${id} ${current.key}`);
