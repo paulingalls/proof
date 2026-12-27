@@ -182,6 +182,8 @@ test('v0.14.1 stores remain schema 2 and both real clients preserve proof and sk
   ).toEqual([]);
   const before = await sql`SELECT key, env_hashes FROM proofs`;
   expect(cli('record', 'a', '--outcome', 'green', '--seconds', '20').code).toBe(0);
+  expect(await sql`SELECT tablename FROM pg_tables WHERE tablename = 'jobs'`).toHaveLength(1);
+  expect(legacy.query("SELECT name FROM sqlite_master WHERE name = 'jobs'").all()).toEqual([]);
   const proofs = await sql`SELECT key, env_hashes FROM proofs`;
   expect(proofs).toHaveLength(2);
   expect(proofs).toEqual(expect.arrayContaining(before));

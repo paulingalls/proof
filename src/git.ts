@@ -211,3 +211,9 @@ function workingEntry(path: string): 'regular' | 'deleted' | 'unsupported' | 're
   }
   return 'regular';
 }
+
+export function remoteContains(commit: string) {
+  return git('for-each-ref', '--contains', commit, '--format=%(refname) %(symref)', 'refs/remotes/')
+    .split('\n')
+    .some((line) => line.startsWith('refs/remotes/') && line.endsWith(' '));
+}

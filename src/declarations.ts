@@ -28,6 +28,7 @@ export type Task = {
   links?: string[];
   needs?: string[];
   sets?: string[];
+  platforms?: ('darwin' | 'linux')[];
   lane?: string;
   carry?: boolean;
   timeout?: number;
@@ -235,6 +236,7 @@ export function declarations(tree: RefTree, working = false) {
           'links',
           'needs',
           'sets',
+          'platforms',
           'lane',
           'dimensions',
           'keyed',
@@ -263,6 +265,16 @@ export function declarations(tree: RefTree, working = false) {
           [...new Set(task.dimensions.map((name) => text(name, `${label} dimension name`)))].sort(),
         );
       }
+      if (
+        'platforms' in task &&
+        (!Array.isArray(task.platforms) ||
+          !task.platforms.length ||
+          task.platforms.some((name) => name !== 'darwin' && name !== 'linux') ||
+          new Set(task.platforms).size !== task.platforms.length)
+      )
+        throw new Error(
+          `${label}: platforms must be a nonempty list of darwin or linux without repeats`,
+        );
       let membership: string[] | undefined;
       if ('sets' in task) {
         if (!Array.isArray(task.sets)) throw new Error(`${label}: sets must be a list`);
@@ -308,6 +320,7 @@ export function declarations(tree: RefTree, working = false) {
         links,
         needs,
         sets: membership,
+        platforms: task.platforms as Task['platforms'],
         lane: 'lane' in task ? text(task.lane, `${label} lane`) : undefined,
       });
     }
@@ -458,8 +471,10 @@ export function dirtyDeclaration(dirty: string[], include: string | undefined) {
   );
 }
 
-export function selectTasks(tasks: Map<string, Task>, set?: string) {
-  if (set === undefined) return tasks;
+export function selectTasks(tasks: Map<string, Task>, set?: string, requested: string[] = []) {
+  for (const id of requested) if (!tasks.has(id)) throw new Error(`undeclared task '${id}'`);
+  if (set === undefined)
+    return requested.length ? new Map([...tasks].filter(([id]) => requested.includes(id))) : tasks;
   const known = [...new Set([...tasks.values()].flatMap((task) => task.sets ?? []))].sort();
   if (!known.includes(set))
     throw new Error(`unknown task set '${set}'; known sets: ${known.join(', ') || 'none'}`);

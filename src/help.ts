@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { flakesUsage } from './flakes';
 import { invalidateUsage } from './invalidate';
+import { postUsage } from './post';
 import { recordUsage } from './record';
 import { rekeyUsage } from './rekey';
 import { runUsage } from './run';
@@ -20,6 +21,10 @@ const commands: Record<string, [string, string]> = {
   plan: [
     planUsage,
     'Show which tests and gates must run and why, ending with totals and estimated minutes.',
+  ],
+  post: [
+    postUsage,
+    'Post unproven platform tasks to the shared registry; --wait exits 1 for any non-green job.',
   ],
   status: [statusUsage, 'Show proof state at a committed ref.'],
   lint: [lintUsage, 'Check declarations and coverage against the staged tree.'],
@@ -78,6 +83,7 @@ Task fields:
   max-gb: optional positive whole binary GB of task RSS; no default; does not enter keys.
   artifacts: sandbox-relative file globs retained beside red/incomplete logs; never enter keys.
   carry: boolean opt-in to rekey across input declaration changes; does not enter keys.
+  platforms: nonempty list of darwin/linux without repeats; scheduling only, never enters keys.
   needs: list of provider names; sets: list of task selection groups.
   lane: declared lane name, or reserved solo (no root declaration needed).
   dimensions: list of root dimension names; keyed: file patterns restoring key contribution.
@@ -130,10 +136,10 @@ Supplied environment (not configuration switches):
 
 Exit codes:
   0: successful operation/help; plan may report RUN or REFUSED and still exit 0.
-  1: run red/incomplete/refused/provider failure, status with RUN or REFUSED, failed check/lint/doctor.
+  1: run red/incomplete/refused/provider failure, status with RUN or REFUSED, failed check/lint/doctor, post --wait with any non-green job.
   2: usage/configuration/declaration/store/log error.
   129: SIGHUP or lost parent during run.
-  130: SIGINT during run; 143: SIGTERM during run.
+  130: SIGINT during run/post --wait; 143: SIGTERM during run/post --wait.
 
 Installed references:
   README: ${fileURLToPath(new URL('../README.md', import.meta.url))}

@@ -16,6 +16,7 @@ retain the command's normal errors. An unknown command exits 2 and lists valid c
 
 ```
 proof help [<command>]       general help or one command's usage
+proof post [--set <name> | --tasks <id> ...] [--wait]  ask workers to run unproven platform tasks
 proof plan [--since <ref>] [--set <name>] [--json]  what must run, and why
 proof why <task>            current key parts and changes since the newest proof
 proof status --ref <ref> [--set <name>] [--json]  proof state at a committed ref
@@ -1310,3 +1311,50 @@ tasks:
 Changing a reached `src/widget.py` selects `test-widget`; changing an unrelated module
 preserves its key. Root spellings are not separately hashed: the resulting selected
 files determine the key. Non-Python closure keys are unchanged.
+
+
+## Post
+
+```sh
+proof post --set s
+proof post --tasks a b --wait
+```
+
+Without a selector, `post` selects all declared tasks. `--set` and `--tasks` are alternatives;
+explicit IDs retain declaration order and repeats collapse. `--wait` may precede or follow
+the selector. Unknown tasks/sets and invalid options exit 2.
+
+Post requires a shared store enabled for the project, a clean tree (including untracked files),
+and HEAD contained in a remote-tracking branch. An ancestor is sufficient; no upstream is
+inferred and post does not fetch or push. A missing, excluded or unreachable shared store exits
+2 naming the cause, with no local fallback. Dirty/unpushed commits also exit 2 before posting.
+
+A task may declare `platforms: [darwin, linux]`: a nonempty, nonrepeating list drawn from those
+two names. It only controls worker eligibility. It adds nothing to the key, though selecting
+the declaration file still keys its bytes. Local `run` eligibility is unchanged. Each selected
+task without `platforms` prints `<task>: no platforms`; a proven platform task prints
+`<task>: already PROVEN`. Other tasks use the same keys as `plan --json`, including keyed
+REFUSED tasks. If any eligible task has no key, post exits 2 naming its existing decision
+reason before inserting any jobs.
+
+New requests print `posted job <id>: <task> key <key>`. An existing open job prints
+`already posted job <id>: <task> key <key>` and retains its original commit, platforms and
+poster. Open includes claimed jobs. At most one job is open per project/key; a terminal
+attempt permits another post while still unproven. Posting never executes a task.
+
+Without `--wait`, successful posting exits 0. With it, post watches both newly posted and
+found-open jobs. Each completion prints once as
+`finished job <id>: <task> <green|red|incomplete> on <host>`. It exits 0 only when all watched
+jobs are green, 1 for any red/incomplete. An empty watched set exits 0 immediately. Every
+minute it prints `waiting: unclaimed <count> [<platforms>]; ...`, grouping by exact stored
+platform list. A both-platform job counts once; claimed and completed jobs are excluded.
+Missing watched rows or failed reads exit 2. SIGINT/SIGTERM exits 130/143 and leaves jobs
+posted, available for another waiter. Job outcomes do not create proof records.
+
+```sh
+proof status --ref HEAD
+```
+
+This remains the way to read proof state. Store write access is execution authority: whoever
+can write jobs can have workers run a repository's commands at a commit. Worker execution is
+provided separately from this asking command.

@@ -73,9 +73,8 @@ export async function run(args: string[]) {
     return selected;
   };
   const lanes = new Lanes(selected.lanes);
-  const roster = selectTasks(selected.tasks, set);
-  for (const id of requested) if (!roster.has(id)) throw new Error(`undeclared task '${id}'`);
-  const ids = [...roster.keys()].filter((id) => !requested.length || requested.includes(id));
+  const roster = selectTasks(selected.tasks, set, requested);
+  const ids = [...roster.keys()];
   const store = await Store.open(selected.project);
   const summary: string[] = [];
   const skipped: string[] = [];
