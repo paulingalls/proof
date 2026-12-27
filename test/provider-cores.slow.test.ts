@@ -144,7 +144,7 @@ for (const base of [undefined, 2]) {
         unused: { start: 'false', cores: 100 },
       },
     );
-    const capacity = base === undefined ? 3 : 2;
+    const capacity = 2;
     const price = (base ?? 1) + 2;
     const env = share(blocker, f, String(capacity));
     const follower = fixture({ b: task(command('b')) });

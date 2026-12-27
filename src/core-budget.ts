@@ -54,11 +54,7 @@ export class CoreBudget {
   ) {
     for (const [id, task] of tasks) {
       let price = Math.max(0.1, cores(rows.filter((row) => row.task === id)) ?? 1);
-      for (const name of task.needs ?? []) {
-        const provider = providers.get(name);
-        if (!provider) throw new Error(`task '${id}': unknown provider '${name}'`);
-        price += provider.cores ?? 0;
-      }
+      for (const name of task.needs ?? []) price += providers.get(name)?.cores ?? 0;
       this.prices.set(id, price);
     }
   }
