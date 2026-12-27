@@ -2,7 +2,7 @@ import { hostname } from 'node:os';
 import { declarations, workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
-import { Jobs, renewalMilliseconds } from './jobs';
+import { Jobs, LostClaim, renewalMilliseconds } from './jobs';
 import { key } from './key';
 import { UnreachableStore } from './postgres';
 import { executeRun } from './run';
@@ -44,14 +44,17 @@ export async function work(args: string[]) {
   let renewing: Promise<void> | undefined;
   let renewalFailure: unknown;
   let renewalWarning = false;
+  function takeover(id: string) {
+    if (held.delete(id))
+      console.error(`job ${id}: another worker took it over; its result stays an ordinary result`);
+  }
   async function renew() {
     const claims = [...held];
     try {
       const renewed = await jobs.renew(claims);
       renewalWarning = false;
       for (const [id, token] of claims)
-        if (!renewed.has(id) && held.get(id) === token)
-          throw new Error(`renewal of job ${id}: claim ownership lost`);
+        if (!renewed.has(id) && held.get(id) === token) takeover(id);
     } catch (error) {
       if (error instanceof UnreachableStore) {
         if (!renewalWarning)
@@ -98,8 +101,13 @@ export async function work(args: string[]) {
         await jobs.release(id, token);
         held.delete(id);
         recoveryDeadline = undefined;
-        return;
+        return true;
       } catch (error) {
+        if (error instanceof LostClaim) {
+          takeover(error.id);
+          recoveryDeadline = undefined;
+          return false;
+        }
         if (!(error instanceof UnreachableStore)) throw error;
         const changed = failure?.message !== error.message;
         failure = error;
@@ -120,7 +128,7 @@ export async function work(args: string[]) {
       for (const job of batch) held.set(job.id, job.claim_token as string);
       if (interrupted) break;
       if (!batch.length) {
-        if (args.includes('--once')) return failed ? 1 : 0;
+        if (args.includes('--once')) break;
         if (!waiting) console.log('work: waiting for jobs');
         waiting = true;
         await Bun.sleep(250);
@@ -140,6 +148,7 @@ export async function work(args: string[]) {
       const document = declarations(tree);
       const runnable = [];
       for (const job of batch) {
+        if (!held.has(job.id)) continue;
         const task = document.tasks.get(job.task);
         if (!task) throw new Error(`undeclared posted task '${job.task}'`);
         const current = key(job.task, task, tree);
@@ -167,6 +176,7 @@ export async function work(args: string[]) {
       });
       if (renewalFailure !== undefined) throw renewalFailure;
       for (const job of runnable) {
+        if (!held.has(job.id)) continue;
         const result = results.get(job.task);
         const green = result?.proofHost !== undefined;
         const outcome = green
@@ -179,18 +189,23 @@ export async function work(args: string[]) {
               : undefined;
         if (outcome) {
           const host = result?.proofHost ?? hostname();
-          await jobs.finish(job.id, job.claim_token as string, outcome, host);
+          try {
+            await jobs.finish(job.id, job.claim_token as string, outcome, host);
+          } catch (error) {
+            if (!(error instanceof LostClaim)) throw error;
+            takeover(error.id);
+            continue;
+          }
+          held.delete(job.id);
           console.log(`finished job ${job.id}: ${job.task} ${outcome} on ${host}`);
         } else {
-          await release(job.id);
+          if (!(await release(job.id))) continue;
           declined.push(job.id);
           console.log(`returned job ${job.id}: ${job.task}; not finished`);
         }
-        held.delete(job.id);
         if (!green && result?.outcome !== 'declined') failed = true;
       }
     }
-    return interrupted;
   } finally {
     closing = true;
     await stopRenewal();
@@ -204,4 +219,6 @@ export async function work(args: string[]) {
       }
     }
   }
+  if (renewalFailure !== undefined) throw renewalFailure;
+  return interrupted || (failed ? 1 : 0);
 }

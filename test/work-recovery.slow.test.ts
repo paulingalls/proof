@@ -207,3 +207,69 @@ test('a renewal outage is reported and retried without surrendering the claim', 
   expect(result.err.match(/renewal unavailable/g)).toHaveLength(1);
   expect(await f.sql`SELECT outcome FROM jobs`).toEqual([{ outcome: 'green' }]);
 }, 60_000);
+
+test('a late ordinary result cannot finish the replacement claim', async () => {
+  const f = await fixture();
+  const waiter = f.waiter();
+  const first = f.work();
+  const [oldPid] = await f.started(1);
+  signal(first.child.pid, 'SIGSTOP');
+  try {
+    await f.age();
+    const second = f.work();
+    const pids = await f.started(2);
+    const [replacement] = await f.sql`SELECT claim_token FROM jobs`;
+    signal(first.child.pid, 'SIGCONT');
+    f.release(oldPid as number);
+    const late = await done(first);
+    expect(late.code, late.err).toBe(0);
+    expect(late.err).toContain('another worker took it over');
+    expect(late.err).toContain('its result stays an ordinary result');
+    expect(late.out).not.toContain('finished job');
+    expect(late.out).not.toContain('returned job');
+    expect(await f.sql`SELECT outcome FROM results`).toEqual([{ outcome: 'green' }]);
+    expect(await f.sql`SELECT outcome, claim_token FROM jobs`).toEqual([
+      { outcome: null, claim_token: replacement.claim_token },
+    ]);
+    f.release(pids.find((pid) => pid !== oldPid) as number);
+    const finished = await done(second);
+    expect(finished.code, finished.err).toBe(0);
+    expect(finished.out).toContain('finished job');
+    expect(await f.sql`SELECT outcome, claim_token FROM jobs`).toEqual([
+      { outcome: 'green', claim_token: replacement.claim_token },
+    ]);
+    expect(await f.sql`SELECT outcome FROM results`).toEqual([
+      { outcome: 'green' },
+      { outcome: 'green' },
+    ]);
+    const watched = await done(waiter);
+    expect(watched.code, watched.err).toBe(0);
+    expect(watched.out.match(/finished job/g)).toHaveLength(1);
+  } finally {
+    signal(first.child.pid, 'SIGCONT');
+  }
+});
+
+test('renewal notices a superseded identity while its task is still running', async () => {
+  const f = await fixture();
+  const first = f.work();
+  await f.started(1);
+  signal(first.child.pid, 'SIGSTOP');
+  try {
+    await f.age();
+    f.work();
+    await f.started(2);
+    const [replacement] = await f.sql`SELECT claim_token FROM jobs`;
+    signal(first.child.pid, 'SIGCONT');
+    const deadline = Date.now() + 25_000;
+    while (!first.stderr().includes('another worker took it over') && Date.now() < deadline)
+      await Bun.sleep(50);
+    expect(first.stderr()).toContain('another worker took it over');
+    expect(first.child.exitCode).toBeNull();
+    expect(await f.sql`SELECT outcome, claim_token FROM jobs`).toEqual([
+      { outcome: null, claim_token: replacement.claim_token },
+    ]);
+  } finally {
+    signal(first.child.pid, 'SIGCONT');
+  }
+}, 40_000);

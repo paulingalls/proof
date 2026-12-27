@@ -1361,7 +1361,9 @@ jobs are green, 1 for any red/incomplete. An empty watched set exits 0 immediate
 minute it prints `waiting: unclaimed <count> [<platforms>]; ...`, grouping by exact stored
 platform list. A both-platform job counts once; claimed and completed jobs are excluded.
 Missing watched rows or failed reads exit 2. SIGINT/SIGTERM exits 130/143 and leaves jobs
-posted, available for another waiter. Job outcomes do not create proof records.
+posted, available for another waiter. The third lapsed lease finishes a job `incomplete` on
+its last claimant's host, so a waiter exits 1 even if no further worker starts. Voluntary
+returns do not count as lapses. Job outcomes do not create result or proof records.
 
 ```sh
 proof status --ref HEAD
@@ -1382,7 +1384,12 @@ proof work --once
 The checkout must be clean, including staged and untracked files. Missing, excluded or
 unreachable sharing refuses startup with exit 2 before claiming. Each short atomic claim
 selects all open jobs of one eligible commit, earliest posting first, scoped to the project
-and this host's declared platform. Two worker invocations cannot own the same job.
+and this host's declared platform. Every grant has its own claim identity. Work renews all
+held claims every 20 seconds, including during checkout preparation, execution, provider
+teardown and reporting. After 90 seconds without renewal, a claim is open again to another
+worker. The third lapse finishes the job `incomplete`, naming the last claimant's host;
+voluntary returns do not count. Renewal uses store time. An unavailable renewal is reported
+once per outage and retried on the next tick while retaining the claim.
 
 Work fetches the posted SHA from configured remotes in Git order until one supplies it,
 checks it out detached without force, and leaves HEAD there. Fetch or checkout failure is
@@ -1437,8 +1444,14 @@ A stored green without a published proof, or any unshared/uncertain result, retu
 Shared red and incomplete results finish with this host's name. Failed release retries on
 a reopened store within a thirty-second recovery window, then exits 2 naming held jobs if still unavailable.
 
+When another worker takes over, work prints a stderr line naming the job and saying
+`another worker took it over; its result stays an ordinary result`. It announces no finish
+or return for that claim. The late result follows ordinary publication, and only the current
+claim can finish the job. A takeover does not count toward the worker's exit status; it keeps
+working. SQL and transport failures outside the renewal retry remain operational errors.
+
 `--once` exits after no job it can take remains: 0 when all outcomes are green (including
-an empty queue or only key declines), 1 for non-green or unconfirmed outcomes, 2 for
+an empty queue, only key declines or takeovers), 1 for non-green or unconfirmed outcomes, 2 for
 operational failures. Without it, work polls for more jobs. Finished jobs print
 `finished job <id>: <task> <outcome> on <host>`; returned jobs stay open for another worker.
 

@@ -3,6 +3,12 @@ import type { Backend, Outcome, Query } from './store';
 const leaseSeconds = 90;
 export const renewalMilliseconds = 20_000;
 
+export class LostClaim extends Error {
+  constructor(readonly id: string) {
+    super(`claim ownership lost for job ${id}`);
+  }
+}
+
 export type Job = {
   id: string;
   project: string;
@@ -54,7 +60,7 @@ export async function initializeJobs(query: Query) {
 }
 
 const columns =
-  'id::text AS id, project, "commit", task, key, platforms, poster_host, posted_at, claim_host, claimed_at, claim_token, renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
+  'id::text AS id, project, "commit", task, key, platforms, poster_host, posted_at, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
 
 export class Jobs {
   private readonly query: Query;
@@ -167,7 +173,7 @@ export class Jobs {
       id,
       token,
     );
-    if (!rows.length) throw new Error(`cannot finish job ${id}: claim ownership lost`);
+    if (!rows.length) throw new LostClaim(id);
   }
 
   async release(id: string, token: string) {
@@ -177,7 +183,7 @@ export class Jobs {
       id,
       token,
     );
-    if (!rows.length) throw new Error(`cannot release job ${id}: claim ownership lost`);
+    if (!rows.length) throw new LostClaim(id);
   }
 
   async read(ids: string[]) {

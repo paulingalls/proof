@@ -374,9 +374,10 @@ publish proof through the existing result store.
 
 
 Workers claim a project's eligible commit batch under the existing backend's transaction
-lock, ordered by earliest posting. Nullable `claim_token` distinguishes invocations on the
-same hostname; finish and release require both the job ID and token while still open.
-Transactions end before execution starts. A release clears claim host, token and time;
+lock, ordered by earliest posting. Nullable `claim_token` identifies each grant, including
+distinct jobs in the same batch or repeated grants on the same hostname. Finish, release
+and renewal require both the job ID and token while still open.
+Transactions end before execution starts. A release clears claim host, token, grant and renewal times;
 finishing records the per-task outcome and finishing host/time. An invocation remembers
 returned jobs so it cannot immediately reclaim them. Dimension values reset at each batch.
 
@@ -393,6 +394,24 @@ reason but a claimed job cannot silently lose or replace its worker's reason. Pl
 keeps the existing unique-index deduplication path. Migration checks columns before ALTER,
 so reopening an already migrated registry needs no table-exclusive migration lock.
 
+Nullable `renewed_at` (TIMESTAMPTZ) and nonnegative `lease_lapses` (INTEGER, default 0) are
+added idempotently without a schema-version change or timestamp backfill. `claimed_at`
+remains the grant time. Grant, renewal and expiry use Postgres time; a missing renewal time
+ages from `claimed_at::timestamptz`. Claims expire at age >= 90 seconds. The same conditional
+UPDATE runs before claiming a project batch and before reading watched jobs. It counts each
+lapse once, clears recoverable claims, and finishes the third lapse `incomplete` with the
+last claimant's host and a terminal timestamp. Exhaustion creates no result or proof.
+Voluntary returns do not increment the lapse count.
+
+The worker renews every held (ID, token) pair in one conditional UPDATE every 20 seconds.
+Renewal and finish share the ownership predicate: until expiry actually revokes its token,
+a holder can still renew or finish. Concurrent expiry rechecks the committed row, so it
+cannot reopen a renewed or replacement claim. Renewal shutdown awaits the in-flight query
+before closing or replacing the registry connection. Renewal outages are reported and
+retried; an unavailable store is not evidence that another worker owns the claim.
+
 Clean worker exit and handled SIGINT/SIGTERM/SIGHUP release unfinished owned claims after
-ordinary run teardown. A failed ownership check is an error, never an apparent finish or
-release. Killed-worker claim recovery is supplied by the following sprint card.
+ordinary run teardown. Ownership loss from renewal, finish or release reports a takeover
+and removes that held identity without announcing a finish or return. It does not fail the
+worker or count toward its exit status. A late result is still published through the ordinary
+result store; the replacement alone can finish the job, once. SQL failures remain errors.
