@@ -84,7 +84,25 @@ export async function stop(child: ReturnType<Repo['spawnCli']>) {
   child.kill('SIGINT');
   await Bun.sleep(50);
   if (child.exitCode === null) child.kill('SIGINT');
-  await until(() => child.exitCode !== null);
+  try {
+    await until(() => child.exitCode !== null);
+  } catch (error) {
+    // A run that outlives two interrupts is waiting on something; say what was still alive.
+    const table = Bun.spawnSync(['/bin/ps', '-axo', 'pid=,ppid=,pgid=,stat=,etime=,command='])
+      .stdout.toString()
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/));
+    const family = new Set([String(child.pid)]);
+    for (let size = 0; size !== family.size; ) {
+      size = family.size;
+      for (const row of table)
+        if (family.has(row[1] ?? '') || family.has(row[2] ?? '')) family.add(row[0] ?? '');
+    }
+    const alive = table.filter((row) => family.has(row[0] ?? '')).map((row) => row.join(' '));
+    throw new Error(
+      `${(error as Error).message}; run ${child.pid} still alive with:\n${alive.join('\n')}`,
+    );
+  }
   await child.exited;
 }
 export function alive(pid: number) {
