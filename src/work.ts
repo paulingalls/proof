@@ -1,0 +1,156 @@
+import { hostname } from 'node:os';
+import { declarations } from './declarations';
+import { resetDimensions } from './dimensions';
+import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
+import { Jobs } from './jobs';
+import { key } from './key';
+import { UnreachableStore } from './postgres';
+import { executeRun } from './run';
+import { runOptions } from './run-options';
+import type { TaskResult } from './run-task';
+import { Store } from './store';
+
+export const workUsage = 'usage: proof work [--once]';
+
+export async function work(args: string[]) {
+  if (args.length && (args.length !== 1 || args[0] !== '--once')) throw new Error(workUsage);
+  const dirty = dirtyPaths();
+  if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
+  const { project } = declarations(new RefTree(resolveRef('HEAD')));
+  let store = await Store.open(project, true, 'work');
+  let jobs = new Jobs(store.shared);
+  const token = crypto.randomUUID();
+  const held = new Set<string>();
+  const declined: string[] = [];
+  let failed = false;
+  let interrupted = 0;
+  let waiting = false;
+  let recoveryDeadline: number | undefined;
+  const handlers = (
+    [
+      ['SIGINT', 130],
+      ['SIGTERM', 143],
+      ['SIGHUP', 129],
+    ] as const
+  ).map(([signal, code]) => {
+    const handler = () => {
+      interrupted = code;
+    };
+    process.on(signal, handler);
+    return { signal, handler };
+  });
+  async function release(id: string) {
+    const deadline = recoveryDeadline ?? Date.now() + 30_000;
+    let failure: UnreachableStore | undefined;
+    do {
+      try {
+        if (failure) {
+          try {
+            await store.close();
+          } catch (error) {
+            if (!(error instanceof UnreachableStore)) throw error;
+          }
+          store = await Store.open(project, true, 'work');
+          jobs = new Jobs(store.shared);
+        }
+        await jobs.release(id, token);
+        held.delete(id);
+        recoveryDeadline = undefined;
+        return;
+      } catch (error) {
+        if (!(error instanceof UnreachableStore)) throw error;
+        const changed = failure?.message !== error.message;
+        failure = error;
+        recoveryDeadline = deadline;
+        if (changed)
+          console.error(
+            `release of job ${id} unavailable; retaining claim and retrying: ${error.message}`,
+          );
+        await Bun.sleep(250);
+      }
+    } while (Date.now() < deadline);
+    throw new Error(`cannot release held jobs ${[...held].join(', ')}: ${failure?.message}`);
+  }
+  try {
+    while (!interrupted) {
+      const batch = await jobs.claim(project, process.platform, hostname(), token, declined);
+      for (const job of batch) held.add(job.id);
+      if (interrupted) break;
+      if (!batch.length) {
+        if (args.includes('--once')) return failed ? 1 : 0;
+        if (!waiting) console.log('work: waiting for jobs');
+        waiting = true;
+        await Bun.sleep(250);
+        continue;
+      }
+      waiting = false;
+      checkoutJob((batch[0] as (typeof batch)[number]).commit);
+      resetDimensions();
+      const tree = new RefTree(resolveRef('HEAD'));
+      const document = declarations(tree);
+      if (document.project !== project)
+        throw new Error(`job commit declares project '${document.project}', expected '${project}'`);
+      const runnable = [];
+      for (const job of batch) {
+        const task = document.tasks.get(job.task);
+        if (!task) throw new Error(`undeclared posted task '${job.task}'`);
+        const current = key(job.task, task, tree);
+        if (current.key === job.key) runnable.push(job);
+        else {
+          console.log(
+            `${job.task}: key differs from posted key${current.reason ? `: ${current.reason}` : ''}`,
+          );
+          await release(job.id);
+          declined.push(job.id);
+        }
+      }
+      if (!runnable.length) continue;
+      const results = new Map<string, TaskResult>();
+      await executeRun({
+        ...runOptions([]),
+        requested: runnable.map((job) => job.task),
+        expectedKeys: new Map(runnable.map((job) => [job.task, job.key])),
+        rerunReasons: new Map(
+          batch.flatMap((job) => (job.rerun_reason === null ? [] : [[job.task, job.rerun_reason]])),
+        ),
+        completed: (id, result) => {
+          results.set(id, result);
+        },
+      });
+      for (const job of runnable) {
+        const result = results.get(job.task);
+        const green = result?.proofHost !== undefined;
+        const outcome = green
+          ? 'green'
+          : result?.outcome === 'refused'
+            ? 'red'
+            : result?.sharing === 'shared' &&
+                (result.outcome === 'red' || result.outcome === 'incomplete')
+              ? result.outcome
+              : undefined;
+        if (outcome) {
+          const host = result?.proofHost ?? hostname();
+          await jobs.finish(job.id, token, outcome, host);
+          console.log(`finished job ${job.id}: ${job.task} ${outcome} on ${host}`);
+        } else {
+          await release(job.id);
+          declined.push(job.id);
+          console.log(`returned job ${job.id}: ${job.task}; not finished`);
+        }
+        held.delete(job.id);
+        if (!green && result?.outcome !== 'declined') failed = true;
+      }
+    }
+    return interrupted;
+  } finally {
+    try {
+      for (const id of held) await release(id);
+    } finally {
+      try {
+        await store.close();
+      } finally {
+        for (const { signal, handler } of handlers) process.off(signal, handler);
+      }
+    }
+  }
+}

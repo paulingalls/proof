@@ -369,5 +369,30 @@ existing local-red veto during proof decisions. Jobs are never copied to SQLite,
 or cancelled on interruption. Losing Postgres loses pending requests as well as proof history.
 
 Whoever can write to the store can have workers run a repository's commands at a commit.
-Store writers must be trusted with that authority. This registry ships the asking side;
-workers extend the same job owner and publish proof through the existing result store.
+Store writers must be trusted with that authority. Workers extend this registry and
+publish proof through the existing result store.
+
+
+Workers claim a project's eligible commit batch under the existing backend's transaction
+lock, ordered by earliest posting. Nullable `claim_token` distinguishes invocations on the
+same hostname; finish and release require both the job ID and token while still open.
+Transactions end before execution starts. A release clears claim host, token and time;
+finishing records the per-task outcome and finishing host/time. An invocation remembers
+returned jobs so it cannot immediately reclaim them. Dimension values reset at each batch.
+
+Jobs use a required shared Store; execution opens its own ordinary Store so local fallback
+continues to retain results during an outage. A green result acknowledgement is insufficient:
+work confirms the uncontested proof in Postgres for the posted key. Unconfirmed results
+return their claims; confirmed shared incomplete results terminate as incomplete. Reused
+shared proofs name the proving host, while executed outcomes name the worker host. Release
+retries reopen the registry connection and never announce success while it is unavailable.
+
+Nullable `rerun_reason` carries the poster's explicit unchanged-red override. Its update
+and worker claims use the same project transaction lock, so an unclaimed job can gain a
+reason but a claimed job cannot silently lose or replace its worker's reason. Plain posting
+keeps the existing unique-index deduplication path. Migration checks columns before ALTER,
+so reopening an already migrated registry needs no table-exclusive migration lock.
+
+Clean worker exit and handled SIGINT/SIGTERM/SIGHUP release unfinished owned claims after
+ordinary run teardown. A failed ownership check is an error, never an apparent finish or
+release. Killed-worker claim recovery is supplied by the following sprint card.

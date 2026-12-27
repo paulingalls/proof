@@ -1,4 +1,4 @@
-import type { Outcome, Query } from './store';
+import type { Backend, Outcome, Query } from './store';
 
 export type Job = {
   id: string;
@@ -11,6 +11,8 @@ export type Job = {
   posted_at: string;
   claim_host: string | null;
   claimed_at: string | null;
+  claim_token: string | null;
+  rerun_reason: string | null;
   outcome: Outcome | null;
   finishing_host: string | null;
   finished_at: string | null;
@@ -27,6 +29,12 @@ export async function initializeJobs(query: Query) {
     CHECK ((outcome IS NULL AND finishing_host IS NULL AND finished_at IS NULL) OR
       (outcome IS NOT NULL AND finishing_host IS NOT NULL AND finished_at IS NOT NULL))
   )`);
+  const existing = await query<{ column_name: string }>(
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'jobs'",
+  );
+  for (const column of ['claim_token', 'rerun_reason'])
+    if (!existing.some((row) => row.column_name === column))
+      await query(`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS ${column} TEXT`);
   const index = await query(
     "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'jobs_open_key'",
   );
@@ -35,10 +43,13 @@ export async function initializeJobs(query: Query) {
 }
 
 const columns =
-  'id::text AS id, project, "commit", task, key, platforms, poster_host, posted_at, claim_host, claimed_at, outcome, finishing_host, finished_at';
+  'id::text AS id, project, "commit", task, key, platforms, poster_host, posted_at, claim_host, claimed_at, claim_token, rerun_reason, outcome, finishing_host, finished_at';
 
 export class Jobs {
-  constructor(private readonly query: Query) {}
+  private readonly query: Query;
+  constructor(private readonly backend: Backend) {
+    this.query = backend.query;
+  }
 
   async post(
     project: string,
@@ -47,27 +58,92 @@ export class Jobs {
     key: string,
     platforms: string[],
     host: string,
+    rerunReason?: string,
   ) {
-    const [created] = await this.query<Job>(
-      `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
+    const write = async (query: Query) => {
+      const [created] = await query<Job>(
+        `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (project, key) WHERE outcome IS NULL DO NOTHING RETURNING ${columns}`,
-      project,
-      commit,
-      task,
-      key,
-      JSON.stringify([...platforms].sort()),
+        project,
+        commit,
+        task,
+        key,
+        JSON.stringify([...platforms].sort()),
+        host,
+        new Date().toISOString(),
+        rerunReason ?? null,
+      );
+      if (created) return { job: created, created: true, reasonApplied: true };
+      let [job] = await query<Job>(
+        `SELECT ${columns} FROM jobs WHERE project = ? AND key = ? AND outcome IS NULL`,
+        project,
+        key,
+      );
+      if (!job) throw new Error(`open job disappeared for task '${task}'`);
+      if (rerunReason !== undefined) {
+        if (job.claim_host || job.claim_token) return { job, created: false, reasonApplied: false };
+        [job] = await query<Job>(
+          `UPDATE jobs SET rerun_reason = ? WHERE id = ? AND outcome IS NULL
+         AND claim_host IS NULL AND claim_token IS NULL RETURNING ${columns}`,
+          rerunReason,
+          job.id,
+        );
+        if (!job) throw new Error(`open job changed for task '${task}'`);
+      }
+      return { job, created: false, reasonApplied: true };
+    };
+    return rerunReason === undefined
+      ? write(this.query)
+      : this.backend.transaction(JSON.stringify(['jobs', project]), write);
+  }
+
+  async claim(project: string, platform: string, host: string, token: string, declined: string[]) {
+    return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
+      // Bun encodes a jsonb-bound string as a JSON string; bind the serialized list as text.
+      const eligible = `project = ? AND outcome IS NULL AND claim_host IS NULL
+        AND claim_token IS NULL AND platforms::jsonb @> ?::text::jsonb
+        ${declined.length ? `AND id NOT IN (${declined.map(() => '?').join(', ')})` : ''}`;
+      const values = [project, JSON.stringify([platform]), ...declined];
+      const [oldest] = await query<{ commit: string }>(
+        `SELECT "commit" FROM jobs WHERE ${eligible}
+         GROUP BY "commit" ORDER BY MIN(posted_at), MIN(id) LIMIT 1`,
+        ...values,
+      );
+      if (!oldest) return [];
+      return query<Job>(
+        `UPDATE jobs SET claim_host = ?, claim_token = ?, claimed_at = ?
+         WHERE ${eligible} AND "commit" = ? RETURNING ${columns}`,
+        host,
+        token,
+        new Date().toISOString(),
+        ...values,
+        oldest.commit,
+      );
+    });
+  }
+
+  async finish(id: string, token: string, outcome: Outcome, host: string) {
+    const rows = await this.query(
+      `UPDATE jobs SET outcome = ?, finishing_host = ?, finished_at = ?
+       WHERE id = ? AND claim_token = ? AND outcome IS NULL RETURNING id`,
+      outcome,
       host,
       new Date().toISOString(),
+      id,
+      token,
     );
-    if (created) return { job: created, created: true };
-    const [job] = await this.query<Job>(
-      `SELECT ${columns} FROM jobs WHERE project = ? AND key = ? AND outcome IS NULL`,
-      project,
-      key,
+    if (!rows.length) throw new Error(`cannot finish job ${id}: claim ownership lost`);
+  }
+
+  async release(id: string, token: string) {
+    const rows = await this.query(
+      `UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL
+       WHERE id = ? AND claim_token = ? AND outcome IS NULL RETURNING id`,
+      id,
+      token,
     );
-    if (!job) throw new Error(`open job disappeared for task '${task}'`);
-    return { job, created: false };
+    if (!rows.length) throw new Error(`cannot release job ${id}: claim ownership lost`);
   }
 
   async read(ids: string[]) {

@@ -7,6 +7,7 @@ import { rekeyUsage } from './rekey';
 import { runUsage } from './run';
 import { statsUsage } from './stats';
 import { whyUsage } from './why';
+import { workUsage } from './work';
 
 export const checkUsage = 'usage: proof check <cases.yaml>';
 export const planUsage = 'usage: proof plan [--since <ref>] [--set <name>] [--json]';
@@ -24,8 +25,9 @@ const commands: Record<string, [string, string]> = {
   ],
   post: [
     postUsage,
-    'Post unproven platform tasks to the shared registry; --wait exits 1 for any non-green job.',
+    'Post unproven platform tasks; unchanged reds require --rerun-red <reason>. --wait exits 1 for any non-green job.',
   ],
+  work: [workUsage, 'Run posted jobs for this project and host; --once drains eligible jobs.'],
   status: [statusUsage, 'Show proof state at a committed ref.'],
   lint: [lintUsage, 'Check declarations and coverage against the staged tree.'],
   doctor: [doctorUsage, 'Check store health and declared dimension values.'],
@@ -136,10 +138,10 @@ Supplied environment (not configuration switches):
 
 Exit codes:
   0: successful operation/help; plan may report RUN or REFUSED and still exit 0.
-  1: run red/incomplete/refused/provider failure, status with RUN or REFUSED, failed check/lint/doctor, post --wait with any non-green job.
+  1: run red/incomplete/refused/provider failure, status with RUN or REFUSED, failed check/lint/doctor, post refusals or --wait with any non-green job, work with any non-green/unconfirmed outcome.
   2: usage/configuration/declaration/store/log error.
-  129: SIGHUP or lost parent during run.
-  130: SIGINT during run/post --wait; 143: SIGTERM during run/post --wait.
+  129: SIGHUP or lost parent during run; SIGHUP during work.
+  130: SIGINT during run/work/post --wait; 143: SIGTERM during run/work/post --wait.
 
 Installed references:
   README: ${fileURLToPath(new URL('../README.md', import.meta.url))}

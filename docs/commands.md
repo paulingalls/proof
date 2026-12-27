@@ -1333,14 +1333,26 @@ A task may declare `platforms: [darwin, linux]`: a nonempty, nonrepeating list d
 two names. It only controls worker eligibility. It adds nothing to the key, though selecting
 the declaration file still keys its bytes. Local `run` eligibility is unchanged. Each selected
 task without `platforms` prints `<task>: no platforms`; a proven platform task prints
-`<task>: already PROVEN`. Other tasks use the same keys as `plan --json`, including keyed
-REFUSED tasks. If any eligible task has no key, post exits 2 naming its existing decision
+`<task>: already PROVEN`. Other tasks use the same keys as `plan --json`. An unchanged red is named as REFUSED
+and not posted without `--rerun-red <reason>`; eligible siblings still post, and the command
+exits 1 for any refusal. If any eligible task has no key, post exits 2 naming its existing decision
 reason before inserting any jobs.
 
 New requests print `posted job <id>: <task> key <key>`. An existing open job prints
 `already posted job <id>: <task> key <key>` and retains its original commit, platforms and
 poster. Open includes claimed jobs. At most one job is open per project/key; a terminal
 attempt permits another post while still unproven. Posting never executes a task.
+
+`--rerun-red <reason>` uses run's reason validation: one nonblank line, at most 200 Unicode
+code points. Invalid reasons exit 2 before inserts. For example:
+
+```sh
+proof post --rerun-red "retry after service recovery" --tasks a
+```
+
+The reason is stored on the job and supplied only to that task's ordinary eligibility and
+result metadata. Reposting with a reason updates an unclaimed open job; a claimed job prints
+`already claimed job <id>: <task>; rerun reason not applied` and exits 1 without changing it.
 
 Without `--wait`, successful posting exits 0. With it, post watches both newly posted and
 found-open jobs. Each completion prints once as
@@ -1356,5 +1368,45 @@ proof status --ref HEAD
 ```
 
 This remains the way to read proof state. Store write access is execution authority: whoever
-can write jobs can have workers run a repository's commands at a commit. Worker execution is
-provided separately from this asking command.
+can write jobs can have workers run a repository's commands at a commit. Workers execute these requests through `proof work`.
+
+
+## Work
+
+Run in a worker-owned checkout of the project, with dependencies installed and the shared
+store configured:
+
+```sh
+proof work --once
+```
+
+The checkout must be clean, including staged and untracked files. Missing, excluded or
+unreachable sharing refuses startup with exit 2 before claiming. Each short atomic claim
+selects all open jobs of one eligible commit, earliest posting first, scoped to the project
+and this host's declared platform. Two worker invocations cannot own the same job.
+
+Work fetches the posted SHA from configured remotes in Git order until one supplies it,
+checks it out detached without force, and leaves HEAD there. Fetch or checkout failure is
+an operational error. Dirt before a subsequent checkout also refuses it. It reloads the
+committed declarations and resets dimension evaluations once per batch. Unavailable or
+mismatching keys are named and returned without task/provider execution; execution checks
+the posted key again after provider startup. Returned jobs are excluded for this invocation.
+
+The ordinary run path owns sandboxes, host core budget, lanes, providers, logs and result
+publication. It executes only the posted task IDs. Ordinary eligibility applies: a newly
+PROVEN job finishes green naming its proving host; an unchanged red finishes red without
+execution unless its posted job carries a rerun reason. Each task supplies its own result; an aggregate run failure does not turn green
+siblings red. Green requires confirmation of an uncontested shared proof of the posted key.
+A stored green without a published proof, or any unshared/uncertain result, returns its job.
+Shared red and incomplete results finish with this host's name. Failed release retries on
+a reopened store within a thirty-second recovery window, then exits 2 naming held jobs if still unavailable.
+
+`--once` exits after no job it can take remains: 0 when all outcomes are green (including
+an empty queue or only key declines), 1 for non-green or unconfirmed outcomes, 2 for
+operational failures. Without it, work polls for more jobs. Finished jobs print
+`finished job <id>: <task> <outcome> on <host>`; returned jobs stay open for another worker.
+
+
+SIGINT, SIGTERM and SIGHUP stop the claim loop and exit 130, 143 and 129 respectively.
+Active execution uses ordinary run cancellation and provider teardown before work releases
+unfinished claims. An idle worker prints `work: waiting for jobs` once per idle period.

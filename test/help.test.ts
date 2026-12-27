@@ -21,7 +21,8 @@ afterAll(() => {
 
 const usages: Record<string, string> = {
   check: 'usage: proof check <cases.yaml>',
-  post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait]',
+  post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--rerun-red <reason>]',
+  work: 'usage: proof work [--once]',
   plan: 'usage: proof plan [--since <ref>] [--set <name>] [--json]',
   record: 'usage: proof record <task> --outcome green|red|incomplete [--seconds N]',
   rekey: 'usage: proof rekey [--apply]',
