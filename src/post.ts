@@ -31,7 +31,7 @@ export async function post(args: string[]) {
   const selected = selectTasks(document.tasks, set, requested);
   const store = await Store.open(document.project, true);
   try {
-    const jobs = new Jobs(store.shared.query);
+    const jobs = new Jobs(store.shared);
     const eligible: { task: string; key: string; platforms: string[] }[] = [];
     for (const [task, decl] of selected) {
       if (!decl.platforms) {

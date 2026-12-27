@@ -1,4 +1,3 @@
-import { availableParallelism } from 'node:os';
 import { Admissions, admission } from './admission';
 import { BlobPool } from './blob-pool';
 import { CoreBudget, hostCapacity } from './core-budget';
@@ -9,55 +8,27 @@ import { Lanes } from './lanes';
 import { currentTree, decide, inspectTaskLinks, renderDecision, Since } from './plan';
 import { providerMismatch } from './provider-inputs';
 import { Providers } from './providers';
+import { runOptions } from './run-options';
 import { RunProcesses } from './run-process';
 import { runTask, type TaskResult } from './run-task';
 import { localDay, Store } from './store';
 import { pricesFor } from './timing';
 
-export const runUsage =
-  'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>]';
+export { runUsage } from './run-options';
 
 export async function run(args: string[]) {
-  const strictInputs = args.includes('--strict-inputs');
-  if (args.filter((arg) => arg === '--strict-inputs').length > 1) throw new Error(runUsage);
-  args = args.filter((arg) => arg !== '--strict-inputs');
-  let mode: string | undefined;
-  let sinceRef: string | undefined;
-  let rerunReason: string | undefined;
-  let jobs = availableParallelism();
-  let set: string | undefined;
-  let requested: string[] = [];
-  const seen = new Set<string>();
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i] as string;
-    if (seen.has(arg)) throw new Error(runUsage);
-    seen.add(arg);
-    if (arg === '--fresh' || arg === '--staged' || arg === '--since') {
-      if (mode !== undefined) throw new Error(runUsage);
-      mode = arg;
-      if (arg !== '--since') continue;
-    }
-    if (arg === '--since' || arg === '--jobs' || arg === '--set' || arg === '--rerun-red') {
-      const value = args[++i];
-      if (!value || value.startsWith('-')) throw new Error(runUsage);
-      if (arg === '--since') sinceRef = value;
-      else if (arg === '--set') set = value;
-      else if (arg === '--rerun-red') {
-        if (!value.trim() || /[\r\n]/.test(value) || [...value].length > 200)
-          throw new Error(runUsage);
-        rerunReason = value;
-      } else {
-        jobs = Number(value);
-        if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(jobs)) throw new Error(runUsage);
-      }
-    } else if (arg === '--tasks' && set === undefined) {
-      requested = args.slice(i + 1);
-      if (!requested.length || requested.some((id) => id.startsWith('--')))
-        throw new Error(runUsage);
-      break;
-    } else throw new Error(runUsage);
-  }
-  if (mode === '--fresh' && rerunReason !== undefined) throw new Error(runUsage);
+  return executeRun(runOptions(args));
+}
+
+export async function executeRun({
+  strictInputs,
+  mode,
+  sinceRef,
+  rerunReason,
+  jobs,
+  set,
+  requested,
+}: ReturnType<typeof runOptions>) {
   const capacity = hostCapacity();
   const fresh = mode === '--fresh';
   const staged = mode === '--staged';

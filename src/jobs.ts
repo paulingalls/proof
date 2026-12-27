@@ -1,4 +1,4 @@
-import type { Outcome, Query } from './store';
+import type { Backend, Outcome, Query } from './store';
 
 export type Job = {
   id: string;
@@ -38,7 +38,10 @@ const columns =
   'id::text AS id, project, "commit", task, key, platforms, poster_host, posted_at, claim_host, claimed_at, outcome, finishing_host, finished_at';
 
 export class Jobs {
-  constructor(private readonly query: Query) {}
+  private readonly query: Query;
+  constructor(backend: Backend) {
+    this.query = backend.query;
+  }
 
   async post(
     project: string,

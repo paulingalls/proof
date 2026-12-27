@@ -72,11 +72,11 @@ export class Store {
     };
   }
 
-  static async open(project: string, requiredShared = false) {
+  static async open(project: string, requiredShared = false, command = 'post') {
     const { url, excluded } = storeConfig(project);
     if (requiredShared && (!url || excluded))
       throw new Error(
-        `post requires a shared store${excluded ? `: ${excluded.split(';')[0]}` : ''}`,
+        `${command} requires a shared store${excluded ? `: ${excluded.split(';')[0]}` : ''}`,
       );
     if (excluded) console.error(excluded);
     const local = sqlite();
