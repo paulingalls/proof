@@ -3,7 +3,7 @@ import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-let scanned = false;
+let root: string | undefined;
 
 function remove(path: string) {
   rmSync(path, { recursive: true, force: true });
@@ -35,8 +35,7 @@ export function warn(path: string, error: unknown) {
   console.error(`warning: scratch cleanup failed for ${path}; ${error}`);
 }
 
-function reap() {
-  const directory = tmpdir();
+function reap(directory: string) {
   try {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       if (!entry.isDirectory() || !/^proof-(sandbox|declarations)-[a-zA-Z0-9]{6}$/.test(entry.name))
@@ -57,11 +56,11 @@ export class Scratch {
   readonly path: string;
 
   constructor(prefix: 'proof-sandbox-' | 'proof-declarations-') {
-    if (!scanned) {
-      scanned = true;
-      reap();
+    if (root === undefined) {
+      root = tmpdir();
+      reap(root);
     }
-    this.path = mkdtempSync(join(tmpdir(), prefix));
+    this.path = mkdtempSync(join(root, prefix));
     writeFileSync(`${this.path}.owner`, String(process.pid));
   }
 
