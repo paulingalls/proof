@@ -26,6 +26,7 @@ type HistoryResult = {
   task: string;
   outcome: Outcome;
   seconds: number | null;
+  cpu_seconds: number | null;
   finished_at: string;
   dimension_value: string | null;
 };
@@ -203,14 +204,15 @@ export class Store {
     dimensionValues: [string, string][],
     mode: 'ordinary' | 'super' = 'ordinary',
     rerunReason?: string,
+    cpuSeconds: number | null = null,
   ): Promise<{ sharing: Sharing; deletedLocal: boolean; deletedShared: boolean }> {
     const finishedAt = new Date().toISOString();
     const write = async (backend: Backend) =>
       backend.transaction(JSON.stringify([project, task, key]), async (query) => {
         const [result] = await query<{ id: number | string }>(
           `
-        INSERT INTO results (project, task, key, outcome, seconds, host, "commit", dirty, finished_at, rerun_reason)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+        INSERT INTO results (project, task, key, outcome, seconds, host, "commit", dirty, finished_at, rerun_reason, cpu_seconds)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
       `,
           project,
           task,
@@ -222,6 +224,7 @@ export class Store {
           Number(dirty),
           finishedAt,
           rerunReason ?? null,
+          cpuSeconds,
         );
         if (!result) throw new Error('store did not return the inserted result');
         for (const [name, value] of dimensionValues)
@@ -428,7 +431,7 @@ export class Store {
   async history(project: string, start: string, end: string, dimension?: string) {
     const read = async (query: Query) => ({
       results: await query<HistoryResult>(
-        `SELECT r.task, r.outcome, r.seconds, r.finished_at, d.value AS dimension_value
+        `SELECT r.task, r.outcome, r.seconds, r.cpu_seconds, r.finished_at, d.value AS dimension_value
         FROM results r LEFT JOIN dimension_values d ON d.result_id = r.id AND d.name = ?
         WHERE r.project = ? AND r.outcome <> 'manual'`,
         dimension ?? null,

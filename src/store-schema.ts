@@ -26,6 +26,15 @@ export async function initialize(backend: Backend) {
       await query(
         `ALTER TABLE results ADD COLUMN ${backend.remote ? 'IF NOT EXISTS ' : ''}rerun_reason TEXT`,
       );
+    const cpuColumn = await query(
+      backend.remote
+        ? "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'results' AND column_name = 'cpu_seconds'"
+        : "SELECT name FROM pragma_table_info('results') WHERE name = 'cpu_seconds'",
+    );
+    if (!cpuColumn.length)
+      await query(
+        `ALTER TABLE results ADD COLUMN ${backend.remote ? 'IF NOT EXISTS ' : ''}cpu_seconds DOUBLE PRECISION`,
+      );
     const index = await query(
       backend.remote
         ? "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'results_task_key'"
