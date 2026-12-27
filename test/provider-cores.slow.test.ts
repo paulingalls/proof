@@ -1,8 +1,7 @@
-import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { command, hold, launch, seed, share } from './support/budget';
+import { claims, command, hold, launch, seed, share } from './support/budget';
 import { fixture, stop, task, until, wait } from './support/jobs';
 
 function declare(f: ReturnType<typeof fixture>, providers: Record<string, unknown>, lanes = {}) {
@@ -36,12 +35,6 @@ test('provider cores accepts positive fractions and refuses invalid costs naming
   expect(result.err).toContain("provider 'device'");
   expect(result.err).toContain('unknown');
 });
-
-function claims(f: ReturnType<typeof fixture>) {
-  using db = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
-  db.exec('PRAGMA busy_timeout = 5000');
-  return db.query('SELECT task, price FROM claims ORDER BY task').all();
-}
 
 test('startup releases cores and final RUN reserves the full provider price', async () => {
   const f = fixture(
