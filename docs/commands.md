@@ -1399,9 +1399,14 @@ execution unless its posted job carries a rerun reason. Each task supplies its o
 siblings red. Green requires confirmation of an uncontested shared proof of the posted key.
 A stored green without a published proof, or any unshared/uncertain result, returns its job.
 Shared red and incomplete results finish with this host's name. Failed release retries on
-a reopened store for up to ten seconds, then exits 2 naming held jobs if still unavailable.
+a reopened store within a thirty-second recovery window, then exits 2 naming held jobs if still unavailable.
 
 `--once` exits after no job it can take remains: 0 when all outcomes are green (including
 an empty queue or only key declines), 1 for non-green or unconfirmed outcomes, 2 for
 operational failures. Without it, work polls for more jobs. Finished jobs print
 `finished job <id>: <task> <outcome> on <host>`; returned jobs stay open for another worker.
+
+
+SIGINT, SIGTERM and SIGHUP stop the claim loop and exit 130, 143 and 129 respectively.
+Active execution uses ordinary run cancellation and provider teardown before work releases
+unfinished claims. An idle worker prints `work: waiting for jobs` once per idle period.

@@ -392,3 +392,7 @@ and worker claims use the same project transaction lock, so an unclaimed job can
 reason but a claimed job cannot silently lose or replace its worker's reason. Plain posting
 keeps the existing unique-index deduplication path. Migration checks columns before ALTER,
 so reopening an already migrated registry needs no table-exclusive migration lock.
+
+Clean worker exit and handled SIGINT/SIGTERM/SIGHUP release unfinished owned claims after
+ordinary run teardown. A failed ownership check is an error, never an apparent finish or
+release. Killed-worker claim recovery is supplied by the following sprint card.

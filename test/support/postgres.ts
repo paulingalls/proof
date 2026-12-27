@@ -250,9 +250,25 @@ export async function waitFor(check: () => Promise<boolean>) {
 }
 
 export function output(child: ReturnType<typeof Bun.spawn>) {
+  return watchOutput(child);
+}
+
+export function watchOutput(
+  child: ReturnType<typeof Bun.spawn>,
+  onStdout?: (text: string) => void,
+) {
+  const stdout = (async () => {
+    let text = '';
+    const decoder = new TextDecoder();
+    for await (const chunk of child.stdout as ReadableStream) {
+      text += decoder.decode(chunk, { stream: true });
+      onStdout?.(text);
+    }
+    return text + decoder.decode();
+  })();
   return Promise.all([
     child.exited,
-    new Response(child.stdout as ReadableStream).text(),
+    stdout,
     new Response(child.stderr as ReadableStream).text(),
   ]).then(([code, out, err]) => ({ code, out, err }));
 }

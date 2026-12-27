@@ -23,8 +23,24 @@ export async function work(args: string[]) {
   const held = new Set<string>();
   const declined: string[] = [];
   let failed = false;
+  let interrupted = 0;
+  let waiting = false;
+  let recoveryDeadline: number | undefined;
+  const handlers = (
+    [
+      ['SIGINT', 130],
+      ['SIGTERM', 143],
+      ['SIGHUP', 129],
+    ] as const
+  ).map(([signal, code]) => {
+    const handler = () => {
+      interrupted = code;
+    };
+    process.on(signal, handler);
+    return { signal, handler };
+  });
   async function release(id: string) {
-    const deadline = Date.now() + 10_000;
+    const deadline = recoveryDeadline ?? Date.now() + 30_000;
     let failure: UnreachableStore | undefined;
     do {
       try {
@@ -39,27 +55,35 @@ export async function work(args: string[]) {
         }
         await jobs.release(id, token);
         held.delete(id);
+        recoveryDeadline = undefined;
         return;
       } catch (error) {
         if (!(error instanceof UnreachableStore)) throw error;
+        const changed = failure?.message !== error.message;
         failure = error;
-        console.error(
-          `release of job ${id} unavailable; retaining claim and retrying: ${error.message}`,
-        );
+        recoveryDeadline = deadline;
+        if (changed)
+          console.error(
+            `release of job ${id} unavailable; retaining claim and retrying: ${error.message}`,
+          );
         await Bun.sleep(250);
       }
     } while (Date.now() < deadline);
     throw new Error(`cannot release held jobs ${[...held].join(', ')}: ${failure?.message}`);
   }
   try {
-    while (true) {
+    while (!interrupted) {
       const batch = await jobs.claim(project, process.platform, hostname(), token, declined);
+      for (const job of batch) held.add(job.id);
+      if (interrupted) break;
       if (!batch.length) {
         if (args.includes('--once')) return failed ? 1 : 0;
+        if (!waiting) console.log('work: waiting for jobs');
+        waiting = true;
         await Bun.sleep(250);
         continue;
       }
-      for (const job of batch) held.add(job.id);
+      waiting = false;
       checkoutJob((batch[0] as (typeof batch)[number]).commit);
       resetDimensions();
       const tree = new RefTree(resolveRef('HEAD'));
@@ -117,11 +141,16 @@ export async function work(args: string[]) {
         if (!green && result?.outcome !== 'declined') failed = true;
       }
     }
+    return interrupted;
   } finally {
     try {
       for (const id of held) await release(id);
     } finally {
-      await store.close();
+      try {
+        await store.close();
+      } finally {
+        for (const { signal, handler } of handlers) process.off(signal, handler);
+      }
     }
   }
 }

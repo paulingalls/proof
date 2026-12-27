@@ -323,7 +323,12 @@ export async function executeRun({
             const waiting = task.needs?.find(
               (name) => providers.lane(name) === undefined && !providers.settled(name),
             );
-            if (waiting !== undefined) {
+            const expected = expectedKeys?.get(candidate.id);
+            const matchesPosted =
+              expected === undefined ||
+              (!selected.declaration &&
+                key(candidate.id, task, selected.tree, selected.dirty).key === expected);
+            if (waiting !== undefined && matchesPosted) {
               excluded.add(candidate.id);
               if (!starting && !providers.startingUnlaned()) {
                 const provider = selected.providers.get(waiting);

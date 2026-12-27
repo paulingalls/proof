@@ -1,9 +1,9 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { output, Postgres, waitFor } from './support/postgres';
+import { output, Postgres, waitFor, watchOutput } from './support/postgres';
 import { Repo } from './support/repo';
 
 const postgres = new Postgres(true);
@@ -72,6 +72,15 @@ test('work refuses dirty checkouts, invalid options and missing or unreachable s
   const missing = f.worker.cli(['work', '--once'], { PROOF_STATE_DIR: directory() });
   expect(missing.code).toBe(2);
   expect(missing.err).toContain('work requires a shared store');
+  const config = directory();
+  mkdirSync(join(config, 'proof'));
+  writeFileSync(join(config, 'proof/store'), `${f.env.PROOF_STORE}\nother-project\n`);
+  const excluded = f.worker.cli(['work', '--once'], {
+    PROOF_STATE_DIR: directory(),
+    XDG_CONFIG_HOME: config,
+  });
+  expect(excluded.code).toBe(2);
+  expect(excluded.err).toContain("project 'work' is not listed");
   const offline = f.worker.cli(['work', '--once'], {
     ...f.workerEnv,
     PROOF_STORE: 'postgres://127.0.0.1:1/missing',
@@ -89,6 +98,19 @@ test('a clean worker with no jobs exits zero', async () => {
   const result = f.work();
   expect(result.code).toBe(0);
   expect(result.err).toBe('');
+});
+
+test('reopens a pre-extension registry and executes a legacy writer job', async () => {
+  const f = await setup();
+  const [{ key }] = JSON.parse(f.poster.cli(['plan', '--json'], f.env).out);
+  await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS claim_token`;
+  await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS rerun_reason`;
+  const commit = f.poster.git('rev-parse', 'HEAD');
+  await f.sql`INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at) VALUES ('work', ${commit}, 'a', ${key}, ${JSON.stringify([process.platform])}, 'legacy-poster', '2026-12-27')`;
+  expect(f.work().code).toBe(0);
+  expect(await f.sql`SELECT outcome, poster_host, rerun_reason FROM jobs`).toEqual([
+    { outcome: 'green', poster_host: 'legacy-poster', rerun_reason: null },
+  ]);
 });
 
 test('fetches the posted commit, uses ordinary sandboxes and publishes each task outcome', async () => {
@@ -138,6 +160,9 @@ test('claims no jobs for another project or another platform', async () => {
     { claim_host: null, outcome: null },
   ]);
   expect(await f.sql`SELECT * FROM results`).toHaveLength(0);
+  await f.sql`UPDATE jobs SET platforms = ${JSON.stringify([process.platform])}`;
+  expect(f.work().code).toBe(0);
+  expect(await f.sql`SELECT outcome FROM jobs`).toEqual([{ outcome: 'green' }]);
 });
 
 test('reuses a newly shared proof naming its proving host and refuses a newly unchanged red', async () => {
@@ -197,11 +222,21 @@ test('two workers claim one job exactly once', async () => {
   });
   expect(f.post().code).toBe(0);
   const second = clone(f.source);
+  const lock = JSON.stringify(['jobs', 'work']);
+  await f.sql`SELECT pg_advisory_lock(hashtextextended(${lock}, 0))`;
+  const observer = postgres.connect(f.env.PROOF_STORE);
   const children = [
     f.worker.spawnCli(['work', '--once'], f.workerEnv),
     second.spawnCli(['work', '--once'], { ...f.workerEnv, PROOF_STATE_DIR: directory() }),
   ];
   try {
+    await waitFor(
+      async () =>
+        (
+          await observer`SELECT pid FROM pg_locks WHERE NOT granted AND classid = ((hashtextextended(${lock}, 0) >> 32) & 4294967295)::oid AND objid = (hashtextextended(${lock}, 0) & 4294967295)::oid`
+        ).length === 2,
+    );
+    await f.sql`SELECT pg_advisory_unlock(hashtextextended(${lock}, 0))`;
     await waitFor(async () => existsSync(join(control, 'ready')));
     writeFileSync(join(control, 'release'), '');
     for (const child of children) {
@@ -211,6 +246,7 @@ test('two workers claim one job exactly once', async () => {
     expect(readFileSync(join(control, 'runs'), 'utf8')).toBe('run\n');
     expect(await f.sql`SELECT * FROM results`).toHaveLength(1);
   } finally {
+    await f.sql`SELECT pg_advisory_unlock(hashtextextended(${lock}, 0))`;
     for (const child of children) {
       child.kill('SIGKILL');
       await child.exited;
@@ -260,17 +296,27 @@ test('stored rerun reasons reach only their tasks while a refused sibling runs n
 test('rechecks the posted identity after provider startup changes the committed input', async () => {
   const control = directory();
   const f = await setup(
-    { a: task(`touch '${control}/task'`, { needs: ['p'] }) },
-    { providers: { p: { start: 'echo changed > input; git add input; git commit -qm provider' } } },
+    {
+      a: task(`touch '${control}/task'`, { needs: ['p'], lane: 'serial' }),
+      b: task(`touch '${control}/task'`, { needs: ['q'], lane: 'serial' }),
+    },
+    {
+      lanes: { serial: 1 },
+      providers: {
+        p: { start: 'echo changed > input; git add input; git commit -qm provider' },
+        q: { start: `touch '${control}/q'` },
+      },
+    },
   );
   expect(f.post().code).toBe(0);
   const result = f.work();
   expect(result.code).toBe(0);
   expect(result.out).toContain('a: key differs from posted key');
   expect(existsSync(join(control, 'task'))).toBe(false);
-  expect(await f.sql`SELECT outcome, claim_host FROM jobs`).toEqual([
-    { outcome: null, claim_host: null },
-  ]);
+  expect(existsSync(join(control, 'q'))).toBe(false);
+  expect(await f.sql`SELECT outcome, claim_host FROM jobs`).toEqual(
+    Array(2).fill({ outcome: null, claim_host: null }),
+  );
   expect(await f.sql`SELECT * FROM results`).toHaveLength(0);
 });
 
@@ -304,7 +350,7 @@ test('uncertain and offline results return their claims after sharing recovers a
     stopped = false;
     await waitFor(async () => child.exitCode !== null);
     const result = await done;
-    expect(result.code).toBe(1);
+    expect(result.code, result.out + result.err).toBe(1);
     expect(result.out).toContain('sharing uncertain');
     expect(result.out).toContain('not shared');
     expect(result.out).not.toContain('finished job');
@@ -363,3 +409,92 @@ test('claims all eligible tasks of the earliest posted commit and drains them be
     await child.exited;
   }
 });
+
+test('a waiting worker takes a later post and its real outcomes release post --wait', async () => {
+  const f = await setup();
+  f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
+  let text = '';
+  const worker = f.worker.spawnCli(['work'], f.workerEnv);
+  const done = watchOutput(worker, (out) => {
+    text = out;
+  });
+  let waiter: ReturnType<Repo['spawnCli']> | undefined;
+  try {
+    await waitFor(async () => text.includes('waiting for jobs'));
+    waiter = f.poster.spawnCli(['post', '--wait'], f.env);
+    const waited = output(waiter);
+    await waitFor(async () => waiter?.exitCode !== null);
+    const result = await waited;
+    expect(result.code).toBe(0);
+    expect(result.out).toContain(`a green on ${hostname()}`);
+    expect(result.out.match(/finished job/g)).toHaveLength(1);
+    expect(f.poster.cli(['plan'], f.env).out).toContain('PROVEN a');
+    worker.kill('SIGTERM');
+    await waitFor(async () => worker.exitCode !== null);
+    expect((await done).code).toBe(143);
+  } finally {
+    worker.kill('SIGKILL');
+    await done;
+    waiter?.kill('SIGKILL');
+    await waiter?.exited;
+  }
+  f.poster.commit({ input: 'once' });
+  f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
+  text = '';
+  const queued = f.poster.spawnCli(['post', '--wait'], f.env);
+  const queuedDone = watchOutput(queued, (out) => {
+    text = out;
+  });
+  let once: ReturnType<Repo['spawnCli']> | undefined;
+  try {
+    await waitFor(async () => text.includes('posted job'));
+    once = f.worker.spawnCli(['work', '--once'], f.workerEnv);
+    const onceDone = output(once);
+    await waitFor(async () => once?.exitCode !== null);
+    expect((await onceDone).code).toBe(0);
+    await waitFor(async () => queued.exitCode !== null);
+    expect((await queuedDone).out).toContain(`a green on ${hostname()}`);
+    expect(queued.exitCode).toBe(0);
+  } finally {
+    once?.kill('SIGKILL');
+    await once?.exited;
+    queued.kill('SIGKILL');
+    await queuedDone;
+  }
+});
+
+for (const active of [false, true])
+  test(`signals clean up worker claims and providers; active=${active}`, async () => {
+    for (const [signal, code] of [
+      ['SIGINT', 130],
+      ['SIGTERM', 143],
+      ['SIGHUP', 129],
+    ] as const) {
+      const control = directory();
+      const f = await setup(
+        { a: task(`touch '${control}/ready'; sleep 100`, { needs: ['p'] }) },
+        { providers: { p: { start: 'true', stop: `touch '${control}/stopped'` } } },
+      );
+      if (active) expect(f.post().code).toBe(0);
+      let text = '';
+      const child = f.worker.spawnCli(['work'], f.workerEnv);
+      const done = watchOutput(child, (out) => {
+        text = out;
+      });
+      try {
+        await waitFor(async () =>
+          active ? existsSync(join(control, 'ready')) : text.includes('waiting for jobs'),
+        );
+        child.kill(signal);
+        await waitFor(async () => child.exitCode !== null);
+        expect((await done).code).toBe(code);
+        expect(
+          await f.sql`SELECT * FROM jobs WHERE outcome IS NULL AND claim_host IS NOT NULL`,
+        ).toHaveLength(0);
+        if (active) expect(existsSync(join(control, 'stopped'))).toBe(true);
+      } finally {
+        child.kill('SIGKILL');
+        await done;
+      }
+    }
+  });
