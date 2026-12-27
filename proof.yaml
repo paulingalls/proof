@@ -1,5 +1,8 @@
 version: 1
 project: proof
+worker:
+  setup: bun install --frozen-lockfile
+  inputs: [package.json, bun.lock]
 inputs:
   code:
     - src/**

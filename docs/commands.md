@@ -1373,8 +1373,7 @@ can write jobs can have workers run a repository's commands at a commit. Workers
 
 ## Work
 
-Run in a worker-owned checkout of the project, with dependencies installed and the shared
-store configured:
+Run in a worker-owned checkout of the project with the shared store configured:
 
 ```sh
 proof work --once
@@ -1391,6 +1390,43 @@ an operational error. Dirt before a subsequent checkout also refuses it. It relo
 committed declarations and resets dimension evaluations once per batch. Unavailable or
 mismatching keys are named and returned without task/provider execution; execution checks
 the posted key again after provider startup. Returned jobs are excluded for this invocation.
+
+Before claiming, work reads only the root file for the project and worker declaration; it
+runs no generator or setup at startup. After checkout it validates that commit's project and
+prepares the checkout before reading includes or generated declarations. Configure only in
+the root `proof.yaml`:
+
+```yaml
+worker:
+  setup: bun install --frozen-lockfile
+  inputs: [package.json, bun.lock]
+```
+
+Setup runs in the checkout with the worker's environment. Its identity includes the command,
+the ordered pattern list and sorted selected tracked paths, modes and blob contents. Inputs
+must be a nonempty list of plain patterns and `!` negations. Projections and `$set` references
+are refused, as are any unmatched patterns or an empty final selection. `lint` validates the
+staged declaration through the same reader without executing setup.
+
+Only the latest successful identity is stored in the checkout's own Git directory, including
+for linked worktrees. Sharing `PROOF_STATE_DIR` never prepares a different checkout. Commits
+with the same identity skip setup; returning to an earlier identity after another preparation
+runs it again. Changes to ignored/unselected bytes do not change the identity. Setup outputs
+such as `node_modules` must stay ignored; checkout never cleans them. With no `worker`, no
+setup runs and the checkout must already supply its linked dependencies.
+
+For example, `setup: 'mkdir -p .prepared; cat dependency > .prepared/value; echo setup >> .prepared/count'`
+with `inputs: [dependency]` copies tracked dependency bytes before a generator can link
+`.prepared`. Repeated `proof work --once` invocations keep one count line until those bytes
+or the worker declaration change; ignore `.prepared/` in Git.
+
+Setup uses generator logging under `logs/<project>/generators/worker-setup` in the state
+directory. Success deletes the log. Failure retains combined stdout/stderr, exits 2 naming
+the log, returns every claimed job without a result, and runs no generator, provider or task.
+The previous success record is removed before an attempt, because a failed command may have
+partially replaced dependencies. Only successful execution and log finalization publish a
+new record atomically. The next start retries, including when returning to the old identity.
+Malformed or unreadable records fail loudly rather than skipping preparation.
 
 The ordinary run path owns sandboxes, host core budget, lanes, providers, logs and result
 publication. It executes only the posted task IDs. Ordinary eligibility applies: a newly

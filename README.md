@@ -731,8 +731,16 @@ proof post --rerun-red "retry after service recovery" --tasks a
 ```
 
 Job completion alone does not publish proof; `status --ref` reads proof state.
-Run a worker in a clean checkout of the same project, with its code, linked dependencies,
-remotes and shared store configured:
+Run a worker in a clean checkout of the same project, with remotes and shared store configured.
+Declare checkout preparation in the root `proof.yaml` when linked dependencies need installation:
+
+```yaml
+worker:
+  setup: bun install --frozen-lockfile
+  inputs: [package.json, bun.lock]
+```
+
+Then drain posted work:
 
 ```sh
 proof work --once
@@ -742,6 +750,15 @@ It atomically takes this host's eligible jobs, one commit at a time in posting o
 fetches that commit and leaves the checkout detached there. It uses the ordinary run path
 and publishes ordinary results/proofs. A job finishes green only with a confirmed shared
 proof; changed or unavailable keys and unshared results are returned for another worker.
+Before reading generated declarations, the worker runs setup in the checked-out commit when
+its command, ordered input patterns or selected tracked file paths, modes or bytes differ
+from that checkout's last successful preparation. Plain patterns and `!` negations are allowed;
+projections, named sets, unmatched patterns and empty selections are refused. Keep setup outputs
+ignored so the next checkout stays clean. Success logs are deleted; failures retain combined
+output in a named log, return all claims and exit 2. The next start retries setup, even after
+returning to an older identity. Preparation history belongs to the checkout, not shared state.
+Without `worker`, install linked dependencies yourself; no setup runs.
+
 `--once` drains eligible work and exits 0 for green, 1 for other outcomes, or 2 for an
 operational error. Omit it to wait for more jobs. See [command details](docs/commands.md#work).
 

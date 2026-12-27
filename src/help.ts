@@ -27,7 +27,10 @@ const commands: Record<string, [string, string]> = {
     postUsage,
     'Post unproven platform tasks; unchanged reds require --rerun-red <reason>. --wait exits 1 for any non-green job.',
   ],
-  work: [workUsage, 'Run posted jobs for this project and host; --once drains eligible jobs.'],
+  work: [
+    workUsage,
+    'Run posted jobs for this project and host; --once drains eligible jobs. Run worker.setup before generated declarations when preparation changes; retry after failure on the next start.',
+  ],
   status: [statusUsage, 'Show proof state at a committed ref.'],
   lint: [lintUsage, 'Check declarations and coverage against the staged tree.'],
   doctor: [doctorUsage, 'Check store health and declared dimension values.'],
@@ -70,6 +73,7 @@ proof.yaml root fields:
   version: 1 (required); project: nonempty project name (required).
   inputs: map of named input lists; tasks: map of task declarations.
   include: glob of declaration files (inputs, tasks, unkeyed, super-only, delivered, exempt only).
+  worker: {setup, inputs}; prepare worker checkouts from tracked patterns before generation.
   generate: {run, inputs, links?}; runs repo code in a sandbox to produce declaration YAML.
   coverage: list of globs requiring ownership; exempt: map of exact paths to reasons.
   providers: map of provider declarations; lanes: map of names to positive limits.
