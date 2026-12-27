@@ -102,7 +102,7 @@ test('budgets kill entire groups as red without cancelling other tasks', async (
     expect(err).toBe('');
     expect(out.match(/killed at budget/g)).toHaveLength(1);
     const load = out.match(
-      /red over; killed at budget after 1 seconds; peak \d+\.\d GB; (host load \d+\.\d -> \d+\.\d on \d+ CPUs); log: (.*)\n/,
+      /red over; killed at budget after 1 seconds; peak \d+\.\d GB(?:; cores \d+\.\d)?; (host load \d+\.\d -> \d+\.\d on \d+ CPUs); log: (.*)\n/,
     );
     expect(load, out).not.toBeNull();
     expect(readFileSync(load?.[2] as string, 'utf8')).toBe(`${load?.[1]}\n`);

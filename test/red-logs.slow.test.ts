@@ -60,7 +60,7 @@ test('red bytes survive sandbox and worktree removal; green leaves no file', () 
   const sandbox = bytes.split('\n')[2] as string;
   expect(bytes).toBe(`out\nerr\n${sandbox}\ntail\n${reading(result.out, 'red')}\n`);
   expect(result.out.split(`out\nerr\n${sandbox}\ntail`)).toHaveLength(2);
-  expect(result.out).toMatch(/green green; proof published; peak \d+\.\d GB\n/);
+  expect(result.out).toMatch(/green green; proof published; peak \d+\.\d GB(?:; cores \d+\.\d)?\n/);
   expect(existsSync(sandbox)).toBe(false);
   expect(existsSync(join(f.env.PROOF_STATE_DIR, 'logs/jobs/tasks/green'))).toBe(false);
   expect(readdirSync(join(f.env.PROOF_STATE_DIR, 'logs'))).toEqual(['jobs']);
@@ -92,7 +92,7 @@ test('serial stdout and stderr arrive live exactly once', async () => {
     await reading;
     expect(await err).toBe('');
     expect(out).not.toContain('host load ');
-    expect(out).toMatch(/green a; proof published; peak \d+\.\d GB\n/);
+    expect(out).toMatch(/green a; proof published; peak \d+\.\d GB(?:; cores \d+\.\d)?\n/);
     expect(existsSync(join(f.env.PROOF_STATE_DIR, 'logs/jobs/tasks/a'))).toBe(false);
     for (const marker of ['live-out\n', 'live-err\n']) expect(out.split(marker)).toHaveLength(2);
   } finally {
@@ -199,7 +199,7 @@ test('parallel captures separate a red from a green', () => {
   expect(readFileSync(logPath(result.out, 'red'), 'utf8')).toBe(
     `red-outred-err\n${reading(result.out, 'red')}\n`,
   );
-  expect(result.out).toMatch(/green green; proof published; peak \d+\.\d GB\n/);
+  expect(result.out).toMatch(/green green; proof published; peak \d+\.\d GB(?:; cores \d+\.\d)?\n/);
   for (const id of ['red', 'green'])
     expect(result.out.split(`--- ${id}\n${id}-out${id}-err\n`)).toHaveLength(2);
   expect(existsSync(join(f.env.PROOF_STATE_DIR, 'logs/jobs/tasks/green'))).toBe(false);
@@ -321,7 +321,7 @@ test('log finalization failure reports exit 2 while recording the actual red', (
   const result = f.run();
   expect(result.code).toBe(2);
   expect(result.out).toMatch(
-    /red a; peak \d+\.\d GB; host load \d+\.\d -> \d+\.\d on \d+ CPUs; log failed: .*EEXIST/,
+    /red a; peak \d+\.\d GB(?:; cores \d+\.\d)?; host load \d+\.\d -> \d+\.\d on \d+ CPUs; log failed: .*EEXIST/,
   );
   expect(result.out).not.toContain('; log:');
   expect(f.rows().map((r) => r.outcome)).toEqual(['red']);

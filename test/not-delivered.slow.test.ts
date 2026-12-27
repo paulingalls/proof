@@ -241,7 +241,7 @@ test('Bun resolver blocks use only their sandbox importer; git reds explain the 
   expect(f.rows().map((row) => row.outcome)).toEqual(['red', 'red', 'red']);
   const hint = (id: string) =>
     summary(result.out, id)
-      .replace(/; peak \d+\.\d GB/, '')
+      .replace(/; peak \d+\.\d GB(?:; cores \d+\.\d)?/, '')
       .split('; log: ')[0];
   const line = summary(result.out, 'git');
   expect({ build: hint('build'), blocks: hint('blocks'), git: hint('git') }).toEqual({

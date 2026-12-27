@@ -26,7 +26,16 @@ function fixture(command: (marker: string) => string, delivered: string[] = ['as
   });
   const env = { PROOF_STATE_DIR: join(repo.path, '.git/state') };
   const cli = (...args: string[]) => repo.cli(args, env);
-  const rows = <T = { id: number; outcome: string; task: string; key: string; seconds: number }>(
+  const rows = <
+    T = {
+      id: number;
+      outcome: string;
+      task: string;
+      key: string;
+      seconds: number;
+      cpu_seconds: number;
+    },
+  >(
     table = 'results',
   ) => {
     const db = new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
@@ -48,83 +57,100 @@ test('strict first attempt receives selection without root delivery', () => {
   expect(f.rows().map((row) => row.outcome)).toEqual(['green']);
 });
 
+const burn = `"${process.execPath}" -e 'const start = process.cpuUsage(); while (true) { const used = process.cpuUsage(start); if (used.user + used.system >= 1000000) break; }'`;
+
 for (const [fresh, recognized] of [
   [false, true],
   [true, true],
   [false, false],
   [true, false],
 ]) {
-  test(`strict retry records only its green outcome (${fresh ? 'fresh proven' : 'unproven'}, recognized ${recognized})`, () => {
-    const f = fixture(
-      (marker) =>
-        `echo attempt >> '${marker}'; test ! -e leftover || echo reused >> '${marker}'; touch leftover; ${recognized ? 'cat assets/a' : 'test -f assets/a'}`,
-    );
-    if (fresh) expect(f.cli('run').code).toBe(0);
-    const before = fresh ? f.rows().length : 0;
-    const result = f.cli('run', ...(fresh ? ['--fresh'] : []), '--strict-inputs');
-    expect({
-      code: result.code,
-      rows: f
-        .rows()
-        .slice(before)
-        .map((row) => row.outcome),
-      contradictions: f.rows('contradictions').length,
-      deleted: result.out.includes('deleted proof'),
-    }).toEqual({ code: 0, rows: ['green'], contradictions: 0, deleted: false });
-    expect(readFileSync(f.marker, 'utf8').trim().split('\n')).toHaveLength(
-      (fresh ? 1 : 0) + (recognized ? 2 : 3),
-    );
-    expect(result.out.match(/^(green|red) read;/gm)).toEqual(['green read;']);
-    expect(result.out.match(/^progress:/gm)).toHaveLength(1);
-    expect(result.out).toContain('summary: green 1, red 0');
-    expect(result.out.trim().split('\n').at(-1)).toBe(
-      `declaration gap read: ${recognized ? 'assets/a' : 'unidentified'}`,
-    );
-    expect(JSON.parse(f.cli('plan', '--json').out)[0].state).toBe('PROVEN');
-  });
+  test(
+    `strict retry records only its green outcome (${fresh ? 'fresh proven' : 'unproven'}, recognized ${recognized})`,
+    () => {
+      const f = fixture(
+        (marker) =>
+          `echo attempt >> '${marker}'; test ! -e leftover || echo reused >> '${marker}'; touch leftover; ${!fresh && recognized ? `if test -f assets/a; then sleep 2; else ${burn}; fi; ` : ''}${recognized ? 'cat assets/a' : 'test -f assets/a'}`,
+      );
+      if (fresh) expect(f.cli('run').code).toBe(0);
+      const before = fresh ? f.rows().length : 0;
+      const result = f.cli('run', ...(fresh ? ['--fresh'] : []), '--strict-inputs');
+      expect({
+        code: result.code,
+        rows: f
+          .rows()
+          .slice(before)
+          .map((row) => row.outcome),
+        contradictions: f.rows('contradictions').length,
+        deleted: result.out.includes('deleted proof'),
+      }).toEqual({ code: 0, rows: ['green'], contradictions: 0, deleted: false });
+      expect(readFileSync(f.marker, 'utf8').trim().split('\n')).toHaveLength(
+        (fresh ? 1 : 0) + (recognized ? 2 : 3),
+      );
+      expect(result.out.match(/^(green|red) read;/gm)).toEqual(['green read;']);
+      expect(result.out.match(/^progress:/gm)).toHaveLength(1);
+      expect(result.out).toContain('summary: green 1, red 0');
+      expect(result.out.trim().split('\n').at(-1)).toBe(
+        `declaration gap read: ${recognized ? 'assets/a' : 'unidentified'}`,
+      );
+      if (!fresh && recognized) {
+        expect(f.rows()[0]?.cpu_seconds).toBeLessThan(0.5);
+        expect(f.rows()[0]?.seconds).toBeGreaterThanOrEqual(2);
+      }
+      expect(JSON.parse(f.cli('plan', '--json').out)[0].state).toBe('PROVEN');
+    },
+    !fresh && recognized ? 120_000 : 5000,
+  );
 }
 
 for (const fresh of [false, true])
-  test(`strict verification identifies a flake (${fresh ? 'fresh proven' : 'unproven'})`, () => {
-    const f = fixture(
-      (marker) =>
-        `echo attempt >> '${marker}'; if test ! -e '${marker}.once'; then touch '${marker}.once'; sleep 0.5; exit 1; fi`,
-    );
-    if (fresh) {
-      f.repo.write('.git/attempts.once', 'ready');
-      expect(f.cli('run').code).toBe(0);
-      unlinkSync(`${f.marker}.once`);
-    }
-    const result = f.cli('run', ...(fresh ? ['--fresh'] : []), '--strict-inputs');
-    expect(result.code, result.err + result.out).toBe(0);
-    expect(readFileSync(f.marker, 'utf8').trim().split('\n')).toHaveLength(fresh ? 4 : 3);
-    const rows = f.rows();
-    expect(rows.map((row) => row.outcome)).toEqual(
-      fresh ? ['green', 'red', 'green'] : ['red', 'green'],
-    );
-    const [red, green] = rows.slice(-2);
-    expect(rows.every((row) => row.task === 'read' && row.key === green?.key)).toBe(true);
-    expect(red?.seconds).toBeGreaterThanOrEqual(0.5);
-    expect(green?.seconds).toBeLessThan(red?.seconds ?? 0);
-    expect(f.rows<{ result_id: number }>('proofs')).toMatchObject([{ result_id: green?.id }]);
-    expect(result.out).not.toContain('declaration gap');
-    expect(result.out.match(/^(green|red) read;/gm)).toEqual(['green read;']);
-    expect(result.out.match(/^progress:/gm)).toHaveLength(1);
-    expect(result.out).toContain('summary: green 1, red 0');
-    expect(f.rows('contradictions')).toHaveLength(fresh ? 1 : 0);
-    if (fresh) {
-      expect(f.rows('contradictions')).toMatchObject([
-        { kind: 'super', deleted_proof: 1, green_result: rows[0]?.id, red_result: red?.id },
-      ]);
-      expect(result.out.match(/^deleted proof local /gm)).toHaveLength(1);
-      expect(f.cli('flakes').out).toBe('ordinary task super\n0 read 1\n');
-      const proven = f.cli('run');
-      expect(proven.code, proven.err + proven.out).toBe(0);
-      expect(proven.out).toContain('PROVEN read');
-      expect(readFileSync(f.marker, 'utf8').trim().split('\n')).toHaveLength(4);
-      expect(f.rows()).toHaveLength(3);
-    }
-  });
+  test(
+    `strict verification identifies a flake (${fresh ? 'fresh proven' : 'unproven'})`,
+    () => {
+      const f = fixture(
+        (marker) =>
+          `echo attempt >> '${marker}'; if test ! -e '${marker}.once'; then touch '${marker}.once'; ${fresh ? 'sleep 0.5' : burn}; exit 1; fi; ${fresh ? 'true' : 'if test -f assets/a; then sleep 2; fi'}`,
+      );
+      if (fresh) {
+        f.repo.write('.git/attempts.once', 'ready');
+        expect(f.cli('run').code).toBe(0);
+        unlinkSync(`${f.marker}.once`);
+      }
+      const result = f.cli('run', ...(fresh ? ['--fresh'] : []), '--strict-inputs');
+      expect(result.code, result.err + result.out).toBe(0);
+      expect(readFileSync(f.marker, 'utf8').trim().split('\n')).toHaveLength(fresh ? 4 : 3);
+      const rows = f.rows();
+      expect(rows.map((row) => row.outcome)).toEqual(
+        fresh ? ['green', 'red', 'green'] : ['red', 'green'],
+      );
+      const [red, green] = rows.slice(-2);
+      expect(rows.every((row) => row.task === 'read' && row.key === green?.key)).toBe(true);
+      if (!fresh) {
+        expect(red?.cpu_seconds).toBeGreaterThanOrEqual(0.9);
+        expect(green?.cpu_seconds).toBeLessThan(0.5);
+        expect(green?.seconds).toBeGreaterThanOrEqual(2);
+      }
+      expect(f.rows<{ result_id: number }>('proofs')).toMatchObject([{ result_id: green?.id }]);
+      expect(result.out).not.toContain('declaration gap');
+      expect(result.out.match(/^(green|red) read;/gm)).toEqual(['green read;']);
+      expect(result.out.match(/^progress:/gm)).toHaveLength(1);
+      expect(result.out).toContain('summary: green 1, red 0');
+      expect(f.rows('contradictions')).toHaveLength(fresh ? 1 : 0);
+      if (fresh) {
+        expect(f.rows('contradictions')).toMatchObject([
+          { kind: 'super', deleted_proof: 1, green_result: rows[0]?.id, red_result: red?.id },
+        ]);
+        expect(result.out.match(/^deleted proof local /gm)).toHaveLength(1);
+        expect(f.cli('flakes').out).toBe('ordinary task super\n0 read 1\n');
+        const proven = f.cli('run');
+        expect(proven.code, proven.err + proven.out).toBe(0);
+        expect(proven.out).toContain('PROVEN read');
+        expect(readFileSync(f.marker, 'utf8').trim().split('\n')).toHaveLength(4);
+        expect(f.rows()).toHaveLength(3);
+      }
+    },
+    fresh ? 5000 : 120_000,
+  );
 
 test('incomplete strict verification preserves the retry green without contesting proof', () => {
   const f = fixture(
