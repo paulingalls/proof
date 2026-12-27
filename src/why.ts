@@ -24,7 +24,6 @@ export async function why(args: string[]) {
     const parts = keyParts(task, new WorkingTree(view.tree, view.dirty));
     for (const [path, hash] of parts.generated)
       console.log(`delivered keyed generated file ${path} ${hash}`);
-    for (const path of parts.names) console.log(`delivered keyed names ${path}`);
     for (const [path, mode, blob] of parts.files)
       console.log(`delivered keyed file ${path} ${mode} ${blob}`);
     for (const [path, mode, member, hash] of parts.members)
@@ -99,18 +98,11 @@ function compareParts(before: Parts, after: Parts, compareEnv: boolean) {
         !old.unkeyed.includes(path) &&
         old.tree.files.has(path) &&
         current.tree.files.has(path) &&
-        (old.names.includes(path) ||
-          old.files.some(([p]) => p === path) ||
-          old.members.some(([p]) => p === path))
+        (old.files.some(([p]) => p === path) || old.members.some(([p]) => p === path))
       )
         differences.push(
           `now ${label === 'unkeyed' && current.superOnly.includes(path) ? 'super-only' : label} ${path}`,
         );
-  const fileIdentities = (parts: Parts) =>
-    new Map<string, string[]>([
-      ...parts.files.map(([path, mode, hash]) => [path, [mode, hash]] as [string, string[]]),
-      ...parts.names.map((path) => [path, []] as [string, string[]]),
-    ]);
   const oldGenerated = new Map(before.generated);
   const newGenerated = new Map(after.generated);
   for (const path of [...new Set([...oldGenerated.keys(), ...newGenerated.keys()])].sort()) {
@@ -119,8 +111,8 @@ function compareParts(before: Parts, after: Parts, compareEnv: boolean) {
     else if (oldGenerated.get(path) !== newGenerated.get(path))
       differences.push(`changed generated file ${path}`);
   }
-  const oldFiles = fileIdentities(before);
-  const newFiles = fileIdentities(after);
+  const oldFiles = new Map(before.files.map(([path, mode, hash]) => [path, [mode, hash]]));
+  const newFiles = new Map(after.files.map(([path, mode, hash]) => [path, [mode, hash]]));
   for (const path of [...new Set([...oldFiles.keys(), ...newFiles.keys()])].sort()) {
     const old = oldFiles.get(path);
     const current = newFiles.get(path);
