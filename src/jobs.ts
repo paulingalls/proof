@@ -1,5 +1,8 @@
 import type { Backend, Outcome, Query } from './store';
 
+const leaseSeconds = 90;
+export const renewalMilliseconds = 20_000;
+
 export type Job = {
   id: string;
   project: string;
@@ -12,6 +15,8 @@ export type Job = {
   claim_host: string | null;
   claimed_at: string | null;
   claim_token: string | null;
+  renewed_at: string | null;
+  lease_lapses: number;
   rerun_reason: string | null;
   outcome: Outcome | null;
   finishing_host: string | null;
@@ -32,9 +37,15 @@ export async function initializeJobs(query: Query) {
   const existing = await query<{ column_name: string }>(
     "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'jobs'",
   );
-  for (const column of ['claim_token', 'rerun_reason'])
+  const additions = {
+    claim_token: 'TEXT',
+    rerun_reason: 'TEXT',
+    renewed_at: 'TIMESTAMPTZ',
+    lease_lapses: 'INTEGER NOT NULL DEFAULT 0 CHECK (lease_lapses >= 0)',
+  };
+  for (const [column, definition] of Object.entries(additions))
     if (!existing.some((row) => row.column_name === column))
-      await query(`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS ${column} TEXT`);
+      await query(`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS ${column} ${definition}`);
   const index = await query(
     "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'jobs_open_key'",
   );
@@ -43,7 +54,7 @@ export async function initializeJobs(query: Query) {
 }
 
 const columns =
-  'id::text AS id, project, "commit", task, key, platforms, poster_host, posted_at, claim_host, claimed_at, claim_token, rerun_reason, outcome, finishing_host, finished_at';
+  'id::text AS id, project, "commit", task, key, platforms, poster_host, posted_at, claim_host, claimed_at, claim_token, renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
 
 export class Jobs {
   private readonly query: Query;
@@ -100,6 +111,7 @@ export class Jobs {
 
   async claim(project: string, platform: string, host: string, declined: string[]) {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
+      await this.expire(query, 'project = ?', [project]);
       // Bun encodes a jsonb-bound string as a JSON string; bind the serialized list as text.
       const eligible = `project = ? AND outcome IS NULL AND claim_host IS NULL
         AND claim_token IS NULL AND platforms::jsonb @> ?::text::jsonb
@@ -112,14 +124,24 @@ export class Jobs {
       );
       if (!oldest) return [];
       return query<Job>(
-        `UPDATE jobs SET claim_host = ?, claim_token = gen_random_uuid()::text, claimed_at = ?
+        `UPDATE jobs SET claim_host = ?, claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = NULL
          WHERE ${eligible} AND "commit" = ? RETURNING ${columns}`,
         host,
-        new Date().toISOString(),
         ...values,
         oldest.commit,
       );
     });
+  }
+
+  private async expire(query: Query, scope: string, values: string[]) {
+    await query(
+      `UPDATE jobs SET lease_lapses = lease_lapses + 1,
+       claim_host = NULL, claim_token = NULL, claimed_at = NULL, renewed_at = NULL
+       WHERE ${scope} AND outcome IS NULL AND claim_token IS NOT NULL
+       AND coalesce(renewed_at, claimed_at::timestamptz)
+         <= clock_timestamp() - interval '${leaseSeconds} seconds'`,
+      ...values,
+    );
   }
 
   async finish(id: string, token: string, outcome: Outcome, host: string) {
