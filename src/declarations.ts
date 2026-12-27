@@ -458,8 +458,10 @@ export function dirtyDeclaration(dirty: string[], include: string | undefined) {
   );
 }
 
-export function selectTasks(tasks: Map<string, Task>, set?: string) {
-  if (set === undefined) return tasks;
+export function selectTasks(tasks: Map<string, Task>, set?: string, requested: string[] = []) {
+  for (const id of requested) if (!tasks.has(id)) throw new Error(`undeclared task '${id}'`);
+  if (set === undefined)
+    return requested.length ? new Map([...tasks].filter(([id]) => requested.includes(id))) : tasks;
   const known = [...new Set([...tasks.values()].flatMap((task) => task.sets ?? []))].sort();
   if (!known.includes(set))
     throw new Error(`unknown task set '${set}'; known sets: ${known.join(', ') || 'none'}`);
