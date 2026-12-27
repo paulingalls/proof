@@ -7,6 +7,14 @@
   hold no claims; their start, stop and idle time remain uncounted. Cost edits preserve
   proofs unless the task selects the changed declaration bytes as input.
 
+## 0.45.3
+
+- On macOS, scratch folders use the per-user cache folder when the system temporary
+  directory is the per-user temp folder or /tmp, protecting live files from the temp
+  cleaner. Custom temporary directories and task TMPDIR are preserved.
+- Scripts looking for live `proof-sandbox-*` folders in the temp folder must also
+  look in the cache folder (`getconf DARWIN_USER_CACHE_DIR`). Cleanup scans both.
+
 ## 0.45.2
 
 - A failed native process-table read during cleanup ends the run with exit 2, including

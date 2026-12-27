@@ -581,9 +581,15 @@ synchronous.
 
 Task sandboxes and the run's blob pool (`proof-sandbox-` plus six alphanumeric characters), and generator output
 folders (`proof-declarations-` plus six alphanumeric characters) live in the system
-temporary directory. Each has a sibling `<folder>.owner` containing the creating proof
+temporary directory except on macOS: when that directory resolves to the per-user temp
+folder or /tmp, proof uses the per-user cache folder (`getconf DARWIN_USER_CACHE_DIR`)
+to keep live scratch files out of macOS's temp cleaner. A custom explicit TMPDIR is
+honoured; when TMPDIR is unset, TMP then TEMP can also choose a custom location.
+Tasks keep their original TMPDIR: files they write there themselves remain exposed
+to macOS's cleaner. Each scratch folder has a sibling `<folder>.owner` containing the creating proof
 process's pid; normal cleanup removes the folder and marker. Before its first scratch
-allocation, each proof process scans that directory once, removing folders whose recorded
+allocation, each proof process scans its chosen root and the system temporary directory
+once, removing folders whose recorded
 pid is dead, keeping those with a live owner, and removing unmarked folders only when
 their mtime is older than 24 hours. Empty, unreadable or invalid markers use the same age
 bound. A cleanup failure warns on stderr with the path and cause, and scanning continues;
