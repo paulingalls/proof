@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { statePath } from './config';
+import type { Provider, Task } from './declarations';
 import { signalProcess } from './process-signal';
 import { cores } from './timing';
 
@@ -46,9 +47,20 @@ export class CoreBudget {
     }
   }
 
-  history(rows: Parameters<typeof cores>[0]) {
-    for (const id of new Set(rows.map((row) => row.task)))
-      this.prices.set(id, Math.max(0.1, cores(rows.filter((row) => row.task === id)) ?? 1));
+  history(
+    rows: Parameters<typeof cores>[0],
+    tasks: Map<string, Task>,
+    providers: Map<string, Provider>,
+  ) {
+    for (const [id, task] of tasks) {
+      let price = Math.max(0.1, cores(rows.filter((row) => row.task === id)) ?? 1);
+      for (const name of task.needs ?? []) {
+        const provider = providers.get(name);
+        if (!provider) throw new Error(`task '${id}': unknown provider '${name}'`);
+        price += provider.cores ?? 0;
+      }
+      this.prices.set(id, price);
+    }
   }
 
   owns(id: string) {
