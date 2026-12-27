@@ -201,14 +201,22 @@ export function key(id: string, task: Task, tree: RefTree, dirty: string[] = [])
 
 export function serializeKey(
   id: string,
-  parts: Pick<ReturnType<typeof keyParts>, 'declaration' | 'files' | 'members' | 'names'>,
+  parts: Pick<
+    ReturnType<typeof keyParts>,
+    'declaration' | 'files' | 'members' | 'names' | 'generated'
+  >,
   identities: [string, string][],
 ) {
   const tuple: unknown[] = [
     4,
     id,
     parts.declaration,
-    [...parts.files, ...parts.members, ...parts.names.map((path) => [path])],
+    [
+      ...parts.files,
+      ...parts.members,
+      ...parts.names.map((path) => [path]),
+      ...parts.generated.map(([path, hash]) => ['generated', path, hash]),
+    ],
   ];
   if (identities.length) tuple.push(identities.map(([name, hash]) => ['env', name, hash]));
   return new Bun.CryptoHasher('sha256').update(JSON.stringify(tuple)).digest('hex');

@@ -9,6 +9,7 @@ import { refuseDuplicateKeys } from './yaml-keys';
 export type Input =
   | string
   | { names: string }
+  | { generated: string }
   | { path: string; json: string[] }
   | { path: string; 'dotenv-keys': true }
   | { dotenv: string; exclude?: string[] }
@@ -18,6 +19,7 @@ export type Provider = { start: string; stop?: string; lane?: string; cores?: nu
 export type Task = {
   run: string;
   inputs: Input[];
+  generated?: [string, string][];
   env?: string[];
   keyed?: string[];
   unkeyed?: { has(path: string): boolean };
@@ -65,6 +67,10 @@ function patterns(value: unknown, context: string): Input[] {
     const label = `${context} input ${index + 1} (quote '!' patterns)`;
     if (!entry || typeof entry !== 'object') return text(entry, label);
     const projection = mapping(entry, label);
+    if ('generated' in projection) {
+      fields(projection, ['generated'], label);
+      return { generated: text(projection.generated, label) };
+    }
     if ('names' in projection) {
       fields(projection, ['names'], label);
       const names = text(projection.names, label);
@@ -281,7 +287,12 @@ export function declarations(tree: RefTree, working = false) {
       }
       if (env?.some((name) => name.includes(':')))
         throw new Error(`${label}: env name must not contain ':'`);
-      for (const name of ['PROOF_LANE_SLOT', 'PROOF_RUN_PID', 'PROOF_TASK_ID'])
+      for (const name of [
+        'PROOF_LANE_SLOT',
+        'PROOF_RUN_PID',
+        'PROOF_TASK_ID',
+        'PROOF_DECLARATIONS',
+      ])
         if (env?.includes(name)) throw new Error(`${label}: ${name} is reserved`);
       const artifacts =
         'artifacts' in task ? filePatterns(task.artifacts, `${label} artifacts`) : undefined;
@@ -401,6 +412,17 @@ export function declarations(tree: RefTree, working = false) {
       if (task.lane !== undefined && task.lane !== 'solo' && !lanes.has(task.lane))
         throw new Error(`task '${id}': unknown lane '${task.lane}'`);
       task.inputs = expand(task.inputs, `ref '${tree.ref}' task '${id}'`);
+      const matches = new Map<string, string>();
+      for (const input of task.inputs) {
+        if (typeof input === 'string' || !('generated' in input)) continue;
+        if (!generator) throw new Error(`task '${id}': generated input requires root generate`);
+        const glob = new Bun.Glob(input.generated);
+        const files = generated.filter(([path]) => glob.match(path));
+        if (!files.length)
+          throw new Error(`task '${id}': unmatched generated input '${input.generated}'`);
+        for (const [path, source] of files) matches.set(path, source);
+      }
+      if (matches.size) task.generated = generated.filter(([path]) => matches.has(path));
       for (const name of task.needs ?? []) {
         const provider = providers.get(name);
         if (!provider) throw new Error(`task '${id}': unknown provider '${name}'`);

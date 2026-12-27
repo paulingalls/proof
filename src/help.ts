@@ -89,6 +89,8 @@ Provider fields:
 
 Input forms:
   Strings/globs, ordered quoted '!' negation, and $name references to named inputs.
+  {generated: glob} keys whole generated YAML files, delivered through $PROOF_DECLARATIONS.
+    Task-only; requires root generate; each glob must match. Named sets are supported.
   {names: glob} keys sorted paths and delivers real files; plain overlapping inputs key content.
   {path, json: [members]}, {path, dotenv-keys: true}, {dotenv, exclude?: [names]},
   {imports-of: entry}, {imports-of: entry, types: true}, {maestro: flow}.
@@ -123,7 +125,8 @@ Supplied environment (not configuration switches):
   PROOF_RUN_PID: proof process pid for provider start/stop; unavailable to tasks.
   PROOF_LANE_SLOT: zero-based slot for laned tasks and provider start/stop.
   PROOF_PROVIDER_ENV: start-only path to the provider environment export file.
-  PROOF_DECLARATIONS: generator-only empty output directory for *.yaml declarations.
+  PROOF_DECLARATIONS: empty generator output directory; selected exact YAML for requesting tasks.
+    Outside checkout paths; whole-file keyed for tasks; reserved in task env/provider exports.
 
 Exit codes:
   0: successful operation/help; plan may report RUN or REFUSED and still exit 0.

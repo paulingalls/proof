@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.48.0
+
+- Tasks accept `{generated: glob}` inputs to read selected YAML files from the run's cached
+  generator output through `$PROOF_DECLARATIONS`, outside checkout paths. Exact text and
+  relative names are keyed; unrelated output and source-only edits preserve proofs.
+- Staged and historical readers use their selected tree's output. `why` names changed generated
+  files; carry refuses changed selected text or deleted historical names. Dirty output still
+  blocks publication. Task env and provider exports reserve `PROOF_DECLARATIONS`.
+
 ## 0.47.0
 
 - Tasks, generators and named input sets accept `{names: glob}` to key sorted file paths

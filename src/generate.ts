@@ -99,6 +99,8 @@ function attempt(
   let closed = false;
   let temporary: string | undefined;
   try {
+    if (decl.inputs.some((input) => typeof input !== 'string' && 'generated' in input))
+      throw new Error('generated inputs are not supported');
     if (decl.inputs.some((input) => typeof input !== 'string' && 'dotenv' in input))
       throw new Error('dotenv inputs are not supported');
     const view = dirty.length ? new WorkingTree(tree, dirty) : tree;

@@ -53,6 +53,7 @@ export async function runAttempt({
   let cpuSeconds: number | null = null;
   let outcome: 'incomplete' | 'green' | 'red' = 'incomplete';
   let unbuilt: string | undefined;
+  let declarations: string | undefined;
   let log = '';
   let omitted: string[] = [];
   let selected = new Set<string>();
@@ -74,6 +75,7 @@ export async function runAttempt({
       delivery = strict ? new Set() : delivered;
       await sandbox.materializeAsync(pool, selected, tree, visible, staged, delivery);
       sandbox.link(task.links ?? [], inspection);
+      if (task.generated) declarations = sandbox.materializeDeclarations(task.generated);
     }
   } catch (error) {
     // Unattended, the backstop finishes every task it can; a person running `run` is told now.
@@ -88,6 +90,7 @@ export async function runAttempt({
       if (value !== undefined) env[name] = value;
     }
     Object.assign(env, providers.environment(task.needs ?? [], slot));
+    if (declarations !== undefined) env.PROOF_DECLARATIONS = declarations;
     if (slot !== undefined) env.PROOF_LANE_SLOT = String(slot);
     const started = performance.now();
     const capacity = hostCapacity();

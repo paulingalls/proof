@@ -173,6 +173,7 @@ export function keyParts(task: Task, tree: RefTree, historical = false) {
     projections,
     declaration,
     declarationHash: hash(JSON.stringify(declaration)),
+    generated: (task.generated ?? []).map(([path, text]): [string, string] => [path, hash(text)]),
     unkeyed,
     superOnly: unkeyed.filter((path) => task.superOnly?.has(path)),
     names: [...selection.names].filter((path) => !task.unkeyed?.has(path)).sort(),

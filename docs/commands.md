@@ -400,7 +400,7 @@ Each LF-separated line is `NAME=value`, split at the first `=`. Names match
 returns stay unchanged; empty values are allowed. A final newline is optional. There is no shell
 evaluation, interpolation, quote removal or comment syntax. Blank lines, malformed names,
 duplicate names and NUL bytes fail startup. `PATH`, `HOME`, `TMPDIR`, `PROOF_PROVIDER_ENV`,
-`PROOF_LANE_SLOT` and `PROOF_RUN_PID` are reserved. An export also fails if its name is in any dependent's declared `env`, including an
+`PROOF_DECLARATIONS`, `PROOF_LANE_SLOT` and `PROOF_RUN_PID` are reserved. An export also fails if its name is in any dependent's declared `env`, including an
 unselected dependent, or another provider started in this run exports that name and any declared task needs both.
 Equal values still conflict; disjoint providers may export the same name. Different slots of
 the same provider may export the same name, and each task receives only its instance’s values. Validation uses the
@@ -1159,7 +1159,8 @@ ordinary duplicate, exclusion and representative checks. Generated text has the 
 committed text; adding `generate` alone does not change task keys.
 
 `inputs` uses the task input language, including named sets from the root and committed includes,
-ordered patterns, `{names: glob}`, imports-of, maestro and path projections. `{dotenv}` is refused, including through
+ordered patterns, `{names: glob}`, imports-of, maestro and path projections. `{dotenv}` and
+`{generated: glob}` are refused, including through
 named sets. Every selected file is delivered with its real contents. Names-only inputs key only
 sorted matching paths: committed byte edits reuse the cache; additions, deletions and renames
 regenerate. Ordered plain `!` negations remove paths from delivery and identity. Plain overlapping
@@ -1169,6 +1170,26 @@ Missing or unmatched inputs fail.
 `links` has the same explicit checkout-path trust and escape checks as task links; installed tools
 can be linked. As with tasks, absolute paths remain accessible. The environment contains `PATH`,
 `HOME`, `TMPDIR` when present, plus `PROOF_DECLARATIONS`.
+
+Tasks may declare `inputs: [{generated: 'nested/*.yaml'}]`, including through named input sets.
+The glob matches relative YAML paths in this same cached output for the judged tree; no second
+execution of the generator is needed. Each glob must match at least one file. The resolved union
+is delivered once, with original relative names and exact text, in a separate directory outside
+all sandbox checkout paths. `$PROOF_DECLARATIONS` names that directory for this task only;
+tasks without the form do not receive it. The directory is removed after the task exits.
+
+The sorted names and whole-file text enter the task key, including comments, formatting and
+trailing newlines. There is no package-version or declaration-meaning normalization for these
+bytes. Changes to unmatched output or generator sources that preserve matched text keep proof.
+`why` reports `added generated file`, `removed generated file` and `changed generated file`
+with relative paths. `rekey` carry requires current selected files to match historical output
+exactly and previously selected names to remain present in current output.
+
+The form requires root `generate`. It is refused in `generate.inputs`, even through nested
+named sets: a generator cannot read its own output. Non-string or empty/whitespace globs,
+extra mapping members and unmatched globs are declaration errors naming the task or `generate`.
+`PROOF_DECLARATIONS` is reserved in task `env` and provider exports. For the generator it retains
+its empty output-directory role; for requesting tasks it holds only their selected output files.
 
 All declaration readers use generation: `plan`, `run`, `why`, `lint`, `check`, `doctor`, `stats`,
 `record`, `flakes`, `invalidate`, and `status --ref`. These commands can execute repository code.

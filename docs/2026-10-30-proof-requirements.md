@@ -88,6 +88,14 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   - declared dimension identities
 
   Nothing else goes into the key.
+  - **Amendment, Paul, 2026-12-27:** task `{generated: glob}` inputs contribute sorted
+    relative YAML paths and exact whole-file text from root `generate` for the judged tree,
+    reused from the same cached output every declaration reader uses. Matching files are delivered
+    outside checkout paths through `$PROOF_DECLARATIONS`. Unmatched output and generator source
+    identity do not enter the task key. Comments and formatting in matched output do.
+    Carry requires every current selected generated file to match historical output exactly;
+    every historically selected name must still exist in current output. Dirty generated output
+    continues to block publication, including changes outside the selected globs.
   - **Amendment, Paul, 2026-12-27:** `{names: glob}` inputs contribute the sorted matching
     paths instead of content or mode, for tasks and generators, including through named sets.
     Files are delivered with their real contents. Ordered plain `!` negations remove matches;
