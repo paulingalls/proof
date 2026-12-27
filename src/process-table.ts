@@ -1,10 +1,11 @@
 import { dlopen } from 'bun:ffi';
+import { linuxMarkedProcesses, linuxMemoryRows } from './process-table-linux';
 
 type MemoryRow = { pid: number; parent: number; group: number; bytes: number };
 
 export function assertProcessTablePlatform() {
-  if (process.platform !== 'darwin')
-    throw new Error(`native process table: requires macOS, not ${process.platform}`);
+  if (process.platform !== 'darwin' && process.platform !== 'linux')
+    throw new Error(`native process table: requires macOS or Linux, not ${process.platform}`);
 }
 
 function load() {
@@ -44,6 +45,7 @@ function pids(native: ReturnType<typeof load>) {
 }
 
 export function memoryRows(): MemoryRow[] {
+  if (process.platform === 'linux') return linuxMemoryRows();
   return read('proc_pidinfo', (native) => {
     const rows: MemoryRow[] = [];
     // SDK proc_taskallinfo: identical size/alignment and offsets on arm64 and x86_64.
@@ -94,6 +96,7 @@ function environment(buffer: Buffer, marker: string) {
 }
 
 export function markedProcesses(marker: string): number[] {
+  if (process.platform === 'linux') return linuxMarkedProcesses(marker);
   return read('sysctl KERN_PROCARGS2', (native) => {
     const maximum = new Int32Array(1);
     const size = new BigUint64Array([4n]);

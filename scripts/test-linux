@@ -14,9 +14,16 @@ if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 780)
 let stopped: string | undefined;
 let active: ReturnType<typeof Bun.spawn> | undefined;
 let cleaning = false;
+function killDocker(child: ReturnType<typeof Bun.spawn>) {
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+  }
+}
 function stop(reason: string) {
   stopped ??= reason;
-  if (!cleaning) active?.kill('SIGKILL');
+  if (!cleaning && active) killDocker(active);
 }
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
   process.on(signal, () => stop(signal));
@@ -25,6 +32,7 @@ const deadline = setTimeout(() => stop('deadline exceeded'), seconds * 1000);
 async function docker(args: string[], options: { input?: string; stream?: boolean; ms?: number } = {}) {
   if (stopped && !cleaning) throw new Error(stopped);
   const child = Bun.spawn(['docker', ...args], {
+    detached: true,
     stdin: options.input === undefined ? 'ignore' : new Blob([options.input]),
     stdout: options.stream ? 'inherit' : 'pipe',
     stderr: options.stream ? 'inherit' : 'pipe',
@@ -33,7 +41,7 @@ async function docker(args: string[], options: { input?: string; stream?: boolea
   let expired = false;
   const timer = setTimeout(() => {
     expired = true;
-    child.kill('SIGKILL');
+    killDocker(child);
   }, options.ms ?? 20000);
   try {
     const [code, out, err] = await Promise.all([

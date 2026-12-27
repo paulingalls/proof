@@ -40,12 +40,13 @@ test.skipIf(process.platform !== 'linux')(
     } }));
   `,
     );
-    expect(await child.exited).toBe(2);
+    const code = await child.exited;
     const [out, err] = await output;
+    expect(out).not.toContain('green a;');
+    expect(code).toBe(2);
     expect(f.has('started')).toBe(true);
     expect(err).toContain('process table');
     expect(err).toContain('own process environment');
-    expect(out).not.toContain('green a;');
     expect(f.rows().some((row) => row.outcome === 'green')).toBe(false);
     expect(f.rows('proofs')).toHaveLength(0);
   },
