@@ -107,7 +107,7 @@ test('different repositories atomically share claims even at jobs=1 and report o
 
 test('an oversized p90 task starts immediately and runs alone', async () => {
   const f = fixture({ big: task(command('big')), small: task(command('small')) });
-  seed(f, 'big', [...Array(8).fill(1), 3, 10], 2);
+  seed(f, 'big', [10, 1, 1, 3, 1, 1, 1, 1, 1, 1], 2);
   seed(f, 'small', [1]);
   const run = launch(f, { ...f.env, PROOF_CPUS: '2' }, '--jobs', '2');
   try {

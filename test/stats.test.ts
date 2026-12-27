@@ -102,7 +102,8 @@ test('cores use p90 of eligible timed greens and preserve zero', () => {
     VALUES ('stats', ?, 'history', ?, ?, ?, 'host', 'commit', 0, ?)`);
   const sample = (id: string, outcome: string, seconds: number | null, cpu: number | null) =>
     insert.run(id, outcome, seconds, cpu, new Date().toISOString());
-  for (let i = 0; i < 10; i++) sample('a', 'green', 4, i < 8 ? 1 : 16);
+  for (const [i, ratio] of [4, 0.25, 0.25, 0.25, 4, 0.25, 0.25, 0.25, 0.25, 0.25].entries())
+    sample('a', 'green', i + 1, (i + 1) * ratio);
   for (const outcome of ['red', 'incomplete'])
     for (let i = 0; i < 2; i++) sample('b', outcome, 4, 16);
   for (let i = 0; i < 2; i++) {
@@ -113,7 +114,7 @@ test('cores use p90 of eligible timed greens and preserve zero', () => {
   sample('c', 'green', 4, 0);
   const text = cli('stats');
   expect(text.code).toBe(0);
-  expect(text.out).toContain('a: median 4s; 10 runs in 30d; cores 4.0');
+  expect(text.out).toContain('a: median 5.5s; 10 runs in 30d; cores 4.0');
   expect(text.out.split('\n').find((line) => line.startsWith('b:'))).not.toContain('cores');
   expect(text.out).toContain('c: median 4s; 1 runs in 30d; cores 0.0');
   const json = cli('stats', '--json');
