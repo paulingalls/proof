@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { alive, fixture, killGroup, preloaded, stop, task, until, wait } from './support/jobs';
 
@@ -102,6 +102,85 @@ test('different repositories atomically share claims even at jobs=1 and report o
     b.mark('release-c');
     await stop(first.child);
     if (second) await stop(second.child);
+  }
+}, 20000);
+
+test('competing CLI reservations never overdraw the ledger', async () => {
+  const a = fixture({ a: task(command('a')) });
+  const b = fixture({ b: task(command('b')) });
+  const env = share(a, b, '1');
+  const barrier = join(env.PROOF_STATE_DIR, 'barrier');
+  const preload = join(a.directory(), 'contend.ts');
+  writeFileSync(
+    preload,
+    `
+    import { Database } from 'bun:sqlite';
+    import { existsSync, writeFileSync } from 'node:fs';
+    import { CoreBudget } from ${JSON.stringify(new URL('../src/core-budget.ts', import.meta.url).pathname)};
+    const base = ${JSON.stringify(barrier)};
+    const id = process.env.CONTENDER;
+    const other = id === 'a' ? 'b' : 'a';
+    const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    const claim = CoreBudget.prototype.claim;
+    let first = true;
+    CoreBudget.prototype.claim = function(task) {
+      if (first) {
+        first = false;
+        writeFileSync(base + '-ready-' + id, '');
+        const deadline = Date.now() + 5000;
+        while (!existsSync(base + '-go')) {
+          if (Date.now() > deadline) throw Error('reservation barrier timed out');
+          pause();
+        }
+      }
+      return claim.call(this, task);
+    };
+    const query = Database.prototype.query;
+    Database.prototype.query = function(sql, ...args) {
+      const statement = query.call(this, sql, ...args);
+      if (sql === 'SELECT * FROM claims') {
+        const all = statement.all;
+        statement.all = function(...args) {
+          const rows = all.apply(this, args);
+          writeFileSync(base + '-read-' + id, '');
+          // A transaction keeps the other reader out; without it both empty reads rendezvous.
+          const deadline = Date.now() + 1000;
+          while (!existsSync(base + '-read-' + other) && Date.now() < deadline) pause();
+          return rows;
+        };
+      }
+      return statement;
+    };
+  `,
+  );
+  const runs = [a, b].map((f, i) =>
+    launch(f, {
+      ...f.env,
+      PROOF_CPUS: '1',
+      BUN_OPTIONS: `--preload=${preload}`,
+      CONTENDER: i ? 'b' : 'a',
+    }),
+  );
+  try {
+    await until(() => ['a', 'b'].every((id) => existsSync(`${barrier}-ready-${id}`)));
+    writeFileSync(`${barrier}-go`, '');
+    await until(() =>
+      [a, b].every(
+        (f, i) => f.has(i ? 'b' : 'a') || runs[i]?.text().includes('core budget: holding'),
+      ),
+    );
+    using db = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
+    db.exec('PRAGMA busy_timeout = 5000');
+    expect(db.query('SELECT sum(price) AS cores FROM claims').get()).toEqual({ cores: 1 });
+    expect(Number(a.has('a')) + Number(b.has('b'))).toBe(1);
+    a.mark('release-a');
+    b.mark('release-b');
+    for (const run of runs) await run.green();
+  } finally {
+    writeFileSync(`${barrier}-go`, '');
+    a.mark('release-a');
+    b.mark('release-b');
+    for (const run of runs) await stop(run.child);
   }
 }, 20000);
 
