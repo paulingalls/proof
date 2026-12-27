@@ -99,6 +99,7 @@ for (const abandoned of ['killed', 'cancelled']) {
     const first = launch(a, env);
     let second: ReturnType<typeof launch> | undefined;
     let third: ReturnType<typeof observed> | undefined;
+    let killed = false;
     try {
       await until(() => a.has('a'));
       second = launch(b, { ...b.env, PROOF_CPUS: capacity }, '--jobs', '2');
@@ -109,13 +110,16 @@ for (const abandoned of ['killed', 'cancelled']) {
       expect(c.has('c')).toBe(false);
       const start = Date.now();
       second.child.kill(abandoned === 'killed' ? 'SIGKILL' : 'SIGINT');
-      if (abandoned === 'killed') await second.child.exited;
-      else {
+      if (abandoned === 'killed') {
+        await second.child.exited;
+        killed = true;
+      } else {
         await Bun.sleep(750);
         expect(second.child.exitCode).toBe(null);
         expect(c.has('c')).toBe(false);
       }
       await until(() => c.has('c'));
+      if (abandoned === 'killed') expect(Date.now() - start).toBeLessThan(1800);
       if (abandoned === 'cancelled') {
         expect(Date.now() - start).toBeGreaterThanOrEqual(1800);
         expect(second.child.exitCode).toBe(null);
@@ -131,7 +135,7 @@ for (const abandoned of ['killed', 'cancelled']) {
       b.mark('release-b2');
       c.mark('release-c');
       await stop(first.child);
-      if (second) await stop(second.child);
+      if (second && !killed) await stop(second.child);
       if (third) await stop(third.child);
     }
   });
