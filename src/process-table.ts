@@ -1,11 +1,21 @@
 import { dlopen } from 'bun:ffi';
-import { linuxMarkedProcesses, linuxMemoryRows } from './process-table-linux';
+import { signalProcess } from './process-signal';
+import {
+  linuxGroupHasLiveMember,
+  linuxMarkedProcesses,
+  linuxMemoryRows,
+} from './process-table-linux';
 
 type MemoryRow = { pid: number; parent: number; group: number; bytes: number };
 
 export function assertProcessTablePlatform() {
   if (process.platform !== 'darwin' && process.platform !== 'linux')
     throw new Error(`native process table: requires macOS or Linux, not ${process.platform}`);
+}
+
+export function groupAlive(group: number) {
+  if (!signalProcess(-group, 0)) return false;
+  return process.platform !== 'linux' || linuxGroupHasLiveMember(group);
 }
 
 function load() {

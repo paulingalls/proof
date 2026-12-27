@@ -53,6 +53,7 @@ tasks:
     inputs:
       - src/**
       - test/linux.slow.test.ts
+      - test/linux-unreaped.slow.test.ts
       - test/task-memory.slow.test.ts
       - test/timeout.slow.test.ts
       - test/orphan.slow.test.ts

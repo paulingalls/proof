@@ -7,7 +7,16 @@ const ownerLabel = 'dev.proof.owner-pid';
 const version = '1.4.4';
 const image = `proof-test-linux:${version}`;
 const name = `proof-linux-${process.pid}-${crypto.randomUUID()}`;
-const files = ['linux', 'task-memory', 'timeout', 'orphan', 'jobs', 'task-cores'];
+// Without an init, PID 1 never reaps reparented task children: the ordinary Linux worker.
+const runs = [
+  { name: `${name}-unreaped`, init: false, ms: 120000, files: ['linux-unreaped'] },
+  {
+    name: `${name}-reaped`,
+    init: true,
+    ms: 700000,
+    files: ['linux', 'task-memory', 'timeout', 'orphan', 'jobs', 'task-cores'],
+  },
+];
 const seconds = Number(process.env.PROOF_LINUX_DEADLINE_SECONDS ?? 780);
 if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 780)
   throw new Error('test-linux deadline must be in (0, 780] seconds');
@@ -100,7 +109,7 @@ async function cleanup() {
   clearTimeout(deadline);
   for (const id of await inventory()) {
     const found = await identity(id);
-    if (found.name === name) await remove(id, process.pid);
+    if (runs.some((run) => run.name === found.name)) await remove(id, process.pid);
   }
 }
 let code = 1;
@@ -116,33 +125,36 @@ try {
       stream: true,
       ms: 240000,
     });
-  // A second deadline inside the container survives loss of the host runner. --init reaps
-  // orphaned task zombies so process-group drainage can finish on Linux.
-  const command = `
-    let child;
-    const timer = setTimeout(() => {
-      if (child) process.kill(-child.pid, 'SIGKILL');
-      process.exit(124);
-    }, 700000);
-    for (const file of ${JSON.stringify(files)}) {
-      child = Bun.spawn(['bun', 'test', '--timeout=60000', 'test/' + file + '.slow.test.ts'], {
-        detached: true, stdio: ['ignore', 'inherit', 'inherit'],
-      });
-      const code = await child.exited;
-      if (code !== 0) process.exit(code);
-    }
-    clearTimeout(timer);
-  `;
-  await checked([
-    'create', '--rm', '--name', name, '--init', '--memory', '4g', '--memory-swap', '4g',
-    '--cpus', '2', '--network', 'none', '--label', `${runnerLabel}=true`,
-    '--label', `${ownerLabel}=${process.pid}`, '--mount',
-    `type=bind,source=${realpathSync(process.cwd())},target=/checkout,readonly`,
-    '--workdir', '/checkout', '--env', 'HOME=/tmp', '--env', 'TMPDIR=/tmp',
-    image, 'bun', '-e', command,
-  ]);
-  console.log(`test-linux: ${name}`);
-  code = (await docker(['start', '-a', name], { stream: true, ms: 720000 })).code;
+  for (const run of runs) {
+    // A second deadline inside the container survives loss of the host runner.
+    const command = `
+      let child;
+      const timer = setTimeout(() => {
+        if (child) process.kill(-child.pid, 'SIGKILL');
+        process.exit(124);
+      }, ${run.ms});
+      for (const file of ${JSON.stringify(run.files)}) {
+        child = Bun.spawn(['bun', 'test', '--timeout=60000', 'test/' + file + '.slow.test.ts'], {
+          detached: true, stdio: ['ignore', 'inherit', 'inherit'],
+        });
+        const code = await child.exited;
+        if (code !== 0) process.exit(code);
+      }
+      clearTimeout(timer);
+    `;
+    await checked([
+      'create', '--rm', '--name', run.name, ...(run.init ? ['--init'] : []),
+      '--memory', '4g', '--memory-swap', '4g',
+      '--cpus', '2', '--network', 'none', '--label', `${runnerLabel}=true`,
+      '--label', `${ownerLabel}=${process.pid}`, '--mount',
+      `type=bind,source=${realpathSync(process.cwd())},target=/checkout,readonly`,
+      '--workdir', '/checkout', '--env', 'HOME=/tmp', '--env', 'TMPDIR=/tmp',
+      image, 'bun', '-e', command,
+    ]);
+    console.log(`test-linux: ${run.name}`);
+    code = (await docker(['start', '-a', run.name], { stream: true, ms: run.ms + 20000 })).code;
+    if (code !== 0) break;
+  }
 } catch (error) {
   console.error(`test-linux: ${error instanceof Error ? error.message : error}`);
 } finally {

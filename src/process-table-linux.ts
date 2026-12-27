@@ -34,18 +34,30 @@ function integer(value: string | undefined, path: string) {
     return failure(path, 'invalid integer');
   return Number(value);
 }
+function stat(pid: number) {
+  const contents = read(pid, 'stat');
+  if (contents === undefined) return;
+  // comm may contain spaces and parentheses, including a closing parenthesis.
+  const match = contents.match(/^(\d+) \(.*\) (\S) (\d+) (\d+)(?:\s|$)/s);
+  const path = `/proc/${pid}/stat`;
+  if (!match || integer(match[1], path) !== pid) failure(path, 'malformed process stat');
+  return { state: match[2], parent: integer(match[3], path), group: integer(match[4], path) };
+}
+// Signal 0 still reaches a group whose members are all dead but unreaped, and a PID 1 that
+// is not an init never reaps them.
+export function linuxGroupHasLiveMember(group: number) {
+  for (const pid of pids()) {
+    const row = stat(pid);
+    if (row && row.group === group && row.state !== 'Z') return true;
+  }
+  return false;
+}
 export function linuxMemoryRows(): MemoryRow[] {
   const rows: MemoryRow[] = [];
   const parent = process.ppid;
   for (const pid of pids()) {
-    const stat = read(pid, 'stat');
-    if (stat === undefined) continue;
-    // comm may contain spaces and parentheses, including a closing parenthesis.
-    const match = stat.match(/^(\d+) \(.*\) (\S) (\d+) (\d+)(?:\s|$)/s);
-    const path = `/proc/${pid}/stat`;
-    if (!match || integer(match[1], path) !== pid) failure(path, 'malformed process stat');
-    const ppid = integer(match[3], path);
-    const group = integer(match[4], path);
+    const row = stat(pid);
+    if (row === undefined) continue;
     const status = read(pid, 'status');
     if (status === undefined) continue;
     const rss = status.match(/^VmRSS:\s+(\d+) kB$/m);
@@ -56,7 +68,7 @@ export function linuxMemoryRows(): MemoryRow[] {
     }
     const bytes = integer(rss[1], `/proc/${pid}/status`) * 1024;
     if (!Number.isSafeInteger(bytes)) failure(`/proc/${pid}/status`, 'invalid resident bytes');
-    rows.push({ pid, parent: ppid, group, bytes });
+    rows.push({ pid, parent: row.parent, group: row.group, bytes });
   }
   const own = rows.find((row) => row.pid === process.pid);
   if (

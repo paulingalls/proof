@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { statePath } from './config';
 import type { Provider, Task } from './declarations';
 import { signalProcess } from './process-signal';
+import { groupAlive } from './process-table';
 import { cores } from './timing';
 
 export function hostCapacity() {
@@ -75,10 +76,7 @@ export class CoreBudget {
       const claims = this.db.query<Claim, []>('SELECT * FROM claims').all();
       let count = 0;
       for (const claim of claims) {
-        if (
-          !signalProcess(claim.owner, 0) &&
-          (claim.pgid === null || !signalProcess(-claim.pgid, 0))
-        ) {
+        if (!signalProcess(claim.owner, 0) && (claim.pgid === null || !groupAlive(claim.pgid))) {
           this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(claim.run, claim.task);
         } else {
           count++;
@@ -138,7 +136,7 @@ export class CoreBudget {
       .query<Claim, [string, string]>('SELECT * FROM claims WHERE run = ? AND task = ?')
       .get(this.run, id);
     if (!claim) throw new Error(`missing core claim for '${id}'`);
-    if (claim.pgid !== null && signalProcess(-claim.pgid, 0))
+    if (claim.pgid !== null && groupAlive(claim.pgid))
       throw new Error(`task group ${claim.pgid} still holds core claim for '${id}'`);
     this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(this.run, id);
     this.held.delete(id);

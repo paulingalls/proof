@@ -817,11 +817,13 @@ scripts/guarded --timeout 900 --max-gb 8 -- bun run test-linux
 
 It mounts the current checkout (or proof's task sandbox) read-only, with state and temporary
 fixtures inside the container. Only the Linux, memory, timeout, orphan, jobs and task-cores files
-run there; macOS FFI fault injections stay on the host. The container has an init reaper,
-a 4 GB memory limit with no extra swap, and two CPUs. The runner's 780-second deadline reserves
-cleanup time inside the outer guard; an independent 700-second container deadline survives host
-runner loss. Normal exit, deadline and SIGINT/SIGTERM/SIGHUP remove its named container after
-checking ownership labels and absence of a Compose project label. A later run reaps containers
+run there; macOS FFI fault injections stay on the host. That container has an init reaper. A
+first, short container without one runs the single case of a killed task process that nobody
+reaps, as on a worker whose PID 1 is not an init. Each container has a 4 GB memory limit with no
+extra swap and two CPUs, and they run one after the other. The runner's 780-second deadline
+reserves cleanup time inside the outer guard; independent container deadlines (120 and 700
+seconds) survive host runner loss. Normal exit, deadline and SIGINT/SIGTERM/SIGHUP remove its
+named containers after checking ownership labels and absence of a Compose project label. A later run reaps containers
 whose labelled host owner pid is dead. `PROOF_LINUX_DEADLINE_SECONDS` can shorten the host deadline
 for cleanup checks. `scripts/guarded` bounds host processes; the Linux runner bounds its container.
 
