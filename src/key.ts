@@ -62,7 +62,8 @@ export function select(
   const traces: { label: string; paths: Set<string> }[] = [];
   const removed = new Map<string, { negation: string; trace: string }>();
   let reason: string | undefined;
-  for (const pattern of task.inputs) {
+  for (const input of task.inputs) {
+    const pattern = input;
     if (typeof pattern !== 'string') {
       if ('imports-of' in pattern) {
         const found = closure(pattern['imports-of'], view, pattern['python-path'], pattern.types);
