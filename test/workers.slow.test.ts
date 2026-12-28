@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { version } from '../package.json';
@@ -21,7 +21,7 @@ test('idle registration samples host use; doctor scopes, ages and replaces worke
     a: task(`touch '${control}/ready'; while test ! -f '${control}/release'; do sleep 0.1; done`),
     b: task('true', { platforms: ['darwin', 'linux'] }),
   });
-  const env = { ...f.workerEnv, PROOF_CPUS: '2' };
+  const env = { ...f.workerEnv, PROOF_CPUS: '2', FAST_CLOCK_MS: '20000' };
   let text = '';
   let child = f.worker.spawnCli(['work'], env);
   let done = watchOutput(child, (out) => {
@@ -105,6 +105,41 @@ test('idle registration samples host use; doctor scopes, ages and replaces worke
   }
 });
 
+test('a worker blocked planning a commit still shows as live and stops cleanly', async () => {
+  const control = directory();
+  const plan = join(control, 'plan');
+  writeFileSync(plan, '');
+  const f = await setup(postgres, undefined, {
+    generate: {
+      run: `touch '${control}/planning'; while [ ! -f '${plan}' ]; do sleep 0.05; done; echo '{"tasks":{}}' > "$PROOF_DECLARATIONS/none.yaml"`,
+      inputs: ['input'],
+    },
+  });
+  expect(f.post().code).toBe(0);
+  rmSync(plan);
+  rmSync(join(control, 'planning'));
+  const child = f.worker.spawnCli(['work'], { ...f.workerEnv, FAST_CLOCK_MS: '20000' });
+  const done = watchOutput(child, () => {});
+  try {
+    await waitFor(async () => existsSync(join(control, 'planning')));
+    await f.sql`UPDATE workers SET seen_at = clock_timestamp() - interval '91 seconds'`;
+    await waitFor(async () => f.poster.cli(['doctor'], f.env).out.includes('live; last seen'));
+    writeFileSync(plan, '');
+    await waitFor(
+      async () => (await f.sql`SELECT 1 FROM jobs WHERE outcome = 'green'`).length === 1,
+    );
+    child.kill('SIGTERM');
+    await exited(child, done);
+    expect((await done).code).toBe(143);
+    // A beat after the worker removed itself would bring it back.
+    expect(await f.sql`SELECT host FROM workers`).toEqual([]);
+  } finally {
+    writeFileSync(plan, '');
+    child.kill('SIGKILL');
+    await done;
+  }
+}, 30_000);
+
 test('a killed host stops its idle worker as SIGTERM; an unhosted worker stays alive', async () => {
   const control = directory();
   // Setup inherits the worker's environment. A nested worker that saw the host's pid there
@@ -177,7 +212,7 @@ test('a killed host stops its idle worker as SIGTERM; an unhosted worker stays a
 test('two clones register both kinds on one host and stopping one preserves the other', async () => {
   const f = await setup(postgres);
   const freshClone = clone(f.source);
-  const env = { ...f.workerEnv, PROOF_CPUS: '2' };
+  const env = { ...f.workerEnv, PROOF_CPUS: '2', FAST_CLOCK_MS: '20000' };
   const ordinary = f.worker.spawnCli(['work'], env);
   let ordinaryText = '';
   const ordinaryDone = watchOutput(ordinary, (out) => {

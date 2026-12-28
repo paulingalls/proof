@@ -2,10 +2,12 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import pkg from '../package.json';
+import { storeConfig } from './config';
 import { CoreBudget, hostCapacity } from './core-budget';
 import { declarations, workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
+import { startHeartbeat } from './heartbeat';
 import { prepareJobTail } from './job-logs';
 import { type Job, Jobs, LostClaim, renewalMilliseconds } from './jobs';
 import { key } from './key';
@@ -49,6 +51,8 @@ export async function work(args: string[]) {
   if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
   const { project } = workerRoot(new RefTree(resolveRef('HEAD')));
   let store = await Store.open(project, true, 'work');
+  const { url } = storeConfig(project);
+  if (!url) throw new Error('work requires a shared store');
   let jobs = new Jobs(store.shared);
   const held = new Map<string, string>();
   const declined: string[] = [];
@@ -56,6 +60,7 @@ export async function work(args: string[]) {
   let interrupted = 0;
   let waiting = false;
   let budget: CoreBudget | undefined;
+  let heartbeat: ReturnType<typeof startHeartbeat> | undefined;
   let prepared:
     | { commit: string; tree: RefTree; document: ReturnType<typeof declarations> }
     | undefined;
@@ -96,16 +101,8 @@ export async function work(args: string[]) {
   async function renew() {
     const claims = [...held];
     try {
-      if (!budget) throw new Error('worker core budget is not open');
-      await jobs.registerWorker(
-        project,
-        hostname(),
-        process.platform,
-        pkg.version,
-        budget.snapshot(),
-        kind,
-      );
-      const renewed = claims.length ? await jobs.renew(claims) : new Set<string>();
+      if (!claims.length) return;
+      const renewed = await jobs.renew(claims);
       renewalWarning = false;
       for (const [id, token] of claims)
         if (!renewed.has(id) && held.get(id) === token) takeover(id);
@@ -217,6 +214,13 @@ export async function work(args: string[]) {
       pkg.version,
       budget.snapshot(),
       kind,
+    );
+    heartbeat = startHeartbeat(
+      { url, project, capacity, kind, every: renewalMilliseconds },
+      (error) => {
+        renewalFailure = error;
+        console.error(error.message);
+      },
     );
     startRenewal();
     while (!interrupted) {
@@ -330,6 +334,7 @@ export async function work(args: string[]) {
     } finally {
       try {
         try {
+          await heartbeat?.stop();
           await jobs.removeWorker(project, hostname(), kind);
         } finally {
           await store.close();

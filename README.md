@@ -853,8 +853,8 @@ proof work --once
 
 A running worker registers its host, project, platform, capacity (`PROOF_CPUS`), installed
 proof version and sampled host-wide claimed cores, even when idle. `proof doctor` lists this
-project's workers, including lost rows and their last seen times. Registration refreshes on
-the existing 20-second renewal tick; a row is live for less than 90 seconds by store time.
+project's workers, including lost rows and their last seen times. Registration refreshes
+every 20 seconds from a thread of its own, so a worker busy planning stays live; a row is live for less than 90 seconds by store time.
 Clean exit and handled signals remove the row. Older workers remain operational but invisible.
 Workers sharing a host, project and kind share one row; stopping one removes that kind
 until a survivor's next tick. Ordinary and fresh registrations remain independent. Use the same

@@ -9,6 +9,7 @@ const clock = 'test/support/fast-clock.ts';
 const reads: Record<string, string[]> = {
   doctor: ['docs/store.md'],
   post: [clock],
+  workers: [clock],
   'work-recovery': [clock],
 };
 
@@ -39,6 +40,8 @@ const represents: Record<string, string> = {
   flakes: 'flakes',
   generate: 'generate generate-refusals generated-input',
   git: 'staged since run-overhead why',
+  heartbeat: 'workers',
+  'heartbeat-thread': 'workers',
   help: '',
   host: 'host-workers workers',
   imports: 'imports import-types workspaces closure-manifests',

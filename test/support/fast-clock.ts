@@ -10,3 +10,10 @@ globalThis.setInterval = ((run: () => void, ms?: number, ...args: unknown[]) =>
 const minute = process.env.FAST_CLOCK_MINUTE;
 const now = Date.now;
 if (minute) Date.now = () => now() + (existsSync(minute) ? 60_000 : 0);
+// Threads do not inherit --preload.
+const Thread = globalThis.Worker;
+globalThis.Worker = class extends Thread {
+  constructor(url: string | URL, options?: WorkerOptions) {
+    super(url, { ...options, preload: [import.meta.path] });
+  }
+} as typeof Worker;
