@@ -2,9 +2,9 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Postgres } from './support/postgres';
+import { Postgres, waitFor } from './support/postgres';
 import { Repo } from './support/repo';
-import { setup as setupWork } from './support/work';
+import { classLine, setup as setupWork } from './support/work';
 
 let postgres: Postgres;
 const repos: Repo[] = [];
@@ -195,4 +195,20 @@ test('reopens a pre-extension registry and executes a legacy writer job', async 
       container_gb: null,
     },
   ]);
+});
+
+test('a background job ages from posting and takes its normal turn on the accepting host', async () => {
+  const f = await classLine(postgres, 11);
+  try {
+    f.release('holder');
+    await waitFor(async () => f.has('local') || f.has('a'));
+    expect(f.has('a')).toBe(true);
+    expect(f.has('local')).toBe(false);
+    f.release('a');
+    await waitFor(async () => f.has('local'));
+    f.release('local');
+    for (const run of [f.holder, f.worker, f.normal]) expect((await run.done).code).toBe(0);
+  } finally {
+    for (const id of ['holder', 'local', 'a']) f.release(id);
+  }
 });
