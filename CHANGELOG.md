@@ -1,16 +1,28 @@
 # Changelog
 
-## 0.53.0
+## 0.54.0
 
 - Workers reserve cores and claim one job when it can start, leaving queued jobs available
   to other workers and refilling room while long siblings run. Current run history replaces
   posted-price snapshots; posting still writes prices for 0.52 workers.
 - A commit's listed jobs share one run and provider lifetime. During shared provider startup
   only the initiating job is held, and each completed job updates the registry immediately.
-  Lost claims start nothing; unavailable fresh claims retry while active work continues.
+  Lost claims start nothing; an unreachable store ends claiming for
+  that run, active work continues, and the worker lists again with a new connection.
 - Each post publishes its eligible jobs in one transaction. Checkout and setup precede job
   claims; one checkout still serves one commit at a time, and later posts wait for the current
   run to end before its commit is listed again.
+
+## 0.53.0
+
+- Workers register host, project, platform, capacity, installed proof version and sampled
+  host claimed cores, even while idle, using the existing 20-second renewal tick. Doctor
+  lists this project's live and lost workers with last seen times. Clean stop removes the row.
+- Post warns once per unsupported platform list when no live same-project worker takes it;
+  jobs remain posted and the advisory does not change exit status.
+- Opening a shared store adds the Postgres-only `workers` table in place at schema version 2.
+  Older workers remain operational without registering. A row is live for less than the
+  existing 90-second lease lifetime by store time. Each project/host shares one row.
 
 ## 0.52.1
 

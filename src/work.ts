@@ -2,7 +2,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import pkg from '../package.json';
-import { hostCapacity } from './core-budget';
+import { CoreBudget, hostCapacity } from './core-budget';
 import { declarations, workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
@@ -27,7 +27,7 @@ export async function work(args: string[]) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  hostCapacity();
+  const capacity = hostCapacity();
   const dirty = dirtyPaths();
   if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
   const { project } = workerRoot(new RefTree(resolveRef('HEAD')));
@@ -38,6 +38,7 @@ export async function work(args: string[]) {
   let failed = false;
   let interrupted = 0;
   let waiting = false;
+  let budget: CoreBudget | undefined;
   let prepared:
     | { commit: string; tree: RefTree; document: ReturnType<typeof declarations> }
     | undefined;
@@ -67,7 +68,15 @@ export async function work(args: string[]) {
   async function renew() {
     const claims = [...held];
     try {
-      const renewed = await jobs.renew(claims);
+      if (!budget) throw new Error('worker core budget is not open');
+      await jobs.registerWorker(
+        project,
+        hostname(),
+        process.platform,
+        pkg.version,
+        budget.snapshot(),
+      );
+      const renewed = claims.length ? await jobs.renew(claims) : new Set<string>();
       renewalWarning = false;
       for (const [id, token] of claims)
         if (!renewed.has(id) && held.get(id) === token) takeover(id);
@@ -85,7 +94,7 @@ export async function work(args: string[]) {
   function startRenewal() {
     if (closing || renewalTimer) return;
     renewalTimer = setInterval(() => {
-      if (held.size && !renewing && renewalFailure === undefined)
+      if (!renewing && renewalFailure === undefined)
         renewing = renew().finally(() => {
           renewing = undefined;
         });
@@ -167,6 +176,15 @@ export async function work(args: string[]) {
     if (!green && result?.outcome !== 'declined') failed = true;
   }
   try {
+    budget = new CoreBudget(capacity);
+    await jobs.registerWorker(
+      project,
+      hostname(),
+      process.platform,
+      pkg.version,
+      budget.snapshot(),
+    );
+    startRenewal();
     while (!interrupted) {
       if (renewalFailure !== undefined) throw renewalFailure;
       const candidates = await jobs.list(project, process.platform, declined, prepared?.commit);
@@ -270,8 +288,13 @@ export async function work(args: string[]) {
       for (const id of held.keys()) await release(id);
     } finally {
       try {
-        await store.close();
+        try {
+          await jobs.removeWorker(project, hostname());
+        } finally {
+          await store.close();
+        }
       } finally {
+        budget?.close();
         for (const { signal, handler } of handlers) process.off(signal, handler);
       }
     }

@@ -197,6 +197,7 @@ export async function executeRun({
     const heldSeconds = budget.heldSeconds.bind(budget);
     const longest = Math.max(0, ...prices.values());
     const unfinished = new Set(ids);
+    let total = ids.length;
     const startProvider: Providers['start'] = (name, declaration, slot) => {
       if (staged && !providers.attemptedInstance(name, slot)) {
         for (const dependent of unfinished) {
@@ -261,8 +262,7 @@ export async function executeRun({
           counts[result.outcome]++;
           if (result.outcome !== 'incomplete') done++;
           if (result.notRecorded) notRecorded++;
-          if (!result.quiet)
-            console.log(`progress: ${done}/${ids.length} done; ${tally()}; task ${id}`);
+          if (!result.quiet) console.log(`progress: ${done}/${total} done; ${tally()}; task ${id}`);
         }
         unfinished.delete(id);
         runningNeeds.delete(id);
@@ -283,8 +283,10 @@ export async function executeRun({
     await dispatch({
       pending,
       source,
+      offline: () => store.offline,
       dropped: (id) => {
         unfinished.delete(id);
+        total--;
       },
       admissions,
       budget,

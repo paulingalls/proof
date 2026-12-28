@@ -362,11 +362,13 @@ uploaded retroactively, including after a host move.
 
 ## Shared job registry
 
-Opening a shared store adds `jobs` in place in the existing schema transaction. Schema
-version stays 2; schema-2 clients such as v0.14.1 can still read and record results using
+Opening a shared store adds `jobs` and `workers` in place in the existing schema transaction.
+Schema version stays 2; schema-2 clients such as v0.14.1 can still read and record results using
 syntax they understand. Older parsers do not accept the new `platforms` declaration field.
-SQLite replicas hold no jobs. Result/proof publication remains in the existing tables;
-finishing a job alone does not publish a proof.
+SQLite replicas hold neither jobs nor workers. Opening a pre-registration registry adds
+`workers` without changing jobs or results. Older clients ignore the additive table.
+Result/proof publication remains in the existing tables; finishing a job alone does not publish
+a proof.
 
 The registry records a decimal-string identity, project, commit, task, content key, platform
 list (JSON text), poster host and ISO posted time. Nullable claim host/time, outcome,
@@ -446,3 +448,20 @@ ordinary run teardown. Ownership loss from renewal, finish or release reports a 
 and removes that held identity without announcing a finish or return. It does not fail the
 worker or count toward its exit status. A late result is still published through the ordinary
 result store; the replacement alone can finish the job, once. SQL failures remain errors.
+
+### Worker registration
+
+Postgres `workers` has primary key `(project, host)`, plus platform, positive `BIGINT` capacity,
+nonnegative double-precision claimed cores, `proof_version` and `seen_at TIMESTAMPTZ`.
+Work upserts immediately and on the existing 20-second renewal tick, including while idle.
+Capacity and claimed cores come from the host's pruned CoreBudget snapshot. The version comes
+from the installed proof package, not the consumer checkout. `seen_at` uses `clock_timestamp()`;
+live means strictly newer than store time minus the same 90 seconds used for job leases.
+Doctor shows stale rows as lost with their last seen time; post uses only live same-project
+rows for advisory platform warnings. A busy worker still supports its platform.
+
+Clean stop deletes the host/project row after draining claims. SIGKILL leaves it to age out;
+a restart upserts the same row. Multiple processes on one host/project share a row and do not
+add host capacity; stopping a sibling removes it until the survivor's next tick. Registration
+failures are loud; transient heartbeat outages use the existing renewal warning and retry.
+Old workers register nothing and keep working. No rows are copied to the SQLite replica.

@@ -62,12 +62,14 @@ test('a clean worker with no jobs exits zero', async () => {
 test('reopens a pre-extension registry and executes a legacy writer job', async () => {
   const f = await setup(postgres);
   const [{ key }] = JSON.parse(f.poster.cli(['plan', '--json'], f.env).out);
+  await f.sql`DROP TABLE IF EXISTS workers`;
   await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS claim_token`;
   await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS rerun_reason`;
   await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS price`;
   const commit = f.poster.git('rev-parse', 'HEAD');
   await f.sql`INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at) VALUES ('work', ${commit}, 'a', ${key}, ${JSON.stringify([process.platform])}, 'legacy-poster', '2026-12-27')`;
   expect(f.work().code).toBe(0);
+  expect((await f.sql`SELECT to_regclass('workers')::text AS name`)[0].name).toBe('workers');
   expect(await f.sql`SELECT outcome, poster_host, rerun_reason, price FROM jobs`).toEqual([
     { outcome: 'green', poster_host: 'legacy-poster', rerun_reason: null, price: null },
   ]);
@@ -291,66 +293,89 @@ test('rechecks the posted identity after provider startup changes the committed 
   expect(await f.sql`SELECT * FROM results`).toHaveLength(0);
 });
 
-test('uncertain and offline results return their claims after sharing recovers and once terminates', async () => {
-  const control = directory();
-  const f = await setup(postgres, {
-    a: task(gated(control, 'a')),
-    b: task(gated(control, 'b')),
-    c: task(`touch '${control}/c'`),
-  });
-  expect(f.post().code).toBe(0);
-  const child = f.worker.spawnCli(['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '2' });
-  const done = output(child);
-  let stopped = false;
-  try {
-    await waitFor(async () => existsSync(join(control, 'a')) && existsSync(join(control, 'b')));
-    expect(await f.sql`SELECT claim_host FROM jobs WHERE task = 'c'`).toEqual([
-      { claim_host: null },
-    ]);
-    postgres.stop();
-    stopped = true;
-    writeFileSync(join(control, 'release-a'), '');
-    const db = new Database(join(f.workerEnv.PROOF_STATE_DIR, 'proof.db'));
-    db.exec('PRAGMA busy_timeout = 1000');
+for (const noticed of ['result', 'claim']) {
+  test(`an outage noticed by a ${noticed} returns running jobs and a new run takes the rest`, async () => {
+    const control = directory();
+    const f = await setup(postgres, {
+      a: task(gated(control, 'a')),
+      b: task(gated(control, 'b')),
+      c: task(`touch '${control}/c'`),
+    });
+    // An empty worker run creates the ledger, so another owner can hold the third core.
+    expect(f.work().code).toBe(0);
+    const ledger = new Database(join(f.workerEnv.PROOF_STATE_DIR, 'core-budget.db'));
+    ledger.exec('PRAGMA busy_timeout = 5000');
+    ledger
+      .query("INSERT INTO claims (run, task, owner, price) VALUES ('other', 'other', ?, 1)")
+      .run(process.pid);
+    expect(f.post().code).toBe(0);
+    const child = f.worker.spawnCli(['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '3' });
+    let err = '';
+    const done = watchOutput(child, undefined, (text) => {
+      err = text;
+    });
+    let stopped = false;
     try {
-      await waitFor(
-        async () => (db.query('SELECT count(*) AS n FROM results').get() as { n: number }).n === 1,
-      );
-      expect(child.exitCode).toBe(null);
-      writeFileSync(join(control, 'release-b'), '');
-      await waitFor(
-        async () => (db.query('SELECT count(*) AS n FROM results').get() as { n: number }).n === 2,
-      );
-      expect(db.query('SELECT task, outcome FROM results ORDER BY task').all()).toEqual([
-        { task: 'a', outcome: 'green' },
-        { task: 'b', outcome: 'green' },
+      await waitFor(async () => existsSync(join(control, 'a')) && existsSync(join(control, 'b')));
+      expect(await f.sql`SELECT claim_host FROM jobs WHERE task = 'c'`).toEqual([
+        { claim_host: null },
       ]);
+      postgres.stop();
+      stopped = true;
+      const free = () => ledger.exec("DELETE FROM claims WHERE run = 'other'");
+      if (noticed === 'claim') {
+        free();
+        await waitFor(async () => err.includes('claim unavailable; this run claims no more jobs:'));
+      }
+      // Otherwise `c` gets no cores until the store is back, so only the run's own store knows.
+      else ledger.exec("UPDATE claims SET price = 3 WHERE run = 'other'");
+      writeFileSync(join(control, 'release-a'), '');
+      const db = new Database(join(f.workerEnv.PROOF_STATE_DIR, 'proof.db'));
+      db.exec('PRAGMA busy_timeout = 1000');
+      const results = () => db.query('SELECT task, outcome FROM results ORDER BY task').all();
+      try {
+        await waitFor(async () => results().length === 1);
+        expect(child.exitCode).toBe(null);
+        writeFileSync(join(control, 'release-b'), '');
+        await waitFor(async () => results().length === 2);
+        expect(results()).toEqual([
+          { task: 'a', outcome: 'green' },
+          { task: 'b', outcome: 'green' },
+        ]);
+      } finally {
+        db.close();
+      }
+      expect(existsSync(join(control, 'c'))).toBe(false);
+      await postgres.restart();
+      stopped = false;
+      await waitFor(
+        async () => (await f.sql`SELECT 1 FROM jobs WHERE claim_host IS NOT NULL`).length === 0,
+      );
+      free();
+      await waitFor(async () => child.exitCode !== null);
+      const result = await done;
+      expect(result.code, result.out + result.err).toBe(1);
+      expect(result.out).toContain('sharing uncertain');
+      expect(result.out).toContain('not shared');
+      expect(result.out.match(/returned job /g)).toHaveLength(2);
+      expect(
+        await f.sql`SELECT task, outcome, claim_host IS NULL AS open FROM jobs ORDER BY id`,
+      ).toEqual([
+        { task: 'a', outcome: null, open: true },
+        { task: 'b', outcome: null, open: true },
+        { task: 'c', outcome: 'green', open: false },
+      ]);
+      expect(await f.sql`SELECT task FROM proofs`).toEqual([{ task: 'c' }]);
+      // `c` ran after the outage, so only the two returned jobs must stay unproven.
+      expect(f.poster.cli(['plan', '--tasks', 'a', 'b'], f.env).out).not.toMatch(/^PROVEN /m);
     } finally {
-      db.close();
+      ledger.close();
+      child.kill('SIGKILL');
+      await done;
+      if (stopped) await postgres.restart();
     }
-    expect(existsSync(join(control, 'c'))).toBe(false);
-    await postgres.restart();
-    stopped = false;
-    await waitFor(async () => child.exitCode !== null);
-    const result = await done;
-    expect(result.code, result.out + result.err).toBe(1);
-    expect(result.out).toContain('sharing uncertain');
-    expect(result.out).toContain('not shared');
-    expect(result.out).not.toContain('finished job');
-    expect(result.out.match(/returned job /g)).toHaveLength(3);
-    expect(existsSync(join(control, 'c'))).toBe(true);
-    expect(result.err).toContain('claim unavailable; retrying:');
-    expect(await f.sql`SELECT outcome, claim_host FROM jobs`).toEqual(
-      Array(3).fill({ outcome: null, claim_host: null }),
-    );
-    expect(await f.sql`SELECT * FROM proofs`).toHaveLength(0);
-    expect(f.poster.cli(['plan'], f.env).out).not.toMatch(/^PROVEN /m);
-  } finally {
-    child.kill('SIGKILL');
-    await done;
-    if (stopped) await postgres.restart();
-  }
-});
+  });
+}
 
 test('a waiting worker takes a later post and its real outcomes release post --wait', async () => {
   const f = await setup(postgres);
@@ -430,9 +455,11 @@ for (const active of [false, true])
         await waitFor(async () =>
           active ? existsSync(join(control, 'ready')) : text.includes('waiting for jobs'),
         );
+        expect(await f.sql`SELECT host FROM workers`).toEqual([{ host: hostname() }]);
         child.kill(signal);
         await exited(child, done);
         expect((await done).code).toBe(code);
+        expect(await f.sql`SELECT * FROM workers`).toHaveLength(0);
         expect(
           await f.sql`SELECT * FROM jobs WHERE outcome IS NULL AND claim_host IS NOT NULL`,
         ).toHaveLength(0);

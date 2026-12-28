@@ -35,6 +35,7 @@ export async function dispatch({
   fail,
   failed,
   source,
+  offline,
   dropped,
 }: {
   pending: Candidate[];
@@ -51,13 +52,14 @@ export async function dispatch({
   startProvider: Providers['start'];
   execute: (index: number, id: string, lane?: string, rerunReason?: string) => Promise<void>;
   source?: ClaimSource;
+  offline: () => boolean;
   dropped: (id: string) => void;
   fail: (error: unknown) => void;
   failed: () => boolean;
 }) {
   const { active, jobs, notify } = admissions;
   const jobCount = () => admissions.count();
-  const unavailable = new Set<string>();
+  let claiming = true;
   let starting: Promise<void> | undefined;
   while (pending.length || active.size || starting) {
     admissions.listen();
@@ -68,6 +70,9 @@ export async function dispatch({
     } catch (error) {
       fail(error);
     }
+    // This run's store never reconnects, so a job claimed now could not publish. The source
+    // lists what is left again for a run with a new connection.
+    if (source && (!claiming || offline())) for (const { id } of pending.splice(0)) dropped(id);
     let gated = false;
     const excluded = new Set<string>();
     try {
@@ -157,15 +162,12 @@ export async function dispatch({
           try {
             const claim = await source.claim(entry.id);
             if (claim.state === 'unavailable') {
-              if (!unavailable.has(claim.message)) {
-                console.error(`claim unavailable; retrying: ${claim.message}`);
-                unavailable.add(claim.message);
-              }
+              console.error(`claim unavailable; this run claims no more jobs: ${claim.message}`);
               budget.release(entry.id);
               active.delete(entry.index);
-              gated = true;
-              excluded.add(entry.id);
-              continue;
+              claiming = false;
+              for (const { id } of pending.splice(0)) dropped(id);
+              break;
             }
             if (claim.state === 'taken' || processes.cancelled) {
               budget.release(entry.id);

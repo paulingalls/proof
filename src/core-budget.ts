@@ -30,7 +30,7 @@ export function taskPrices(
   return prices;
 }
 
-type CoreUsage = { count: number; claimed: number; capacity: number };
+export type CoreUsage = { count: number; claimed: number; capacity: number };
 
 function fits(usage: CoreUsage, price: number) {
   return usage.count === 0 || usage.claimed + price <= usage.capacity;
@@ -89,6 +89,18 @@ export class CoreBudget {
       }
     }
     return { count, claimed, capacity: this.capacity };
+  }
+
+  snapshot() {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const usage = this.liveUsage();
+      this.db.exec('COMMIT');
+      return usage;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   owns(id: string) {

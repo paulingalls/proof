@@ -1,3 +1,4 @@
+import type { CoreUsage } from './core-budget';
 import type { Backend, Outcome, Query } from './store';
 
 const leaseSeconds = 90;
@@ -30,7 +31,25 @@ export type Job = {
   finished_at: string | null;
 };
 
+export type Worker = {
+  project: string;
+  host: string;
+  platform: string;
+  capacity: number;
+  claimed: number;
+  proof_version: string;
+  seen_at: string;
+  live: boolean;
+};
+
 export async function initializeJobs(query: Query) {
+  await query(`CREATE TABLE IF NOT EXISTS workers (
+    project TEXT NOT NULL, host TEXT NOT NULL, platform TEXT NOT NULL,
+    capacity BIGINT NOT NULL CHECK (capacity > 0),
+    claimed DOUBLE PRECISION NOT NULL CHECK (claimed >= 0),
+    proof_version TEXT NOT NULL, seen_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (project, host)
+  )`);
   await query(`CREATE TABLE IF NOT EXISTS jobs (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     project TEXT NOT NULL, "commit" TEXT NOT NULL, task TEXT NOT NULL, key TEXT NOT NULL,
@@ -78,6 +97,41 @@ export class Jobs {
   private readonly query: Query;
   constructor(private readonly backend: Backend) {
     this.query = backend.query;
+  }
+
+  async registerWorker(
+    project: string,
+    host: string,
+    platform: string,
+    version: string,
+    usage: CoreUsage,
+  ) {
+    await this.query(
+      `INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, clock_timestamp())
+       ON CONFLICT (project, host) DO UPDATE SET platform = excluded.platform,
+       capacity = excluded.capacity, claimed = excluded.claimed,
+       proof_version = excluded.proof_version, seen_at = excluded.seen_at`,
+      project,
+      host,
+      platform,
+      usage.capacity,
+      usage.claimed,
+      version,
+    );
+  }
+
+  async removeWorker(project: string, host: string) {
+    await this.query('DELETE FROM workers WHERE project = ? AND host = ?', project, host);
+  }
+
+  async workers(project: string) {
+    return this.query<Worker>(
+      `SELECT project, host, platform, capacity::double precision AS capacity, claimed, proof_version, seen_at::text AS seen_at,
+       seen_at > clock_timestamp() - interval '${leaseSeconds} seconds' AS live
+       FROM workers WHERE project = ? ORDER BY host`,
+      project,
+    );
   }
 
   async post(

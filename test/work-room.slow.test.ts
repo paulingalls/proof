@@ -260,7 +260,6 @@ test('refills a short job and finishes it while the long job is still running', 
       expect(await f.sql`SELECT outcome FROM jobs WHERE task = 'long'`).toEqual([
         { outcome: null },
       ]);
-      expect(existsSync(join(control, 'release-long'))).toBe(false);
     }
     writeFileSync(join(control, 'release-c'), '');
     writeFileSync(join(control, 'release-long'), '');
@@ -281,7 +280,7 @@ for (const lane of [undefined, 'lane']) {
         ...Object.fromEntries(
           ['a', 'b', 'c', 'd'].map((id) => [
             id,
-            task(`echo hit >> '${control}/${id}'`, { needs: ['p'], lane }),
+            task(gated(control, id, 'deps'), { needs: ['p'], lane }),
           ]),
         ),
         unrelated: task(`touch '${control}/unrelated'`),
@@ -303,12 +302,18 @@ for (const lane of [undefined, 'lane']) {
       ).toEqual([{ task: 'a' }]);
       for (const id of ['a', 'b', 'c', 'd']) expect(existsSync(join(control, id))).toBe(false);
       writeFileSync(join(control, 'release-p'), '');
+      // Dependents overlap once the provider has settled.
+      await waitFor(
+        async () => ['a', 'b', 'c', 'd'].filter((id) => existsSync(join(control, id))).length >= 2,
+      );
+      writeFileSync(join(control, 'release-deps'), '');
       expect((await done).code).toBe(0);
       expect(readFileSync(join(control, 'p'), 'utf8')).toBe('hit\n');
       expect(readFileSync(join(control, 'stop'), 'utf8')).toBe('hit\n');
       expect(await f.sql`SELECT outcome FROM jobs`).toEqual(Array(5).fill({ outcome: 'green' }));
     } finally {
       writeFileSync(join(control, 'release-p'), '');
+      writeFileSync(join(control, 'release-deps'), '');
       child.kill('SIGTERM');
       await done;
     }
