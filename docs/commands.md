@@ -246,8 +246,8 @@ work inside Docker; provider declarations supply the costs outside task process 
 A host is overloaded while its one-minute load is at or above `PROOF_MAX_LOAD` per CPU (default 1.5; a
 positive decimal number, else exit 2) and under 10% of its CPU was idle over the last seconds. Then no
 normal or background run or worker starts a task there while another proof task runs, and the `core budget: holding`
-line ends with the load and idle share. With none running, the first in line starts, so nothing waits
-forever. For normal priority, who asked for a task, and on which host, makes no difference. Tasks already running continue,
+line ends with the load and idle share. With none running, the shortest eligible task starts
+(unknown durations last), within the existing priority class and after solo precedence. For normal priority, who asked for a task, and on which host, makes no difference. Tasks already running continue,
 and posted jobs stay open for other hosts. The load lags behind tasks that just started; the core budget
 covers them.
 
@@ -614,7 +614,13 @@ capacity are skipped. Tasks waiting before admission for unlaned providers still
 toward pending lane pressure. Prices are frozen at run start and use the same all-time, all-host
 timed-green medians as `plan`. A task without a median counts as the longest known median
 across the project, or zero with no history. With no history, non-solo tasks retain declared
-order. RUN previews remain in declared order.
+order. On an overloaded host, non-solo admission instead selects the smallest known median,
+then unknown durations, breaking ties in declared order. Normal work still precedes background
+work, solo tasks still go first and alone, and saturated lanes are still skipped. This applies to
+plain runs and workers alike. After successful admission, the first non-solo start chosen by this
+rule prints `admission: overloaded host; shortest eligible task first (unknown last): <task>` once
+per run. Solo, proven and held tasks do not consume the explanation. RUN previews remain in
+declared order.
 
 `solo` is reserved and needs no declaration. Declaring it in root `lanes`, naming an undeclared lane, or
 using a limit other than a positive safe integer is a declaration error (exit 2).

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.72.0
+
+- An overloaded host spends its next start on its shortest eligible task, with unknown durations
+  last and ties in declared order. Plain runs and workers share this rule and print it once at
+  the first non-solo start. Normal work still precedes background work; solo precedence and lane
+  limits still apply. Hosts with CPU room keep their existing lane-pressure and longest-first order.
+
 ## 0.71.1
 
 - `proof host` starts the other workers when one clone is unusable (a nonempty `.env`, no installed

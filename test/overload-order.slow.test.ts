@@ -75,7 +75,7 @@ test('an overloaded run bypasses a saturated lane for the shortest eligible task
   const run = localLaunch(f, f.env, '--jobs', '4');
   try {
     await until(
-      () => f.has('provider') || f.has('long') || f.has('short') || run.child.exitCode !== null,
+      () => f.has('provider') || f.has('long') || f.has('blocked') || run.child.exitCode !== null,
     );
     if (run.child.exitCode !== null) {
       throw new Error(run.text() + (await run.errors));
