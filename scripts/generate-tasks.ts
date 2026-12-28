@@ -53,7 +53,7 @@ const represents: Record<string, string> = {
   'job-logs': 'job-logs offer offer-recovery',
   'job-choice': 'work-fit',
   'job-needs': 'job-needs offer offer-fresh',
-  'jobs-schema': 'job-needs workers',
+  'jobs-schema': 'job-needs workers work post offer store-round-trips',
   jobs: 'work-fit job-needs workers work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips',
   'key-parts': 'version-key closure-manifests why unkeyed',
   key: 'generated-input version-key imports',
