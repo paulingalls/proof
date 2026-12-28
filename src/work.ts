@@ -6,6 +6,7 @@ import { CoreBudget, hostCapacity } from './core-budget';
 import { declarations, workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
+import { prepareJobTail } from './job-logs';
 import { type Job, Jobs, LostClaim, renewalMilliseconds } from './jobs';
 import { key } from './key';
 import { UnreachableStore } from './postgres';
@@ -160,7 +161,11 @@ export async function work(args: string[]) {
     if (outcome) {
       const host = result?.proofHost ?? hostname();
       try {
-        await jobs.finish(job.id, job.claim_token as string, outcome, host);
+        const tail =
+          outcome === 'green'
+            ? undefined
+            : prepareJobTail(job, prepared?.document.tasks.get(job.task)?.logs, result?.retained);
+        await jobs.finish(job.id, job.claim_token as string, outcome, host, tail);
       } catch (error) {
         if (!(error instanceof LostClaim)) throw error;
         takeover(error.id);

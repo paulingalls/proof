@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.55.0
+
+- Failed posted jobs send encrypted tails readable by the original posting state directory.
+  `post --wait` prints up to 200 lines and 65,536 UTF-8 bytes; shared-store opens delete tails
+  older than seven days. Green jobs and ordinary run results keep no tails in either store.
+  Tasks can declare `logs: local` to keep their log only on the worker without changing keys.
+
 ## 0.54.1
 
 - A run waiting for cores no longer ends with `database is locked` when other runs keep the

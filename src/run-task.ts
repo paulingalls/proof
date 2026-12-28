@@ -24,6 +24,7 @@ export type TaskResult = {
   sharing?: Sharing;
   proofHost?: string;
   quiet?: boolean;
+  retained?: { path?: string; error?: string };
   gaps?: string[];
 };
 
@@ -334,6 +335,7 @@ export async function runTask(
         key: current.key,
         sharing,
         proofHost,
+        retained: result.retained,
       };
     } finally {
       for (const sandbox of sandboxes) {

@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path';
 import pkg from '../package.json';
 import { type Generator, generate } from './generate';
 import { dirtyPaths, type RefTree } from './git';
+import { taskOptions } from './task-options';
 import { filePatterns, resolveDelivered, resolveUnkeyed } from './unkeyed';
 import { workerDeclaration } from './worker-setup';
 import { refuseDuplicateKeys } from './yaml-keys';
@@ -30,6 +31,7 @@ export type Task = {
   needs?: string[];
   sets?: string[];
   platforms?: ('darwin' | 'linux')[];
+  logs?: 'local';
   lane?: string;
   carry?: boolean;
   timeout?: number;
@@ -254,6 +256,7 @@ export function declarations(tree: RefTree, working = false) {
           'needs',
           'sets',
           'platforms',
+          'logs',
           'lane',
           'dimensions',
           'keyed',
@@ -264,17 +267,7 @@ export function declarations(tree: RefTree, working = false) {
         ],
         label,
       );
-      if ('max-gb' in task && (!Number.isInteger(task['max-gb']) || (task['max-gb'] as number) < 1))
-        throw new Error(`${label}: max-gb must be a positive whole number`);
-      if (
-        'timeout' in task &&
-        (!Number.isInteger(task.timeout) ||
-          (task.timeout as number) < 1 ||
-          (task.timeout as number) > 2147483)
-      )
-        throw new Error(`${label}: timeout must be a whole number of seconds from 1 to 2147483`);
-      if ('carry' in task && typeof task.carry !== 'boolean')
-        throw new Error(`${label}: carry must be a boolean`);
+      taskOptions(task, label);
       if ('dimensions' in task) {
         if (!Array.isArray(task.dimensions)) throw new Error(`${label}: dimensions must be a list`);
         requested.set(
@@ -282,16 +275,6 @@ export function declarations(tree: RefTree, working = false) {
           [...new Set(task.dimensions.map((name) => text(name, `${label} dimension name`)))].sort(),
         );
       }
-      if (
-        'platforms' in task &&
-        (!Array.isArray(task.platforms) ||
-          !task.platforms.length ||
-          task.platforms.some((name) => name !== 'darwin' && name !== 'linux') ||
-          new Set(task.platforms).size !== task.platforms.length)
-      )
-        throw new Error(
-          `${label}: platforms must be a nonempty list of darwin or linux without repeats`,
-        );
       let membership: string[] | undefined;
       if ('sets' in task) {
         if (!Array.isArray(task.sets)) throw new Error(`${label}: sets must be a list`);
@@ -338,6 +321,7 @@ export function declarations(tree: RefTree, working = false) {
         needs,
         sets: membership,
         platforms: task.platforms as Task['platforms'],
+        logs: task.logs as Task['logs'],
         lane: 'lane' in task ? text(task.lane, `${label} lane`) : undefined,
       });
     }

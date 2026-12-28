@@ -2,6 +2,7 @@ import { hostname } from 'node:os';
 import { taskPrices } from './core-budget';
 import { declarations, selectTasks } from './declarations';
 import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
+import { postingPublicKey, readAndDecryptJobTail } from './job-logs';
 import { Jobs } from './jobs';
 import { decide } from './plan';
 import { validateRerunReason } from './run-options';
@@ -95,6 +96,7 @@ export async function post(args: string[]) {
       commit,
       hostname(),
       eligible.map((candidate) => ({ ...candidate, price: prices.get(candidate.task) })),
+      postingPublicKey(),
     );
     for (const { job, created, reasonApplied } of posted) {
       const task = job.task;
@@ -141,6 +143,10 @@ async function waitForJobs(jobs: Jobs, ids: string[]) {
       for (const job of rows) {
         if (!job.outcome || reported.has(job.id)) continue;
         console.log(`finished job ${job.id}: ${job.task} ${job.outcome} on ${job.finishing_host}`);
+        if (job.outcome !== 'green') {
+          const tail = await readAndDecryptJobTail(job);
+          process.stdout.write(tail.text + (tail.text.endsWith('\n') ? '' : '\n'));
+        }
         reported.add(job.id);
         if (job.outcome !== 'green') failed = true;
       }

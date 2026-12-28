@@ -70,7 +70,8 @@ a second red deletes it. `--fresh` always runs and stores the fixed reason
 never count as eligible history: incomplete-only or dirty-red-only history runs, while a
 clean red followed only by incomplete results remains REFUSED. Dirty selected inputs,
 dirty declarations and undecidable keys still run. With `--since`, an UNREACHED decision
-wins over red history. Logs remain local; only the explicit reason is new shared metadata.
+wins over red history. Ordinary run logs remain local; only the explicit reason is new shared
+result metadata. Posted-job encrypted tails are described under `post`.
 
 `proof run` defaults to `os.availableParallelism()` concurrent tasks on this machine.
 `proof run --jobs 2` overrides that limit to two; resource lane limits still apply within it.
@@ -208,8 +209,9 @@ Keyless tasks and provider starts use `no-key`. Project and task names are encod
 path segments (including `/`, `:`, `%`, `.` and `..`). Each task keeps its newest ten logs;
 a green deletes its capture and leaves earlier logs alone. The state directory is the same
 one as the local replica, outside checkouts by default. A `PROOF_STATE_DIR` override inside
-a checkout also puts logs there, so removing that checkout removes those logs. Logs stay
-local and never enter either store: they may contain private data.
+a checkout also puts logs there, so removing that checkout removes those logs. Ordinary run
+logs stay local; failed posted jobs may send the encrypted tail described under `post`.
+Readable log text never enters either store: it may contain private data.
 
 A task can declare `artifacts: [test-results/**, debug/**]`. After a red or incomplete
 process exits (including its signal handler), matching sandbox files are copied with their
@@ -1243,7 +1245,7 @@ misses may both execute. The newest 32 entries are retained. Deleting the cache 
 Failed runs, missing inputs and unparsable output exit 2 naming `proof.yaml generate` and a retained
 local generator log under the state directory's `logs/<project>/generators/generate`. No cached or
 committed fallback is used. Merged declaration errors also exit 2 and name the generator; cache hits
-need no execution log. Logs never reach the stores.
+need no execution log. Generator logs never reach the stores.
 
 See the [runnable README example](../README.md). Run `proof check` whenever the generator changes.
 proof cannot detect a generator bug that omits an input; shell and Dockerfile tracing stay in the
@@ -1393,6 +1395,30 @@ proof post --rerun-red "retry after service recovery" --tasks a
 The reason is stored on the job and supplied only to that task's ordinary eligibility and
 result metadata. Reposting with a reason updates an unclaimed open job; a claimed job prints
 `already claimed job <id>: <task>; rerun reason not applied` and exits 1 without changing it.
+
+A red posted job, or an incomplete one with a retained task log, sends an encrypted tail.
+`post --wait` decrypts it only with the original posting state directory's private key and
+prints it directly under the finished line, without per-line indentation. The limit is 200
+lines and 65,536 UTF-8 bytes including `[log tail cut]` and its newline and any display
+newline. An overlong line retains its suffix without splitting a UTF-8 character. Empty
+captures print `[empty task log]`. Green jobs send no tail; ordinary run results and SQLite
+never receive log text.
+
+First actual posting creates `job-logs/private.pem` in the state directory (mode 600,
+parent mode 700). Subsequent posts reuse it; losing it loses tail access. Another state
+directory gets `only the posting host can read this log tail`. Deduplication retains the
+original recipient, including a legacy job's absent key. Each tail has a fresh AES-256-GCM
+secret and nonce, with its secret wrapped by RSA-3072 OAEP/SHA-256. Only ciphertext reaches
+Postgres. Every shared-store open deletes tail payloads older than seven days by database
+time and leaves the jobs. Local worker log retention is unchanged.
+
+The optional task field `logs: local` disables tail sending and does not enter the key,
+like `platforms`; selecting declaration bytes still keys those bytes. It is taken from the
+executed commit. The waiter instead names the worker host and retained path, stored as
+plaintext metadata with the opt-out reason. Legacy jobs without a key, no retained capture,
+expired tails and three lapsed leases with no worker result all print explicit no-log
+reasons. Encryption does not sanitize output: a tail may carry sensitive test output to
+anyone with access to the posting host's private key or displayed output.
 
 Without `--wait`, successful posting exits 0. With it, post watches both newly posted and
 found-open jobs. Each completion prints once as
