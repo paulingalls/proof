@@ -5,6 +5,7 @@
 - An unchanged red refuses a run only if it failed on this host's platform or on one the task's
   `platforms` list in this checkout. Trying a Mac-only task on Linux no longer blocks other clones.
   Each result now records its platform; reds from older versions still refuse everywhere.
+
 ## 0.65.0
 
 - An overloaded `run --offer` leaves unclaimed platform tasks to live workers on other hosts
