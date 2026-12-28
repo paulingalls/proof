@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SQL } from 'bun';
+import pkg from '../package.json';
 import { Postgres } from './support/postgres';
 import { Repo } from './support/repo';
 
@@ -80,6 +82,19 @@ test('doctor checks the configured store and config file', async () => {
   expect(configured.code).toBe(0);
   expect(configured.err).toBe('');
   report(configured.out, endpoint, state);
+  expect(result.out.split('\n')).toContain(`Proof: ${pkg.version}`);
+  // Any project's worker counts: a pin is behind when the store has seen a newer proof at work.
+  const sql = new SQL(PROOF_STORE);
+  await sql`INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at)
+    VALUES ('other', 'a', 'linux', 1, 0, '99.2.0', clock_timestamp()),
+    ('other', 'b', 'linux', 1, 0, '99.10.0', clock_timestamp()),
+    ('other', 'c', 'linux', 1, 0, '100.0.0', clock_timestamp() - interval '1 hour')`;
+  await sql.close();
+  const behind = repo.cli(['doctor'], env);
+  expect(behind.code).toBe(0);
+  expect(behind.out.split('\n')).toContain(
+    `Proof: ${pkg.version}; a live worker in this store runs 99.10.0`,
+  );
 });
 
 for (const failure of ['schema', 'authentication', 'query']) {
