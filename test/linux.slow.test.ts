@@ -114,3 +114,21 @@ test.skipIf(process.platform !== 'linux')(
     expect(out).toContain('GB claimed and 0.0 GB free');
   },
 );
+
+test.skipIf(process.platform !== 'linux')(
+  'a task’s own containers count in the host’s memory',
+  async () => {
+    const step = 'echo start >> scratch/steps; sleep 0.5; echo end >> scratch/steps';
+    const own = { ...task(step), 'container-gb': 3 };
+    const f = fixture({ a: own, b: own });
+    const child = f.repo.spawnCli(['run', '--jobs', '2'], {
+      ...f.env,
+      PROOF_CPUS: '8',
+      PROOF_MEMORY_GB: '5',
+    });
+    const out = await new Response(child.stdout).text();
+    expect(await child.exited, out).toBe(0);
+    expect(f.read('steps').trim().split('\n')).toEqual(['start', 'end', 'start', 'end']);
+    expect(out).toContain('; needs 3.0 GB with 3.0 of 5.0 GB claimed');
+  },
+);
