@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.52.0
+
+- Workers claim only the jobs that fit their host's current core budget, leaving the rest
+  available to another worker. Posting stores the ordinary task-plus-provider core price;
+  older jobs without a price count as one. An empty ledger admits one oversized job.
+- `work --once` waits for room when eligible work remains, reporting required and claimed
+  cores once per wait. Consecutive grants of one commit reuse checkout and preparation,
+  and dimensions reset once per commit. Claim sizing uses a snapshot; ordinary execution
+  still controls task admission.
+- Release step: the first 0.52.0 command that opens a shared store adds a nullable `price`
+  column to the `jobs` table. Older clients ignore it.
+
 ## 0.51.0
 
 - Executed results store core-budget waiting in nullable `held_seconds`, from first

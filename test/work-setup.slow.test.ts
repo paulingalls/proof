@@ -183,7 +183,9 @@ YAML
     const control = join(f.source.path, '.git');
     f.poster.commit({
       'proof.yaml': document(
-        { setup: `touch '${control}/setup-ready'; sleep 100`, inputs: ['dependency'] },
+        // exec: a signal sent as the marker appears would otherwise race the shell's fork of
+        // sleep, and a member the group signal missed keeps the run draining for 100 s.
+        { setup: `touch '${control}/setup-ready'; exec sleep 100`, inputs: ['dependency'] },
         { tasks: { a: task(`touch '${control}/task-ran'`) } },
       ),
     });
@@ -193,7 +195,7 @@ YAML
     try {
       await waitFor(async () => existsSync(join(control, 'setup-ready')));
       child.kill('SIGTERM');
-      await exited(child);
+      await exited(child, done);
       const result = await done;
       expect(result.code, result.err + result.out).toBe(143);
       expect(await f.sql`SELECT claim_host, claim_token, outcome FROM jobs`).toEqual([

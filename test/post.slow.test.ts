@@ -67,10 +67,10 @@ test('platform scheduling metadata parses without changing a proven key', () => 
   }
 });
 
-async function setup(tasks?: Record<string, unknown>) {
+async function setup(tasks?: Record<string, unknown>, extra = {}) {
   const repo = fixture(['linux']);
   if (tasks) {
-    repo.commit({ 'proof.yaml': JSON.stringify({ version: 1, project: 'post', tasks }) });
+    repo.commit({ 'proof.yaml': JSON.stringify({ version: 1, project: 'post', tasks, ...extra }) });
     repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   }
   const { PROOF_STORE, sql } = await postgres.database();
@@ -85,13 +85,18 @@ const task = (platforms?: string[], sets = ['s']) => ({
 });
 
 test('posts selected unproven platform tasks with plan keys and reports skips and existing jobs', async () => {
-  const { repo, sql, env, cli } = await setup({
-    a: task(['linux']),
-    local: task(),
-    proven: task(['darwin']),
-    other: task(['linux'], ['other']),
-  });
+  const { repo, sql, env, cli } = await setup(
+    {
+      a: { ...task(['linux']), needs: ['p'] },
+      local: task(),
+      proven: task(['darwin']),
+      other: task(['linux'], ['other']),
+      historic: task(['linux'], ['other']),
+    },
+    { providers: { p: { start: 'echo must-not-execute', cores: 2 } } },
+  );
   expect(cli('record', 'proven', '--outcome', 'green').code).toBe(0);
+  await sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at) VALUES ('post', 'historic', 'unrelated-key', 'green', 2, 8, 'history-host', 'old-commit', 0, '2026-12-27')`;
   const plan = JSON.parse(cli('plan', '--json').out);
   const posted = cli('post', '--set', 's');
   expect(posted.err).toBe('');
@@ -101,10 +106,11 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   expect(posted.out).toContain('proven: already PROVEN');
   expect(posted.out).not.toContain('must-not-execute');
   const rows =
-    await sql`SELECT id::text AS id, task, key, project, "commit", platforms, poster_host, posted_at FROM jobs`;
+    await sql`SELECT id::text AS id, task, key, project, "commit", platforms, poster_host, posted_at, price FROM jobs`;
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({
     task: 'a',
+    price: 3,
     project: 'post',
     commit: repo.git('rev-parse', 'HEAD'),
     key: plan.find((row: { task: string }) => row.task === 'a').key,
@@ -119,15 +125,20 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   expect(again.out).toContain(`already posted job ${rows[0].id}`);
   expect(await sql`SELECT id FROM jobs`).toHaveLength(1);
   expect(cli('post').code).toBe(0);
-  expect(await sql`SELECT task FROM jobs ORDER BY task`).toEqual([
-    { task: 'a' },
-    { task: 'other' },
+  expect(await sql`SELECT task, price FROM jobs ORDER BY task`).toEqual([
+    { task: 'a', price: 3 },
+    { task: 'historic', price: 4 },
+    { task: 'other', price: 1 },
   ]);
-  // A newer commit with the same content key keeps the original job's commit.
+  await sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at) VALUES ('post', 'a', 'unrelated-key', 'green', 1, 8, 'history-host', 'old-commit', 0, '2026-12-27')`;
+  // A newer commit with the same content key keeps the original job's commit and price.
   repo.commit({ unrelated: 'new commit' });
   repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   expect(cli('post', '--tasks', 'a').out).toContain(`already posted job ${rows[0].id}`);
-  expect((await sql`SELECT "commit" FROM jobs WHERE task = 'a'`)[0].commit).toBe(rows[0].commit);
+  expect((await sql`SELECT "commit", price FROM jobs WHERE task = 'a'`)[0]).toEqual({
+    commit: rows[0].commit,
+    price: 3,
+  });
   expect(repo.cli(['status', '--ref', 'HEAD', '--json'], env).code).toBe(1);
 });
 

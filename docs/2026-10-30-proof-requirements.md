@@ -327,10 +327,10 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   explicit rerun reason, recorded with ordinary results as for `run --rerun-red`. Post names
   refusals, posts eligible siblings and exits 1 for any refusal. A worker owns a clean project
   checkout and requires shared storage. It atomically claims host-eligible jobs of the earliest
-  posted commit, all eligible open jobs of that commit together, fetches and checks out the
-  commit detached, then uses ordinary run eligibility and execution. Mismatched or unavailable
+  posted commit in grants sized to host room, fetches and checks out the commit detached, then
+  uses ordinary run eligibility and execution. Mismatched or unavailable
   keys return unclaimed and are excluded for this invocation. Dimension values reset per
-  commit batch. A job becoming PROVEN finishes green naming the proving host; unchanged reds
+  commit. A job becoming PROVEN finishes green naming the proving host; unchanged reds
   finish red unless a rerun reason is carried. Green requires a confirmed shared proof of
   the posted key; local-only or uncertain results return their jobs. Per-task outcomes, not
   an aggregate run exit, finish jobs. `work --once` drains eligible work, exiting 0 for green,
@@ -342,6 +342,17 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   outcomes use `green`, `red`, `incomplete`; proof state still comes from `status --ref` and
   the existing result/proof store. Whoever can write to the store can have workers run a
   repository's commands at a commit. Worker execution follows through the same registry.
+
+  **Amendment, Paul, 2026-12-27 — claim sizing:** a worker claims only the jobs its host
+  has room to start. The poster stores each job's existing budget price using the committed
+  declarations and all-time history available at posting, including needed providers.
+  Older jobs without a price count as one. An empty core ledger admits one oversized job.
+  Workers finish a granted batch before claiming again, reusing checkout and preparation
+  across consecutive grants of the same commit.
+  **Card decisions, 2026-12-27:** sizing uses a pruned room snapshot, not a host reservation;
+  ordinary execution still controls admission. Scan fitting jobs within the earliest eligible
+  commit and wait there if none fits, without bypassing it for another commit. `--once`
+  waits for room while eligible jobs remain.
 
   **Amendment, lead slate review, 2026-12-27 — checkout preparation:** root-only
   `worker: {setup: <command>, inputs: [<patterns>]}` prepares a claimed commit before

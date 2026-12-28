@@ -16,6 +16,26 @@ export function hostCapacity() {
   return capacity;
 }
 
+export function taskPrices(
+  rows: Parameters<typeof cores>[0],
+  tasks: Map<string, Task>,
+  providers: Map<string, Provider>,
+) {
+  const prices = new Map<string, number>();
+  for (const [id, task] of tasks) {
+    let price = Math.max(0.1, cores(rows.filter((row) => row.task === id)) ?? 1);
+    for (const name of task.needs ?? []) price += providers.get(name)?.cores ?? 0;
+    prices.set(id, price);
+  }
+  return prices;
+}
+
+export type CoreUsage = { count: number; claimed: number; capacity: number };
+
+export function fits(usage: CoreUsage, price: number) {
+  return usage.count === 0 || usage.claimed + price <= usage.capacity;
+}
+
 type Claim = { run: string; task: string; owner: number; pgid: number | null; price: number };
 
 type Waiter = { run: string; owner: number; requested: number };
@@ -24,7 +44,7 @@ export class CoreBudget {
   private readonly db: Database;
   private readonly run = crypto.randomUUID();
   private readonly claims = new Set<string>();
-  private readonly prices = new Map<string, number>();
+  private prices = new Map<string, number>();
   private readonly waitingSince = new Map<string, number>();
   private readonly waited = new Map<string, number>();
   private reportedAt: number | undefined;
@@ -54,10 +74,32 @@ export class CoreBudget {
     tasks: Map<string, Task>,
     providers: Map<string, Provider>,
   ) {
-    for (const [id, task] of tasks) {
-      let price = Math.max(0.1, cores(rows.filter((row) => row.task === id)) ?? 1);
-      for (const name of task.needs ?? []) price += providers.get(name)?.cores ?? 0;
-      this.prices.set(id, price);
+    this.prices = taskPrices(rows, tasks, providers);
+  }
+
+  private liveUsage(): CoreUsage {
+    let count = 0;
+    let claimed = 0;
+    for (const claim of this.db.query<Claim, []>('SELECT * FROM claims').all()) {
+      if (!processAlive(claim.owner) && (claim.pgid === null || !groupAlive(claim.pgid))) {
+        this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(claim.run, claim.task);
+      } else {
+        count++;
+        claimed += claim.price;
+      }
+    }
+    return { count, claimed, capacity: this.capacity };
+  }
+
+  snapshot() {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const usage = this.liveUsage();
+      this.db.exec('COMMIT');
+      return usage;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
     }
   }
 
@@ -78,16 +120,8 @@ export class CoreBudget {
     let admitted = false;
     let earlier = 0;
     try {
-      const claims = this.db.query<Claim, []>('SELECT * FROM claims').all();
-      let count = 0;
-      for (const claim of claims) {
-        if (!processAlive(claim.owner) && (claim.pgid === null || !groupAlive(claim.pgid))) {
-          this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(claim.run, claim.task);
-        } else {
-          count++;
-          claimed += claim.price;
-        }
-      }
+      const usage = this.liveUsage();
+      claimed = usage.claimed;
       const live: Waiter[] = [];
       for (const waiter of this.db
         .query<Waiter, []>('SELECT * FROM waiters ORDER BY sequence')
@@ -98,7 +132,7 @@ export class CoreBudget {
       }
       const position = live.findIndex((waiter) => waiter.run === this.run);
       earlier = position < 0 ? live.length : position;
-      admitted = earlier === 0 && (count === 0 || claimed + price <= this.capacity);
+      admitted = earlier === 0 && fits(usage, price);
       if (admitted) {
         this.db
           .query('INSERT INTO claims (run, task, owner, price) VALUES (?, ?, ?, ?)')

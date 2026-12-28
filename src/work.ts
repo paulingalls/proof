@@ -1,4 +1,5 @@
 import { hostname } from 'node:os';
+import { CoreBudget, hostCapacity } from './core-budget';
 import { declarations, workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
@@ -15,6 +16,7 @@ export const workUsage = 'usage: proof work [--once]';
 
 export async function work(args: string[]) {
   if (args.length && (args.length !== 1 || args[0] !== '--once')) throw new Error(workUsage);
+  const capacity = hostCapacity();
   const dirty = dirtyPaths();
   if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
   const { project } = workerRoot(new RefTree(resolveRef('HEAD')));
@@ -25,6 +27,11 @@ export async function work(args: string[]) {
   let failed = false;
   let interrupted = 0;
   let waiting = false;
+  let waitingForRoom = false;
+  let budget: CoreBudget | undefined;
+  let prepared:
+    | { commit: string; tree: RefTree; document: ReturnType<typeof declarations> }
+    | undefined;
   let recoveryDeadline: number | undefined;
   const handlers = (
     [
@@ -122,9 +129,23 @@ export async function work(args: string[]) {
     throw new Error(`cannot release held jobs ${[...held.keys()].join(', ')}: ${failure?.message}`);
   }
   try {
+    budget = new CoreBudget(capacity);
     while (!interrupted) {
       if (renewalFailure !== undefined) throw renewalFailure;
-      const batch = await jobs.claim(project, process.platform, hostname(), declined);
+      const usage = budget.snapshot();
+      const grant = await jobs.claim(project, process.platform, hostname(), declined, usage);
+      if (grant.state === 'room') {
+        if (!waitingForRoom)
+          console.log(
+            `work: waiting for room; required ${grant.required.toFixed(1)} cores; claimed ${usage.claimed.toFixed(1)} of ${capacity} cores`,
+          );
+        waitingForRoom = true;
+        waiting = false;
+        await Bun.sleep(250);
+        continue;
+      }
+      waitingForRoom = false;
+      const batch = grant.state === 'claimed' ? grant.jobs : [];
       for (const job of batch) held.set(job.id, job.claim_token as string);
       if (interrupted) break;
       if (!batch.length) {
@@ -136,16 +157,20 @@ export async function work(args: string[]) {
       }
       waiting = false;
       startRenewal();
-      checkoutJob((batch[0] as (typeof batch)[number]).commit);
-      const tree = new RefTree(resolveRef('HEAD'));
-      const root = workerRoot(tree);
-      if (root.project !== project)
-        throw new Error(`job commit declares project '${root.project}', expected '${project}'`);
-      await prepareWorker(root.worker, project);
-      if (interrupted) break;
-      if (renewalFailure !== undefined) throw renewalFailure;
-      resetDimensions();
-      const document = declarations(tree);
+      const commit = (batch[0] as (typeof batch)[number]).commit;
+      if (prepared?.commit !== commit) {
+        checkoutJob(commit);
+        const tree = new RefTree(resolveRef('HEAD'));
+        const root = workerRoot(tree);
+        if (root.project !== project)
+          throw new Error(`job commit declares project '${root.project}', expected '${project}'`);
+        await prepareWorker(root.worker, project);
+        if (interrupted) break;
+        if (renewalFailure !== undefined) throw renewalFailure;
+        resetDimensions();
+        prepared = { commit, tree, document: declarations(tree) };
+      }
+      const { tree, document } = prepared;
       const runnable = [];
       for (const job of batch) {
         if (!held.has(job.id)) continue;
@@ -215,6 +240,7 @@ export async function work(args: string[]) {
       try {
         await store.close();
       } finally {
+        budget?.close();
         for (const { signal, handler } of handlers) process.off(signal, handler);
       }
     }
