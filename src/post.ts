@@ -12,7 +12,7 @@ import { localDay, Store } from './store';
 export const postUsage =
   'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--fresh | --rerun-red <reason>]';
 
-function matchingWorkers(workers: Worker[], kind: JobKind, platforms: string[]) {
+export function matchingWorkers(workers: Worker[], kind: JobKind, platforms: string[]) {
   return workers.filter(
     (worker) => worker.live && worker.kind === kind && platforms.includes(worker.platform),
   );

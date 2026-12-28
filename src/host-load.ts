@@ -20,10 +20,16 @@ export class HostLoad {
 
   constructor(private readonly maximum: number) {}
 
-  room() {
+  reason() {
     const load = loadavg()[0] as number;
     const cpus = availableParallelism();
-    if (load / cpus < this.maximum) {
+    if (load / cpus < this.maximum) return;
+    return `load ${load.toFixed(1)} on ${cpus} CPUs; maximum ${this.maximum} per CPU`;
+  }
+
+  room() {
+    const reason = this.reason();
+    if (!reason) {
       this.reset();
       return;
     }
@@ -34,7 +40,6 @@ export class HostLoad {
       this.publish?.(undefined);
       return;
     }
-    const reason = `load ${load.toFixed(1)} on ${cpus} CPUs; maximum ${this.maximum} per CPU`;
     this.publish?.(reason);
     if (now - this.reportedAt >= 60_000) {
       console.log(`work: no room; ${reason}`);
