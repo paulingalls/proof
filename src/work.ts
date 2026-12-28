@@ -217,7 +217,11 @@ export async function work(args: string[]) {
               let yielded = false;
               if (reconsider && !intent && !interrupted && !draining) {
                 const selected = chooseJobs(open, placementBudget.placement(), containerSnapshot);
-                if (selected.jobs.length && selected.jobs[0]?.commit !== commit) {
+                if (
+                  selected.jobs.length &&
+                  (selected.jobs[0]?.commit !== commit ||
+                    selected.jobs.some((job) => !ids.some((id) => byTask.get(id)?.id === job.id)))
+                ) {
                   nextChoice = selected;
                   yielded = true;
                 }
