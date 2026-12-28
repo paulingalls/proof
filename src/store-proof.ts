@@ -36,7 +36,14 @@ export async function lookup(
   return proof;
 }
 
-export async function newestResult(project: string, task: string, key: string, query: Query) {
+/** Results from before platforms were recorded match every platform. */
+export async function newestResult(
+  project: string,
+  task: string,
+  key: string,
+  platforms: string[],
+  query: Query,
+) {
   const [result] = await query<{
     outcome: 'green' | 'red';
     commit: string;
@@ -45,10 +52,12 @@ export async function newestResult(project: string, task: string, key: string, q
   }>(
     `SELECT outcome, "commit", host, finished_at FROM results
     WHERE project = ? AND task = ? AND key = ? AND dirty = 0 AND outcome IN ('green', 'red')
+      AND (platform IS NULL OR platform IN (${platforms.map(() => '?').join(', ')}))
     ORDER BY finished_at DESC, id DESC LIMIT 1`,
     project,
     task,
     key,
+    ...platforms,
   );
   return result;
 }

@@ -272,6 +272,9 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     unchanged key is REFUSED. The contested execution above stays exempt. Only clean
     green/red history counts; incomplete and manual results contest nothing, so a clean
     red followed only by incomplete results stays REFUSED. Dirty or undecidable keys run.
+  - **Amendment, Paul, 2026-12-28:** such a red refuses a run only if it failed on this host's
+    platform or on one the task's `platforms` lists in this checkout: "yes, that works". Each
+    result records its platform; a red without one refuses everywhere.
 - **R10. The super test is the backstop.** It runs every task fresh, and records each task's result
   independently so one red doesn't hide others. A fresh red against a stored green for the same key deletes
   that green everywhere and records a contradiction. Its greens publish proofs under R8, like any other run.

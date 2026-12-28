@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Postgres } from './support/postgres';
@@ -50,6 +50,33 @@ function fixture(remote = '') {
   const db = () => new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
   return { repo, control, env, cli, db };
 }
+
+test('a red refuses only where this host or the task platforms include the one it failed on', async () => {
+  const { PROOF_STORE, sql } = await postgres.database();
+  const f = fixture(PROOF_STORE);
+  const other = process.platform === 'darwin' ? 'linux' : 'darwin';
+  const state = () =>
+    JSON.parse(f.cli('plan', '--json').out).find((task: { task: string }) => task.task === 'check')
+      .state;
+  writeFileSync(join(f.control, 'fail'), '');
+  expect(f.cli('run', '--tasks', 'check').code).toBe(1);
+  expect(state()).toBe('REFUSED');
+  const from = async (platform: string | null) => {
+    const db = f.db();
+    db.query('UPDATE results SET platform = ?').run(platform);
+    db.close();
+    await sql`UPDATE results SET platform = ${platform}`;
+  };
+  expect([...(await sql`SELECT platform FROM results`)]).toEqual([{ platform: process.platform }]);
+  await from(null);
+  expect(state()).toBe('REFUSED');
+  await from(other);
+  expect(state()).toBe('RUN');
+  const yaml = JSON.parse(readFileSync(join(f.repo.path, 'proof.yaml'), 'utf8'));
+  yaml.tasks.check.platforms = ['darwin', 'linux'];
+  f.repo.commit({ 'proof.yaml': JSON.stringify(yaml) });
+  expect(state()).toBe('REFUSED');
+});
 
 test('version-2 stores gain nullable metadata and retain explicit-column legacy writers', async () => {
   const { PROOF_STORE, sql } = await postgres.database();

@@ -175,7 +175,9 @@ export async function decide(
           }
         : (since?.compare(task, current.key) ?? { state: 'RUN', reason: 'no proof for key' });
     if (comparison.state === 'UNREACHED') return { ...identity, ...comparison };
-    const newest = await store.newestResult(project, task, current.key);
+    const newest = await store.newestResult(project, task, current.key, [
+      ...new Set([process.platform as string, ...(decl.platforms ?? [])]),
+    ]);
     if (newest?.outcome === 'red' && !fresh && !proof && rerunReason === undefined)
       return {
         ...identity,
