@@ -90,6 +90,7 @@ export async function stats(args: string[]) {
     const history = await store.history(view.project, localDay(previous), localDay(end), by);
     const results = history.results.filter((row) => tasks.has(row.task));
     const prices = pricesFor(results);
+    const own = Map.groupBy(results, (row) => row.task);
     const lines: string[] = [];
     const reports = [];
     const inWindow = (row: (typeof results)[number]) =>
@@ -98,7 +99,7 @@ export async function stats(args: string[]) {
     const heldText = (held: Held) =>
       `held ${format(held.seconds)}s in ${held.held} of ${held.measured} runs`;
     for (const id of tasks.keys()) {
-      const rows = results.filter((row) => row.task === id);
+      const rows = own.get(id) ?? [];
       const price = prices.get(id) ?? null;
       const taskCores = cores(rows);
       const windowRows = rows.filter(inWindow);

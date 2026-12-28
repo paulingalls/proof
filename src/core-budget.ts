@@ -32,8 +32,9 @@ export function taskPrices(
   providers: Map<string, Provider>,
 ) {
   const prices = new Map<string, number>();
+  const own = Map.groupBy(rows, (row) => row.task);
   for (const [id, task] of tasks) {
-    let price = Math.max(0.1, cores(rows.filter((row) => row.task === id)) ?? 1);
+    let price = Math.max(0.1, cores(own.get(id) ?? []) ?? 1);
     for (const name of task.needs ?? []) price += providers.get(name)?.cores ?? 0;
     prices.set(id, price);
   }
@@ -121,8 +122,8 @@ export class CoreBudget {
     tasks: Map<string, Task>,
     providers: Map<string, Provider>,
   ) {
-    for (const id of tasks.keys())
-      this.memories.set(id, memory(rows.filter((row) => row.task === id)) ?? 0);
+    for (const [id, own] of Map.groupBy(rows, (row) => row.task))
+      this.memories.set(id, memory(own) ?? 0);
     this.prices = taskPrices(rows, tasks, providers);
   }
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.63.1
+
+- `run`, `plan`, `post` and `stats` read a long history once instead of once per task. With 102,000
+  results and 563 tasks, pricing a run took 1.4 s and now takes 0.06 s.
+
 ## 0.63.0
 
 - The shared core budget also counts memory. Each result stores its task's peak, and a task waits

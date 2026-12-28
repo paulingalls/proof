@@ -38,8 +38,8 @@ export function cores(rows: (TimedResult & { cpu_seconds: number | null })[]) {
 
 export function pricesFor(rows: TimedResult[]) {
   const prices = new Map<string, number>();
-  for (const id of new Set(rows.map((row) => row.task))) {
-    const price = median(rows.filter((row) => row.task === id));
+  for (const [id, own] of Map.groupBy(rows, (row) => row.task)) {
+    const price = median(own);
     if (price !== null) prices.set(id, price);
   }
   return prices;
