@@ -8,6 +8,19 @@
 - `PROOF_MAX_LOAD` governs offered admission as well as workers. Help now lists the supported
   `--offer` combinations correctly.
 
+## 0.64.4
+
+- On Linux a task starts beside others only if its past peak also fits in the memory the kernel
+  reports available, less a sixteenth of the host's. Containers are in no task's peak: one group of
+  tests had 2.5 GB of them, and a 16 GB host got down to 1.5 GB free.
+- Fixes 0.64.1: a proven task that an edit during the run sends back to RUN is again held for its
+  recorded cores and memory, not for one core.
+
+## 0.64.3
+
+- A worker told to stop while it reads a commit starts none of that commit's jobs. It used to run
+  the whole batch first.
+
 ## 0.64.2
 
 - A worker told to stop returns the job it was running to the queue, so another host can take it.
