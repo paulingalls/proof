@@ -28,7 +28,7 @@ const usages: Record<string, string> = {
   record: 'usage: proof record <task> --outcome green|red|incomplete [--seconds N]',
   rekey: 'usage: proof rekey [--apply]',
   lint: 'usage: proof lint',
-  run: 'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--offer] [--jobs N] [--tasks <id> ... | --set <name>]',
+  run: 'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer]',
   doctor: 'usage: proof doctor',
   status: 'usage: proof status --ref <ref> [--set <name>] [--json]',
   why: 'usage: proof why <task>',

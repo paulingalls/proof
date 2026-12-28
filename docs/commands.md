@@ -21,7 +21,7 @@ proof post [--set <name> | --tasks <id> ...] [--wait]  ask workers to run unprov
 proof plan [--since <ref>] [--set <name>] [--json]  what must run, and why
 proof why <task>            current key parts and changes since the newest proof
 proof status --ref <ref> [--set <name>] [--json]  proof state at a committed ref
-proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--offer] [--jobs N] [--tasks <id> ... | --set <name>]  run tasks and record each result
+proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer]  run tasks and record each result
 proof record <task> --outcome green|red|incomplete [--seconds N]
 proof invalidate --task <t> [--key k | --all]  delete proofs with a manual audit
 proof flakes [--since Nd]    tasks ranked by ordinary contradictions

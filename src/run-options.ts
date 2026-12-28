@@ -1,7 +1,7 @@
 import { availableParallelism } from 'node:os';
 
 export const runUsage =
-  'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--offer] [--jobs N] [--tasks <id> ... | --set <name>]';
+  'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer]';
 
 export function runOptions(args: string[]) {
   const offer = args.includes('--offer');
