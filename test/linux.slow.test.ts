@@ -89,3 +89,28 @@ test.skipIf(process.platform !== 'linux')(
     expect(f.rows()).toMatchObject([{ outcome: 'green' }]);
   },
 );
+
+test.skipIf(process.platform !== 'linux')(
+  'tasks run one at a time while the kernel reports no memory to spare',
+  async () => {
+    const step = 'echo start >> scratch/steps; sleep 0.5; echo end >> scratch/steps';
+    const f = fixture({ a: task(step), b: task(step) });
+    const { child, output } = preloaded(
+      f,
+      `
+    import { mock } from 'bun:test';
+    const real = { ...(await import('node:fs')) };
+    mock.module('node:fs', () => ({ ...real, readFileSync(path, ...args) {
+      return path === '/proc/meminfo'
+        ? 'MemTotal:       16000000 kB\\nMemAvailable:     900000 kB\\n'
+        : real.readFileSync(path, ...args);
+    } }));
+  `,
+    );
+    const code = await child.exited;
+    const [out, err] = await output;
+    expect(code, err).toBe(0);
+    expect(f.read('steps').trim().split('\n')).toEqual(['start', 'end', 'start', 'end']);
+    expect(out).toContain('GB claimed and 0.0 GB free');
+  },
+);

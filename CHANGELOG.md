@@ -1,10 +1,36 @@
 # Changelog
 
-## 0.64.3
+## 0.65.1
 
 - An unchanged red refuses a run only if it failed on this host's platform or on one the task's
   `platforms` list in this checkout. Trying a Mac-only task on Linux no longer blocks other clones.
   Each result now records its platform; reds from older versions still refuse everywhere.
+## 0.65.0
+
+- An overloaded `run --offer` leaves unclaimed platform tasks to live workers on other hosts
+  with room and the matching job kind. Local-only tasks still start. After a minute without
+  matching remote progress, held tasks start here; store loss also releases the hold.
+- `PROOF_MAX_LOAD` governs offered admission as well as workers. Help now lists the supported
+  `--offer` combinations correctly.
+
+## 0.64.5
+
+- Plans of projects with many `keyed` lists are faster: the check that every `unkeyed` file has a
+  representative no longer selects a task's inputs when its files are already covered. A 563-task
+  plan went from 7.1 s to 6.1 s, with the same output.
+
+## 0.64.4
+
+- On Linux a task starts beside others only if its past peak also fits in the memory the kernel
+  reports available, less a sixteenth of the host's. Containers are in no task's peak: one group of
+  tests had 2.5 GB of them, and a 16 GB host got down to 1.5 GB free.
+- Fixes 0.64.1: a proven task that an edit during the run sends back to RUN is again held for its
+  recorded cores and memory, not for one core.
+
+## 0.64.3
+
+- A worker told to stop while it reads a commit starts none of that commit's jobs. It used to run
+  the whole batch first.
 
 ## 0.64.2
 

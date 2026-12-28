@@ -48,7 +48,7 @@ REFUSED check: no input changed since red at <commit> on <host> <time>
 
 A red counts only if it ran on this host's platform or on one the task's `platforms` list here, so
 a red from trying a task on Linux does not refuse it in a checkout that keeps it on a Mac. Reds
-recorded before 0.64.3 name no platform and always count.
+recorded before 0.65.1 name no platform and always count.
 
 If this machine retains a matching red log, the line ends `; log: <path>` with the newest
 matching path. A refused task starts no provider, device or sandbox, records nothing and
@@ -94,6 +94,24 @@ without `platforms` run here alongside offered work. PROVEN and REFUSED tasks ar
 `<task>: not offered: <reason>` and runs locally. Invalid declarations and missing required
 inputs still fail. An already open job is joined rather than posted twice. If its claimed rerun
 reason cannot be upgraded, the existing post diagnostic prints and the run still joins it.
+
+At or above `PROOF_MAX_LOAD` per CPU (default 1.5), an offered run leaves unclaimed posts
+open when a live worker on another host has room and matches the job's platforms and kind.
+It starts no provider for a held task. Unposted tasks start normally. Workers with no room,
+stale workers, this host's own workers and ordinary workers for fresh jobs do not hold it.
+Below the limit the run reads no additional worker list; while overloaded it refreshes that
+list at most once every three seconds. The run prints
+`offer: leaving <n> tasks to hosts with room; load <n> on <C> CPUs; maximum <m> per CPU`
+on entering a hold and at most once a minute after.
+
+Each task's hold lasts only while matching hosts make progress on this run: a new claim or
+finish by a host whose live workers take that task's platforms and kind extends its wait.
+Repeated observations and lease renewals do not. After 60 seconds without that progress,
+every expired task can start here, printing
+`offer: starting <task> here after 60s without remote progress` when claimed. A helper with
+room in load but a full core or memory budget therefore costs at most this minute. New matching
+progress can hold a still-pending task again. An already claimed remote job keeps the existing
+lease and recovery rules. Store loss releases holds through the ordinary local fallback.
 
 A job claimed by any worker, including one on this host, leaves local admission and prints
 `waiting for job <id>: <task> on <host>`. It remains in the selection. The run polls without
@@ -166,6 +184,8 @@ without history, and waits while the claims would exceed three quarters of the h
 `PROOF_MEMORY_GB` (a positive decimal number, else exit 2). The rest is for the system and for
 containers, which no task's peak includes. A hold for memory appends
 `; needs <n> GB with <m> of <M> GB claimed`. A task needing more than that runs alone.
+On Linux the peak must also fit in what the kernel reports available, less a sixteenth of the
+host's memory, so containers and other programs count; the hold then ends ` and <f> GB free`.
 An invalid value exits 2 before work starts, even with an empty selection.
 
 A refused run joins a shared queue in arrival order. Retries refresh its place; each
@@ -190,8 +210,9 @@ in the task's detached group has exited.
 
 This budget estimates proof task demand; it does not measure unrelated host work or
 work inside Docker; provider declarations supply the costs outside task process trees.
-Host load never holds a run, offered or not, or a job posted by the worker's own host. It holds
-only `work`: before claiming another host's job, a worker reads the one-minute load and claims nothing while it is at or above
+Plain runs and a worker's own-host posts bypass host load. Offered runs leave shareable posts
+to other hosts as described in [Offering a run](#offering-a-run). Before claiming another host's
+job, a worker reads the one-minute load and claims nothing while it is at or above
 `PROOF_MAX_LOAD` per CPU (default 1.5; a positive decimal number, else exit 2). Jobs it
 already runs continue, and the open job stays available to other hosts. It prints
 `work: no room; load <n> on <C> CPUs; maximum <m> per CPU`, repeated about once a minute.

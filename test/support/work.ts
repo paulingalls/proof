@@ -1,5 +1,5 @@
 import { afterEach } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Postgres, waitFor, watchOutput } from './postgres';
@@ -83,4 +83,28 @@ export function launch(repo: Repo, args: string[], env: Record<string, string | 
   );
   running.push({ child, done });
   return { child, done, out: () => out, err: () => err };
+}
+
+export function loaded(host?: string) {
+  const control = directory();
+  const reading = join(control, 'load');
+  const preload = join(control, 'preload.ts');
+  writeFileSync(
+    preload,
+    `import { mock } from 'bun:test';
+     import { readFileSync } from 'node:fs';
+     import * as os from 'node:os';
+     const real = { ...os };
+     const now = Date.now;
+     const read = () => readFileSync(${JSON.stringify(reading)}, 'utf8').split(' ').map(Number);
+     Date.now = () => now() + read()[1] * 60_000;
+     mock.module('node:os', () => ({ ...real, hostname: () => ${JSON.stringify(host)} ?? real.hostname(), loadavg: () => [read()[0] * real.availableParallelism(), 0, 0] }));`,
+  );
+  // Renamed into place: a worker reading a half-written file would see no load.
+  const set = (perCpu: number, minutes = 0) => {
+    writeFileSync(`${reading}.new`, `${perCpu} ${minutes}`);
+    renameSync(`${reading}.new`, reading);
+  };
+  set(0);
+  return { control, set, env: { BUN_OPTIONS: `--preload ${preload}`, PROOF_MAX_LOAD: undefined } };
 }
