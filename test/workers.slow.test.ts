@@ -116,6 +116,7 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     },
   });
   expect(f.post().code).toBe(0);
+  await f.sql`DELETE FROM generated`; // The worker has to generate for itself.
   rmSync(plan);
   rmSync(join(control, 'planning'));
   const child = f.worker.spawnCli(['work'], { ...f.workerEnv, FAST_CLOCK_MS: '20000' });

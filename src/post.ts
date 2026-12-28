@@ -6,6 +6,7 @@ import { postingPublicKey, readAndDecryptJobTail } from './job-logs';
 import { type Job, Jobs } from './jobs';
 import { decide, linkInspector } from './plan';
 import { validateRerunReason } from './run-options';
+import { shareGenerated } from './shared-generation';
 import { localDay, Store } from './store';
 
 export const postUsage =
@@ -105,6 +106,11 @@ export async function post(args: string[]) {
     );
     const ids: string[] = [];
     const postedPlatforms = new Set<string>();
+    if (eligible.length && document.generatedIdentity)
+      await shareGenerated(store.shared, document.project, {
+        identity: document.generatedIdentity,
+        files: document.generated,
+      });
     const posted = await jobs.post(
       document.project,
       commit,
@@ -112,6 +118,7 @@ export async function post(args: string[]) {
       eligible.map((candidate) => ({ ...candidate, price: prices.get(candidate.task) })),
       postingPublicKey(),
       kind,
+      document.generatedIdentity,
     );
     for (const { job, created, reasonApplied } of posted) {
       const task = job.task;

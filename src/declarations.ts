@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import pkg from '../package.json';
-import { type Generator, generate } from './generate';
+import { type Generated, type Generator, generate } from './generate';
 import { dirtyPaths, type RefTree } from './git';
 import { taskOptions } from './task-options';
 import { filePatterns, resolveDelivered, resolveUnkeyed } from './unkeyed';
@@ -390,7 +390,7 @@ export function declarations(tree: RefTree, working = false) {
     });
   }
   let generator: Generator | undefined;
-  let generated: [string, string][] = [];
+  let output: Generated | undefined;
   if ('generate' in root) {
     const label = 'proof.yaml generate';
     const value = mapping(root.generate, label);
@@ -400,14 +400,10 @@ export function declarations(tree: RefTree, working = false) {
       inputs: expand(patterns(value.inputs, label), label),
       links: 'links' in value ? linkList(value.links, label) : undefined,
     };
-    generated = generate(
-      generator,
-      tree,
-      working ? dirtyPaths() : [],
-      text(root.project, 'project'),
-    );
-    for (const [name, source] of generated) load(source, `${label}: ${name}`, false);
+    output = generate(generator, tree, working ? dirtyPaths() : [], text(root.project, 'project'));
+    for (const [name, source] of output.files) load(source, `${label}: ${name}`, false);
   }
+  const generated = output?.files ?? [];
   try {
     for (const [name, set] of sets) expand(set, contexts.get(name) as string, [name]);
     for (const [id, task] of tasks) {
@@ -453,6 +449,7 @@ export function declarations(tree: RefTree, working = false) {
       tasks,
       generate: generator,
       generated,
+      generatedIdentity: output?.identity,
       providers,
       dimensions,
       lanes,
