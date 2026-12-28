@@ -4,8 +4,6 @@
 
 - A worker told to stop while it reads a commit starts none of that commit's jobs. It used to run
   the whole batch first.
-- A task that ignores the stop signal is still ended by its own `timeout` or `max-gb`, so its job
-  goes back to the queue.
 
 ## 0.64.2
 
