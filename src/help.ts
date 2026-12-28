@@ -174,7 +174,8 @@ quiet: ["06:15-08:15"] keeps that worker stopped between those local times each 
 Env strings extend the host environment; empty strings are allowed. All entries are
 validated before any start. Paths must be absolute git checkout roots with installed
 node_modules/.bin/proof; proof's own clone uses bun --no-env-file src/cli.ts instead.
-A nonempty .env is refused using its size only. Unknown fields fail with exit 2.
+A nonempty .env is refused using its size only. An unusable clone holds back its own worker
+until repaired; an invalid host file fails with exit 2.
 Each stdout/stderr line is labelled with its worker name. Every exit restarts only
 that worker. Runs under 30 seconds wait 1, 2, 4, 8, 16, 30 seconds (maximum 30);
 a run of at least 30 seconds restarts immediately and resets the delay.

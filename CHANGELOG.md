@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.71.1
+
+- `proof host` starts the other workers when one clone is unusable (a nonempty `.env`, no installed
+  proof, not a checkout root). That worker says why and starts once the clone is repaired. Before,
+  one such clone kept every worker on the machine from starting.
+
 ## 0.71.0
 
 - `proof host --drain [<worker>...]` lets workers finish their running jobs and starts them again;
