@@ -766,6 +766,23 @@ output in a named log, return all claims and exit 2. The next start retries setu
 returning to an older identity. Preparation history belongs to the checkout, not shared state.
 Without `worker`, install linked dependencies yourself; no setup runs.
 
+#### Setting up a worker host
+
+- Give the worker a clone that nothing else uses. It checks out detached commits and refuses a
+  dirty tree. A fresh clone has no untracked files, so anything a task reads from one (an
+  environment file, a credential) is the operator's to supply in the worker's own environment.
+  Leave `platforms` off a task that needs a real secret.
+- Install once by hand with the setup command. `proof work` runs from the clone's installed
+  dependencies, and `worker.setup` runs only after a job is claimed.
+- Keep setup to installs, and name the same script your other checkouts use so there is one
+  copy. Setup reruns only when its command or inputs change, and a worker moves between
+  commits, so state built for one commit (a migrated database, generated files) would be
+  inherited by the next. Supply that state from a [provider](#providers), which starts it
+  for the run.
+- The worker takes its turn in the host's core budget with every other proof run there.
+  proof does not keep the worker running; use the host's service manager.
+- A task that is already PROVEN at the commit posts nothing.
+
 `--once` drains eligible work and exits 0 for green, 1 for other outcomes, or 2 for an
 operational error. Omit it to wait for more jobs. See [command details](docs/commands.md#work).
 

@@ -27,7 +27,7 @@
   differ from its last successful setup. A failed setup returns the claims.
 - A claim is a 90-second lease the worker renews. A lost worker's jobs are offered again
   when the lease expires; a job whose lease lapses three times finishes `incomplete`.
-- Release step: the first `post` or `work` against a shared store adds the `jobs` table.
+- Release step: the first 0.50.0 command that opens a shared store adds the `jobs` table.
   Existing results and keys are unchanged.
 
 ## 0.49.0
