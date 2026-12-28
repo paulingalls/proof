@@ -15,6 +15,7 @@ export type Job = {
   commit: string;
   task: string;
   key: string;
+  price: number | null;
   platforms: string;
   poster_host: string;
   posted_at: string;
@@ -46,6 +47,7 @@ export async function initializeJobs(query: Query) {
   const additions = {
     claim_token: 'TEXT',
     rerun_reason: 'TEXT',
+    price: 'DOUBLE PRECISION',
     renewed_at: 'TIMESTAMPTZ',
     lease_lapses: 'INTEGER NOT NULL DEFAULT 0 CHECK (lease_lapses >= 0)',
   };
@@ -60,7 +62,7 @@ export async function initializeJobs(query: Query) {
 }
 
 const columns =
-  'id::text AS id, project, "commit", task, key, platforms, poster_host, posted_at, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
+  'id::text AS id, project, "commit", task, key, price, platforms, poster_host, posted_at, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
 
 export class Jobs {
   private readonly query: Query;
@@ -76,11 +78,12 @@ export class Jobs {
     platforms: string[],
     host: string,
     rerunReason?: string,
+    price?: number,
   ) {
     const write = async (query: Query) => {
       const [created] = await query<Job>(
-        `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (project, key) WHERE outcome IS NULL DO NOTHING RETURNING ${columns}`,
         project,
         commit,
@@ -90,6 +93,7 @@ export class Jobs {
         host,
         new Date().toISOString(),
         rerunReason ?? null,
+        price ?? null,
       );
       if (created) return { job: created, created: true, reasonApplied: true };
       let [job] = await query<Job>(

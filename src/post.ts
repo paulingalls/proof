@@ -1,10 +1,11 @@
 import { hostname } from 'node:os';
+import { taskPrices } from './core-budget';
 import { declarations, selectTasks } from './declarations';
 import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
 import { Jobs } from './jobs';
 import { decide } from './plan';
 import { validateRerunReason } from './run-options';
-import { Store } from './store';
+import { localDay, Store } from './store';
 
 export const postUsage =
   'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--rerun-red <reason>]';
@@ -81,6 +82,12 @@ export async function post(args: string[]) {
         reason: 'rerunReason' in decision ? decision.rerunReason : undefined,
       });
     }
+    const today = localDay(new Date());
+    const prices = taskPrices(
+      (await store.history(document.project, today, today)).results,
+      document.tasks,
+      document.providers,
+    );
     const ids: string[] = [];
     for (const { task, key, platforms, reason } of eligible) {
       const { job, created, reasonApplied } = await jobs.post(
@@ -91,6 +98,7 @@ export async function post(args: string[]) {
         platforms,
         hostname(),
         reason,
+        prices.get(task),
       );
       if (!reasonApplied) {
         console.log(`already claimed job ${job.id}: ${task}; rerun reason not applied`);
