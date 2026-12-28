@@ -444,6 +444,19 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   `--fresh` implies no class. Background run and hold lines name the class and that it is behind
   normal work. With room for everything neither class waits. Background with `--offer` or on
   `post` exits 2 until posted-job priority ships; the offered nightly script stays normal.
+  **Amendment, Paul, 2026-12-28 — posted class and needs:** "we should make nightlies probably
+  a lower priority vs wait on/live runs"; "good plan" for promotion by a normal post.
+  Posted-job priority now ships, superseding the temporary post/offer restrictions and worker
+  flag above. Post and offer accept normal (default) or background; immediate stays refused.
+  Each job stores nullable class, expected median seconds, measured peak GB plus its own
+  container GB, and container GB for itself plus one instance of each needed provider.
+  Missing figures are unknown. One calculation serves both posters. Older rows run as normal
+  with unknown needs; older workers continue to list and claim. A normal post or offer promotes
+  a shared unclaimed background job atomically; nothing demotes it and a claimed job keeps its
+  class. Each candidate uses its own class in the accepting host's core and container lines,
+  with one budget, reservation and provider lifetime per worker run. A background candidate
+  ranks as normal ten minutes after posting. Held reservations stay held. Delete the unreleased
+  work priority flag: it decides no job's class. The offered nightly now passes background.
   **Amendment, Paul, 2026-12-27 — claim sizing:** a worker claims only the jobs its host
   has room to start. The poster stores each job's existing budget price using the committed
   declarations and all-time history available at posting, including needed providers.

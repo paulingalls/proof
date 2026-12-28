@@ -126,11 +126,20 @@ export async function dispatch({
         !(source?.worker && processes.cancelled) &&
         !(processes.interrupted && !providers.live())
       ) {
-        const normal = new Set(excluded);
-        for (const { id } of pending) if (source?.priority?.(id) === 'background') normal.add(id);
-        let next = admission(pending, [...active.values()], jobs, lanes, prices, longest, normal);
-        if (next < 0)
-          next = admission(pending, [...active.values()], jobs, lanes, prices, longest, excluded);
+        const normal = pending.filter(({ id }) => source?.priority?.(id) !== 'background');
+        const preferred = admission(
+          normal,
+          [...active.values()],
+          jobs,
+          lanes,
+          prices,
+          longest,
+          excluded,
+        );
+        const next =
+          preferred < 0
+            ? admission(pending, [...active.values()], jobs, lanes, prices, longest, excluded)
+            : pending.indexOf(normal[preferred] as Candidate);
         if (next < 0) break;
         const candidate = pending[next] as (typeof pending)[number];
         const proven = preview.get(candidate.id)?.startsWith('PROVEN ');

@@ -876,12 +876,13 @@ Then, in the worker checkout, drain posted work:
 proof work --once
 ```
 
-`work --priority normal|background` selects local admission, defaulting to normal;
-`--fresh` still selects the job kind independently. `immediate` is refused (exit 2).
-To drain posted jobs behind normal work on this host:
+Workers use each job's posted class on the accepting host. A background job yields to normal
+work there and ranks as normal ten minutes after posting. Older jobs run as normal with
+unknown needs. To post background work, then drain it in the worker checkout:
 
 ```sh
-proof work --once --priority background
+proof post --priority background
+proof work --once
 ```
 
 Workers never wait in the container line: a job that does not fit stays open for other hosts.
@@ -1059,7 +1060,7 @@ overlapping tasks each count, so sums are task time, not elapsed time.
 See the [command reference](docs/commands.md) for pricing, waiter expiry,
 provider claims, oversized tasks and mixed-version limits.
 
-`proof run --staged` defaults to `--priority immediate`; other runs and workers default to
+`proof run --staged` defaults to `--priority immediate`; other local runs default to
 `normal`. Immediate tasks start without waiting for overload, cores, task memory or the
 normal waiter line. Their claims still count against other runs, and they leave waiting
 runs' places unchanged. The first line includes `; priority immediate`. Jobs, lanes and
@@ -1085,8 +1086,15 @@ proof run --fresh --priority background --tasks a
 ```
 
 `--priority` accepts `immediate|normal|background`; unknown, missing or repeated values exit 2.
-Immediate or background with `--offer`, and any `--priority` on `post`, exit 2.
-`scripts/nightly` uses `--offer`, so it continues at normal priority.
+Immediate with `--offer` or on `post` exits 2. Post and offer accept normal (the default)
+or background and store the class per job. A normal post or offer promotes a shared,
+unclaimed background job; background never demotes it, and claimed jobs keep their class.
+Workers retain one provider lifetime and container reservation across mixed job classes.
+`scripts/nightly` uses `--fresh --offer --priority background`.
+
+```sh
+proof run --fresh --offer --priority background
+```
 
 Run mode (`--fresh`, `--staged` or `--since <ref>`), `--strict-inputs`, `--jobs N`
 and `--set <name>` may appear in any order, for example

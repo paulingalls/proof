@@ -430,7 +430,12 @@ median of timed greens; peak GB is the recent measured process peak plus the tas
 `container-gb`; container GB is the task's own plus one instance of each needed provider's
 declaration. Missing measurements or declarations remain NULL. A declaration without a
 measured process peak does not imply a known peak. Providers without a container declaration
-add no reservation. Class accepts `normal` or `background`; posting class is not yet wired.
+add no reservation. Class accepts `normal` or `background`; current post and offer always supply it, defaulting
+to normal. A normal repost promotes only an unclaimed background row in one guarded update;
+background never demotes, and claimed jobs keep their class. Workers admit each job under
+its own class, sharing one budget, provider lifetime and container reservation per run.
+Background jobs rank as normal ten minutes after `posted_at`. NULL class runs as normal;
+NULL needs stay unknown. Older workers ignore the extra columns.
 Older writers omit these fields. Version 0.52 workers count NULL price as one core;
 current workers ignore posted estimates and use ordinary run history and provider costs.
 Reposting retains the original needs and commit even when history has changed.
