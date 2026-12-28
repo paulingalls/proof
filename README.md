@@ -718,7 +718,7 @@ by that attempt's wall seconds. CPU includes waited descendants; providers and D
 workloads outside that process tree are excluded. Declare provider `cores` to include its
 cost in admission pricing; the measured summary stays unchanged. Host contention can lower
 observed cores.
-`proof stats` reports the historical 90th percentile of these ratios, rather than their median.
+`proof stats` reports the highest of these ratios in the last ten greens, rather than their median.
 
 RSS can miss compressed memory. Providers outlive tasks and are excluded; Docker containers
 are not descendants and are excluded. A process that leaves the group and loses its parent
@@ -1032,7 +1032,7 @@ Tasks declaring the reserved `lane: solo` run first, alone, in declared order. T
 start by lane pressure (pending median time divided by lane capacity; unlaned tasks divided
 by `--jobs`), then longest median, then declared order, so the longest lane starts first.
 Every run, including `--jobs 1`, records claims in an atomic core budget shared by runs
-using the same state directory. Normal-priority tasks wait for admission. A task pays its all-time p90 cores (one without history, minimum 0.1)
+using the same state directory. Normal-priority tasks wait for admission. A task pays the highest cores of its last ten greens (one without history, minimum 0.1)
 plus the declared `cores` of every provider it needs. The hold line names the held task
 with this full price. Refused runs take turns by arrival, giving up their place on each
 admission. Long holds report again about once a minute. Jobs, lanes and solo precedence

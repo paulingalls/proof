@@ -10,32 +10,26 @@ export function median(rows: TimedResult[]) {
   );
 }
 
-function p90(samples: number[]) {
-  samples.sort((a, b) => a - b);
-  return samples.length ? (samples[Math.ceil(0.9 * samples.length) - 1] as number) : null;
-}
+type Recorded = { outcome: string; finished_at: string };
 
-// Recent greens only, so a task made smaller soon claims less. Their highest, because a claim
-// that is too small runs the host out of memory.
-export function memory(rows: { outcome: string; peak_gb: number | null; finished_at: string }[]) {
+// Recent greens only, so a changed task's price follows it. Their highest, because a price that
+// is too small overloads the host.
+function recentHighest<Row extends Recorded>(rows: Row[], value: (row: Row) => number | null) {
   const recent = rows
-    .filter((row) => row.outcome === 'green' && row.peak_gb !== null)
+    .filter((row) => row.outcome === 'green' && value(row) !== null)
     .sort((a, b) => (a.finished_at < b.finished_at ? 1 : -1))
     .slice(0, 10);
-  return recent.length ? Math.max(...recent.map((row) => row.peak_gb as number)) : null;
+  return recent.length ? Math.max(...recent.map((row) => value(row) as number)) : null;
 }
 
-export function cores(rows: (TimedResult & { cpu_seconds: number | null })[]) {
-  const samples = rows
-    .filter(
-      (row) =>
-        row.outcome === 'green' &&
-        row.cpu_seconds !== null &&
-        row.seconds !== null &&
-        row.seconds > 0,
-    )
-    .map((row) => (row.cpu_seconds as number) / (row.seconds as number));
-  return p90(samples);
+export function memory(rows: (Recorded & { peak_gb: number | null })[]) {
+  return recentHighest(rows, (row) => row.peak_gb);
+}
+
+export function cores(rows: (TimedResult & Recorded & { cpu_seconds: number | null })[]) {
+  return recentHighest(rows, ({ cpu_seconds, seconds }) =>
+    cpu_seconds !== null && seconds !== null && seconds > 0 ? cpu_seconds / seconds : null,
+  );
 }
 
 export function pricesFor(rows: TimedResult[]) {
