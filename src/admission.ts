@@ -11,6 +11,7 @@ export function admission(
   prices: Map<string, number>,
   longest: number,
   excluded: Set<string> = new Set(),
+  overloaded = false,
 ) {
   if (active.some(({ lane }) => lane === 'solo')) return -1;
   const solo = pending.findIndex(({ lane }) => lane === 'solo');
@@ -31,6 +32,13 @@ export function admission(
     )
       continue;
     const previous = pending[next];
+    if (overloaded) {
+      const time = prices.get(entry.id) ?? Infinity;
+      const prior = previous ? (prices.get(previous.id) ?? Infinity) : Infinity;
+      if (!previous || time < prior || (time === prior && entry.index < previous.index))
+        next = index;
+      continue;
+    }
     const difference = previous ? pressure(entry) - pressure(previous) : 0;
     if (
       !previous ||

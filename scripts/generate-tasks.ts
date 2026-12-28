@@ -24,7 +24,7 @@ const bothPlatforms = ['jobs', 'linux-unreaped', 'orphan', 'task-cores', 'task-m
 // them for any edit. test-fast, lint and typecheck still rerun for every file, and the fresh run
 // executes everything. When a slow test catches what a file's tests here missed, add it.
 const represents: Record<string, string> = {
-  admission: 'admission task-cores work-room job-needs',
+  admission: 'overload-order admission task-cores work-room job-needs',
   'blob-pool': 'sandbox-pool sandbox-memory',
   check: 'declarations',
   cli: 'sets jobs',
@@ -32,7 +32,7 @@ const represents: Record<string, string> = {
   config: 'postgres host-workers',
   'host-load': 'work-load',
   'core-budget':
-    'work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
+    'overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
   declarations: 'container-memory declarations generate lanes providers sets unkeyed',
   dimensions: 'dimensions',
   doctor: 'doctor workers work-load',
@@ -77,7 +77,7 @@ const represents: Record<string, string> = {
   record: 'contested',
   rekey: 'rekey',
   'run-admission':
-    'work-fit immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room job-needs work-load work-drain offer offer-recovery',
+    'overload-order work-fit immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room job-needs work-load work-drain offer offer-recovery',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options':
     'background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
