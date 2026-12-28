@@ -769,6 +769,25 @@ output in a named log, return all claims and exit 2. The next start retries setu
 returning to an older identity. Preparation history belongs to the checkout, not shared state.
 Without `worker`, install linked dependencies yourself; no setup runs.
 
+#### Moving a project onto posted jobs
+
+Do it a few tasks at a time; `proof run` keeps working beside it.
+
+1. Pin a version with `post` and `work`. No key changes.
+2. In the root `proof.yaml`, declare `worker: {setup, inputs}` with the install script your
+   other checkouts use.
+3. Add `platforms` to a few cheap tasks that need no services and no secret. List only the
+   platforms a task has really run on.
+4. Push. Only a clean commit on a remote-tracking branch can be posted.
+5. With a worker ready on another host, post from yours: `proof post --tasks a b --wait`.
+   A task already PROVEN posts nothing; `proof invalidate` it first for a trial. Post before
+   starting `proof work --once`, which exits at once on an empty queue.
+6. Check that each `finished job` line names the worker's host. If another clone proved the
+   task first, the job still finishes green, naming that host.
+7. Then move tasks that need services. Give each its services through a provider that starts
+   them for the run on ports it chooses: fixed ports collide with another checkout on the
+   worker's host, and a long-lived database carries one commit's migrations into the next.
+
 #### Setting up a worker host
 
 - Give the worker a clone that nothing else uses. It checks out detached commits and refuses a
