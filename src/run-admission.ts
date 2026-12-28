@@ -140,11 +140,10 @@ export async function dispatch({
         if (!proven && !processes.cancelled) {
           const soloElsewhere = source?.worker === true && budget.soloElsewhere();
           let room = !soloElsewhere;
-          // Asked before memory is reserved: an overloaded host can hold a task for minutes.
-          if (room && containers.declares(candidate.id) && budget.overloaded()) {
+          // Asked before memory is reserved: an overloaded host can hold a task for minutes. The
+          // claim is kept, since giving it back would cost the run its place in line.
+          if (room && containers.declares(candidate.id) && budget.overloaded())
             room = budget.claim(candidate.id);
-            budget.release(candidate.id);
-          }
           if (soloElsewhere && performance.now() - soloReportedAt >= 60_000) {
             console.log('work: no room; a solo task is running on this host');
             soloReportedAt = performance.now();
@@ -160,6 +159,7 @@ export async function dispatch({
           ) {
             gated = true;
             excluded.add(candidate.id);
+            budget.release(candidate.id);
             // The run holding the memory may be waiting for this host's solo turn.
             if (!active.size) budget.solo(false);
             // Memory kept for jobs that cannot start would hold up the run they wait for.
@@ -182,6 +182,7 @@ export async function dispatch({
           );
           if (sharedStartup) {
             excluded.add(candidate.id);
+            budget.release(candidate.id);
             continue;
           }
         }
@@ -206,6 +207,7 @@ export async function dispatch({
               key(candidate.id, task, view().tree, view().dirty).key === expected);
           if (waiting !== undefined && matchesPosted) {
             excluded.add(candidate.id);
+            budget.release(candidate.id);
             if (!starting && !providers.startingUnlaned()) {
               const provider = view().providers.get(waiting);
               if (!provider) throw new Error(`unknown provider '${waiting}'`);

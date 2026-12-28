@@ -1,6 +1,5 @@
 import {
   chmodSync,
-  constants,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -9,9 +8,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { chmod, copyFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import type { BlobPool } from './blob-pool';
+import type { BlobPool, Files } from './blob-pool';
 import { type RefTree, readBlobs } from './git';
 import { reclaim } from './memory';
 import { Scratch } from './scratch';
@@ -333,6 +331,14 @@ export class Sandbox {
         return blob ? [blob] : [];
       }),
     );
+    const regular: Files = new Map();
+    for (const path of ordered) {
+      const { mode, blob } = tree.entry(path);
+      if (blob && mode !== '120000' && source(path) === 'committed')
+        regular.set(path, { blob, executable: mode === '100755' });
+    }
+    for (const path of regular.keys()) this.target(path);
+    await pool.fill(this.path, regular);
     const failures: unknown[] = [];
     let next = 0;
     const copy = async () => {
@@ -346,15 +352,10 @@ export class Sandbox {
             const executable = mode === '100755';
             if (selected.has(path) && mode !== '120000')
               this.files.set(path, { digest: blob.digest, executable });
+            if (mode !== '120000') continue;
             mkdirSync(dirname(target), { recursive: true });
-            if (mode === '120000') {
-              const file = this.committedFile(path, mode, readFileSync(blob.path), paths);
-              if ('link' in file) symlinkSync(file.link, target);
-              continue;
-            }
-            // Never a hard link: a task's write must not reach the pool that later tasks copy.
-            await copyFile(blob.path, target, constants.COPYFILE_FICLONE);
-            await chmod(target, executable ? 0o755 : 0o644);
+            const file = this.committedFile(path, mode, readFileSync(blob.path), paths);
+            if ('link' in file) symlinkSync(file.link, target);
             continue;
           }
           const file = source(path) === 'working' ? workingFile(path) : undefined;

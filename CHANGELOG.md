@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.69.0
+
+- On a Mac a sandbox is cloned as one folder and corrected for the task's own files, not copied file
+  by file. For 2,722 files that took a third of the CPU time.
+- On an overloaded host, a run with containers no longer loses its place in line to the runs behind it.
+  0.68.0 has this fault and was never tagged.
+
 ## 0.68.0
 
 - One load rule for every run and worker, wherever a job was posted: an overloaded host starts nothing
