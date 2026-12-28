@@ -30,7 +30,9 @@ copy: delete it.
 7. **Tests cost what code costs.** Test lines stay at or below twice the lines
    they test. The commit hook finishes in under a minute.
 8. **Small files: target 300 lines, hard cap 500, tests included.** Extract,
-   do not scroll.
+   do not scroll. All of `src` stays at most 12,000 lines (`scripts/source-cap`, Paul,
+   2026-12-28); only Paul raises it. A card that adds a mechanism names what it deletes, or
+   why nothing can go. Never squeeze code, guards, tests or why-comments to fit.
 9. **Comments carry only what a test or a name cannot**: the why, an external
    constraint, a rejected design.
 10. **Run it before you write it down.** A plan, card, review or decision that
