@@ -18,6 +18,10 @@ export interface ClaimSource {
   observe?: () => Promise<Observation[]>;
   worker?: boolean;
   exclusive?: () => string | undefined;
+  refresh?: (
+    ids: string[],
+    reconsider: boolean,
+  ) => Promise<{ open: string[]; yielded: boolean } | { unavailable: string }>;
   priority?: (id: string) => RunPriority;
   /** Set when a worker is to finish what it holds and start nothing else. */
   draining?: () => boolean;
@@ -82,6 +86,7 @@ export async function dispatch({
   let starting: Promise<void> | undefined;
   const watched = new Map<string, Candidate>();
   let soloReportedAt = -Infinity;
+  let refreshedAt = -Infinity;
   while (pending.length || active.size || starting || watched.size) {
     admissions.listen();
     budget.pass();
@@ -123,6 +128,33 @@ export async function dispatch({
     let gated = false;
     const excluded = new Set<string>();
     try {
+      if (source?.refresh && pending.length && performance.now() - refreshedAt >= 250) {
+        const idle = !active.size && !starting;
+        let reconsider = false;
+        if (idle && !source.exclusive?.()) {
+          const usage = budget.placement();
+          const containerRoom = containers.fitting(pending.map(({ id }) => id));
+          reconsider = !pending.some(({ id }) => budget.fits(id, usage) && containerRoom.has(id));
+        }
+        const current = await source.refresh(
+          pending.map(({ id }) => id),
+          reconsider,
+        );
+        refreshedAt = performance.now();
+        if ('unavailable' in current) {
+          console.error(`claim unavailable; this run claims no more jobs: ${current.unavailable}`);
+          for (const { id } of pending.splice(0)) dropped(id);
+        } else {
+          const open = new Set(current.open);
+          for (let at = pending.length - 1; at >= 0; at--) {
+            const entry = pending[at] as Candidate;
+            if (current.yielded || source.draining?.() || !open.has(entry.id)) {
+              pending.splice(at, 1);
+              dropped(entry.id);
+            }
+          }
+        }
+      }
       while (
         pending.length &&
         jobCount() < jobs &&
@@ -182,7 +214,7 @@ export async function dispatch({
             // The run holding the memory may be waiting for this host's solo turn.
             if (!active.size) budget.solo(false);
             // Memory kept for jobs that cannot start would hold up the run they wait for.
-            if (source?.worker && !active.size && containers.holding) {
+            if (source?.worker && !exclusive && !active.size && containers.holding) {
               for (const { id } of pending.splice(0)) dropped(id);
               break;
             }

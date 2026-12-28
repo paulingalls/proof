@@ -69,10 +69,12 @@ export type CoreUsage = {
 const roomInMemory = (usage: CoreUsage, gb: number) =>
   usage.memory + gb <= usage.memoryCapacity && gb <= usage.free;
 
-export function fits(usage: CoreUsage, price: number, gb: number) {
+export function fits(usage: CoreUsage, price: number | null, gb: number | null) {
   return (
     usage.count === 0 ||
-    (!usage.overload && usage.claimed + price <= usage.capacity && roomInMemory(usage, gb))
+    (!usage.overload &&
+      (price === null || usage.claimed + price <= usage.capacity) &&
+      (gb === null || roomInMemory(usage, gb)))
   );
 }
 
@@ -216,6 +218,14 @@ export class CoreBudget {
 
   snapshot() {
     return this.write('reading claims', () => this.liveUsage());
+  }
+
+  placement() {
+    return { ...this.snapshot(), overload: overload(this.maximumLoad) };
+  }
+
+  fits(id: string, usage: CoreUsage) {
+    return fits(usage, this.prices.get(id) ?? 1, this.memoryOf(id));
   }
 
   /** Starts a pass over the waiting tasks, which reads the ledger afresh. */

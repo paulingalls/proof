@@ -906,14 +906,20 @@ Workers sharing a host, project and kind share one row; stopping one removes tha
 until a survivor's next tick. Ordinary and fresh registrations remain independent. Use the same
 state directory for local runs and workers to share host accounting.
 
-The worker lists this host's eligible jobs for one commit at a time in posting order,
-fetches and prepares that commit, then uses ordinary run admission. For each task it reserves
-cores first and atomically claims that one job. Jobs waiting for cores stay open for other
-workers, and freed cores can start another job while a long sibling still runs. Current
-history and needed providers determine the price; an empty budget admits one oversized job.
-Posting still writes prices for 0.52 workers; this version does not read them.
-One checkout serves one commit, so another commit waits for this run to end. Consecutive runs of the prepared
-commit reuse checkout and preparation. A job taken meanwhile starts nothing
+The worker chooses among this host's open jobs: normal before background (background
+counts as normal after ten minutes), then the oldest commit with a fitting job, otherwise
+the oldest commit. Posted needs guide placement through the host budget and container
+capacity; each unknown dimension is unconstrained. An empty core ledger admits one oversized
+job. A job older than ten minutes takes precedence over fit, and that worker starts nothing
+newer until it has started the old job or finds it taken.
+
+After checkout and preparation, ordinary run admission uses current history and provider
+costs. An idle worker with no fitting listed job checks for another commit every quarter
+second; if the choice stays the same it keeps its run and admission turn. Running jobs and
+provider startup retain the checkout. Switching commits waits for provider teardown.
+Openness is refreshed before reservation attempts, at most once per quarter second; a job
+already taken is dropped without reserving room. The atomic claim remains authoritative
+for a takeover after that read. A job taken meanwhile starts nothing
 and contributes no result. During shared provider startup only its initiating job is held;
 other dependents stay open. Each completed job reports its result immediately and
 finishes green only with a confirmed shared proof. Ordinary jobs may reuse another host's

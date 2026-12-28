@@ -10,7 +10,6 @@ import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
 import { startHeartbeat } from './heartbeat';
 import { heldClaims } from './held-claims';
-import { maximumLoad, overload } from './host-load';
 import { chooseJobs } from './job-choice';
 import { logPublicKey } from './job-logs';
 import { type Job, Jobs, renewalMilliseconds } from './jobs';
@@ -116,7 +115,8 @@ export async function work(args: string[]) {
     },
   });
   try {
-    budget = new CoreBudget(capacity);
+    const placementBudget = new CoreBudget(capacity);
+    budget = placementBudget;
     await jobs.registerWorker(
       project,
       hostname(),
@@ -130,14 +130,17 @@ export async function work(args: string[]) {
       claims.fail,
     );
     claims.startRenewal();
+    let nextChoice: ReturnType<typeof chooseJobs> | undefined;
     while (!interrupted && !draining) {
       claims.check();
-      const open = await jobs.list(project, process.platform, declined, kind);
-      const choice = chooseJobs(
-        open,
-        { ...budget.snapshot(), overload: overload(maximumLoad()) },
-        containerSnapshot,
-      );
+      const choice =
+        nextChoice ??
+        chooseJobs(
+          await jobs.list(project, process.platform, declined, kind),
+          budget.placement(),
+          containerSnapshot,
+        );
+      nextChoice = undefined;
       const candidates = choice.jobs;
       if (interrupted || draining) break;
       if (!candidates.length) {
@@ -202,6 +205,36 @@ export async function work(args: string[]) {
         source: {
           worker: true,
           exclusive: () => runnable.find((job) => job.id === intent)?.task,
+          refresh: async (ids, reconsider) => {
+            try {
+              const open = await jobs.list(project, process.platform, declined, kind);
+              const live = new Map(open.map((job) => [job.id, job]));
+              for (const id of ids) {
+                const job = byTask.get(id);
+                const current = job && live.get(job.id);
+                if (current) byTask.set(id, current);
+              }
+              if (intent && !live.has(intent)) intent = undefined;
+              let yielded = false;
+              if (reconsider && !intent && !interrupted && !draining) {
+                const selected = chooseJobs(open, placementBudget.placement(), containerSnapshot);
+                if (selected.jobs.length && selected.jobs[0]?.commit !== commit) {
+                  nextChoice = selected;
+                  yielded = true;
+                }
+              }
+              return {
+                open: ids.filter((id) => {
+                  const job = byTask.get(id);
+                  return job !== undefined && live.has(job.id);
+                }),
+                yielded,
+              };
+            } catch (error) {
+              if (!(error instanceof UnreachableStore)) throw error;
+              return { unavailable: error.message };
+            }
+          },
           priority: (id) => {
             const job = byTask.get(id);
             if (!job) throw new Error(`missing candidate '${id}'`);

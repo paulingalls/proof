@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { statePath } from './config';
 import { backgroundPromotionMs, type RunPriority } from './core-budget';
@@ -68,16 +68,21 @@ function liveReservations(db: Database) {
   return rows;
 }
 
+let unavailableUntil = -Infinity;
+
 /** Observing capacity never joins a line or reserves memory. */
 export function containerSnapshot(exclude?: string): ContainerSnapshot | undefined {
+  if (performance.now() < unavailableUntil) return undefined;
   let limit: number;
   try {
     limit = containerLimit();
   } catch {
-    // Admission owns the unavailable-capacity diagnostic and retry throttle.
+    // Admission reports why capacity is unavailable.
+    unavailableUntil = performance.now() + 60_000;
     return undefined;
   }
   if (limit === Number.POSITIVE_INFINITY) return { limit, used: 0 };
+  if (!existsSync(join(statePath(), 'container-memory.db'))) return { limit, used: 0 };
   using db = openLedger();
   return db
     .transaction(() => ({
@@ -131,6 +136,24 @@ export class ContainerMemory {
 
   declares(id: string) {
     return this.task(id).containerGb !== undefined || this.stacks(id).length > 0;
+  }
+
+  fitting(ids: string[]) {
+    let room: ContainerSnapshot | undefined;
+    let read = false;
+    return new Set(
+      ids.filter((id) => {
+        if (!this.declares(id)) return true;
+        if (!read) {
+          room = containerSnapshot(this.run);
+          read = true;
+        }
+        const wanted =
+          (this.task(id).containerGb ?? 0) +
+          this.stacks(id).reduce((total, { provider }) => total + (provider.containerGb ?? 0), 0);
+        return room !== undefined && containerFits(room, wanted);
+      }),
+    );
   }
 
   private sum(largest = this.largest) {

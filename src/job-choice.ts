@@ -11,7 +11,7 @@ export function chooseJobs(
   let room: ContainerSnapshot | undefined;
   let read = false;
   const fitting = (job: Job) => {
-    if (!fits(usage, job.price ?? 0, job.peak_gb ?? 0)) return false;
+    if (!fits(usage, job.price, job.peak_gb)) return false;
     if (job.container_gb === null) return true;
     if (!read) {
       room = containers();
