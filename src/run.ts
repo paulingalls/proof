@@ -233,6 +233,7 @@ export async function executeRun({
       () => selected,
       lanes,
       source?.worker === true,
+      priority,
     );
     reservation = containers;
     const startProvider: Providers['start'] = (name, declaration, slot) => {
