@@ -1448,8 +1448,8 @@ exits 1 for any refusal. If any eligible task has no key, post exits 2 naming it
 reason before inserting any jobs.
 
 New requests print `posted job <id>: <task> key <key>`. An existing open job prints
-`already posted job <id>: <task> key <key>` and retains its original commit, platforms, price and
-poster. Open includes claimed jobs. At most one job is open per project/key/kind; ordinary
+`already posted job <id>: <task> key <key>` and retains its original commit, price and poster.
+It takes the new post's platforms unless a worker has claimed it. Open includes claimed jobs. At most one job is open per project/key/kind; ordinary
 and fresh requests coexist. A terminal attempt permits another post when eligible. Posting never executes a task or provider.
 Each invocation makes its eligible jobs visible together in one transaction.
 For compatibility with 0.52 workers, each new job stores the ordinary core-budget price from

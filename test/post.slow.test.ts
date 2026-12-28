@@ -166,10 +166,16 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
     price: 3,
   });
   await sql`UPDATE workers SET platform = 'darwin', claimed = capacity WHERE project = 'post'`;
-  await sql`UPDATE jobs SET platforms = '["darwin"]' WHERE task = 'a'`;
-  const storedPlatforms = cli('post', '--tasks', 'a');
-  expect(storedPlatforms.code).toBe(0);
-  expect(storedPlatforms.out).not.toContain('no live worker');
+  // A claimed job keeps the platforms it was claimed under; a waiting one takes the new commit's.
+  await sql`UPDATE jobs SET platforms = '["darwin"]', claim_host = 'mac', claim_token = 't', claimed_at = clock_timestamp()::text WHERE task = 'a'`;
+  const claimed = cli('post', '--tasks', 'a');
+  expect(claimed.code).toBe(0);
+  expect(claimed.out).not.toContain('no live worker');
+  await sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL WHERE task = 'a'`;
+  expect(cli('post', '--tasks', 'a').out).toContain('no live worker takes [linux]');
+  expect(await sql`SELECT platforms FROM jobs WHERE task = 'a'`).toEqual([
+    { platforms: '["linux"]' },
+  ]);
   expect(repo.cli(['status', '--ref', 'HEAD', '--json'], env).code).toBe(1);
 });
 
