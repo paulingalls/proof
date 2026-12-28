@@ -4,7 +4,6 @@ import { hostUsage } from './host';
 import { invalidateUsage } from './invalidate';
 import { postUsage } from './post';
 import { recordUsage } from './record';
-import { rekeyUsage } from './rekey';
 import { runUsage } from './run';
 import { statsUsage } from './stats';
 import { whyUsage } from './why';
@@ -47,10 +46,6 @@ const commands: Record<string, [string, string]> = {
     'Run selected tasks with machine parallelism by default; --jobs 1 streams live. A shared core budget uses PROOF_CPUS capacity, including --jobs 1. --priority immediate|normal|background selects local admission; --staged defaults to immediate, other calls to normal. Immediate tasks start without budget holds and retain counted claims and container reservations; the first line names immediate. Background waits behind normal work for cores and unheld container reservations; after ten minutes it joins the end of the normal line. Running tasks and held reservations continue. --fresh does not change priority. Immediate rejects --offer; post and offer accept normal or background and store it with each job. --strict-inputs audits undeclared reads. --offer shares platform tasks with workers and waits for claimed tasks while running here. Unchanged reds are REFUSED; --rerun-red <reason> overrides, and --fresh is exempt. Offering posts only keyed RUN tasks declaring platforms; keyless tasks explain why they run here. Dirty tracked/untracked files, HEAD on no remote-tracking branch, missing/excluded shared storage or unreachable storage explain a plain-run fallback. Mid-run store loss runs outstanding work here and names claims left to lease expiry. Claimed jobs name their host, count green/red/incomplete, and print private red tails; released/expired jobs return to local admission. --offer rejects --staged and --strict-inputs (exit 2).',
   ],
   record: [recordUsage, 'Record an externally obtained task result.'],
-  rekey: [
-    rekeyUsage,
-    'Carry env-move proofs or unchanged historical inputs with carry: true; dry run by default.',
-  ],
   invalidate: [invalidateUsage, 'Delete proofs with a manual audit record.'],
   flakes: [flakesUsage, 'Report tasks ranked by contradictions.'],
   stats: [
@@ -96,7 +91,7 @@ Task fields:
   timeout: optional whole seconds from 1 to 2147483; no default budget; does not enter keys.
   max-gb: optional positive whole binary GB of task RSS; no default; does not enter keys.
   artifacts: sandbox-relative file globs retained beside red/incomplete logs; never enter keys.
-  carry: boolean opt-in to rekey across input declaration changes; does not enter keys.
+  carry: accepted and ignored; remove it.
   platforms: nonempty list of darwin/linux without repeats; scheduling only, never enters keys.
   logs: optional local; disables posted-job tails; does not enter keys.
   needs: list of provider names; sets: list of task selection groups.
@@ -112,7 +107,7 @@ Input forms:
   Strings/globs, ordered quoted '!' negation, and $name references to named inputs.
   {generated: glob} keys whole generated YAML files, delivered through $PROOF_DECLARATIONS.
     Task-only; requires root generate; each glob must match. Named sets are supported.
-  {path, json: [members]}, {path, dotenv-keys: true}, {dotenv, exclude?: [names]},
+  {path, json: [members]}, {dotenv, exclude?: [names]},
   {imports-of: entry}, {imports-of: entry, types: true}, {maestro: flow}.
   JS/TS closures omit whole-statement import type/export type forms by default.
   Inline-only import { type T } / export { type T } forms keep their target because

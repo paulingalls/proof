@@ -2,10 +2,23 @@
 
 ## 0.72.0
 
+- `run --priority background` waits behind normal work for cores and for container memory, alone or
+  with `--offer`; after ten minutes waiting it joins the end of the normal line. A nightly is the
+  intended use, and `scripts/nightly` here passes it.
+- A posted job carries its class, expected seconds, peak GB and container GB. A normal post or
+  offer of a job that waits unclaimed as background makes it normal; nothing makes a job background
+  again. A background job counts as normal ten minutes after it was posted.
+- A worker chooses from the jobs open now: normal before background, then the oldest commit with a
+  job that fits what its host has free. With nothing running and nothing listed that fits, it gives
+  its list back and looks again. A job posted over ten minutes ago is taken oldest-first by a
+  worker whose host could run it alone. Before, a worker kept one commit's list until it had worked
+  through it, and sat behind a job that did not fit.
 - An overloaded host spends its next start on its shortest eligible task, with unknown durations
   last and ties in declared order. Plain runs and workers share this rule and print it once at
   the first non-solo start. Normal work still precedes background work; solo precedence and lane
   limits still apply. Hosts with CPU room keep their existing lane-pressure and longest-first order.
+- Removed `proof rekey` and the `dotenv-keys` input form; no project used either. `carry` is
+  accepted and ignored, and will be refused later: take it out. No keys change.
 
 ## 0.71.1
 

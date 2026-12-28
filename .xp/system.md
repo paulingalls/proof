@@ -26,7 +26,7 @@ which starts and removes its own labelled container; those tests are `*.slow.tes
 **Layout**:
 - `src/cli.ts`: the bin entry
 - `src/`: core (parser, hashing, key, store, planner, executor, sandboxes)
-- `src/adapters/`: shipped adapters (`imports-of`, `maestro`, `dotenv-keys`, `json`)
+- `src/adapters/`: shipped adapters (`imports-of`, `maestro`, `json`)
 - `test/`: behavior tests driving the CLI
 - `docs/`: requirements, design, adversarial review
 

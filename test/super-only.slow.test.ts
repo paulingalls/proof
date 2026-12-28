@@ -1,4 +1,3 @@
-import { Database } from 'bun:sqlite';
 import { afterEach, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -98,7 +97,6 @@ test('super-only validates before selection in every declaration reader', () => 
       'flakes',
       'invalidate --task control',
       'check .git/cases.yaml',
-      'rekey',
     ]) {
       const result = raw(command.split(' '));
       expect(result.code, command + result.err + result.out).toBe(2);
@@ -167,39 +165,20 @@ test('since leaves an unproven excluded-only edit unreached, while a new task ru
   expect(cli(['run', '--tasks', 'new'], 'after')).toContain('green new');
 });
 
-test('carry migrates unchanged whole and projected inputs on adoption without executing or adding results', () => {
-  const { r, doc, cli, plan, state, marker } = fixture();
-  const tasks = {
-    carry: { ...task(['test.sh', { path: 'config.json', json: ['name'] }]), carry: true },
+test('why names inputs that become super-only and keyed again', () => {
+  const { r, doc, cli } = fixture();
+  const tasks = { a: task(['test.sh', { path: 'config.json', json: ['name'] }]) };
+  const declare = (names: string[]) => {
+    doc['super-only'] = names;
+    r.commit({ 'proof.yaml': JSON.stringify({ ...doc, tasks }) });
   };
-  doc['super-only'] = [];
-  r.commit({ 'proof.yaml': JSON.stringify({ ...doc, tasks }) });
-  cli(['record', 'carry', '--outcome', 'green']);
-  const before = plan()[0]?.key;
-  doc['super-only'] = ['test.sh', 'config.json'];
-  r.commit({ 'proof.yaml': JSON.stringify({ ...doc, tasks }) });
-  expect(plan()[0]?.key).not.toBe(before);
-  expect(plan()[0]?.state).toBe('RUN');
-  const why = cli(['why', 'carry']);
-  expect(why).toContain('now super-only test.sh');
-  expect(why).toContain('now super-only config.json');
-  expect(why.match(/^delivered not keyed super-only .+$/gm)).toEqual([
-    'delivered not keyed super-only config.json',
-    'delivered not keyed super-only test.sh',
-  ]);
-  expect(why).not.toContain('now unkeyed');
-  using db = new Database(join(state, 'proof.db'));
-  const results = () => db.query('SELECT * FROM results').all();
-  const old = results();
-  expect(cli(['rekey'])).toContain('would carry 1');
-  expect(plan()[0]?.state).toBe('RUN');
-  expect(cli(['rekey', '--apply'])).toContain('carried 1');
-  expect(plan()[0]?.state).toBe('PROVEN');
-  expect(results()).toEqual(old);
-  expect(existsSync(marker)).toBe(false);
-  cli(['record', 'carry', '--outcome', 'green']);
-  doc['super-only'] = [];
-  r.commit({ 'proof.yaml': JSON.stringify({ ...doc, tasks }) });
-  expect(cli(['why', 'carry'])).toContain('now keyed test.sh');
-  expect(cli(['why', 'carry'])).toContain('now keyed config.json');
+  declare([]);
+  cli(['record', 'a', '--outcome', 'green']);
+  declare(['test.sh', 'config.json']);
+  for (const name of ['test.sh', 'config.json'])
+    expect(cli(['why', 'a'])).toContain(`now super-only ${name}`);
+  cli(['record', 'a', '--outcome', 'green']);
+  declare([]);
+  for (const name of ['test.sh', 'config.json'])
+    expect(cli(['why', 'a'])).toContain(`now keyed ${name}`);
 });
