@@ -26,6 +26,12 @@ the slow set for that commit, waits while the workers on every host run it, runs
 may take, and merges the pull request only when the whole `merge` set is proven. Never `gh pr merge`
 by hand. After `xp.py free land` or `sprint land` opens the pull request, this script is the merge.
 
+To land a card: merge `origin/main` into the branch and push it; run `bun --no-env-file src/cli.ts post
+--set merge --wait` there, so the workers prove the slow set; then `xp.py free land`, whose Acceptance
+finds its tasks proven; then `scripts/merge-proven`. `xp.py free land` makes its own local merge commit
+before Acceptance, which no worker can fetch, so Acceptance itself never posts; proofs are keyed by the
+tree, and a pushed branch that contains main has the tree that merge produces.
+
 ## Every feature is used here first
 
 - This repository is listed in each host's `~/.config/proof/store`; `proof doctor` must not say

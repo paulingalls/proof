@@ -868,6 +868,23 @@ Do it a few tasks at a time; `proof run` keeps working beside it.
    collide with another checkout on the worker's host, and a long-lived database carries one
    commit's migrations into the next.
 
+#### Posting from a landing
+
+A gate that runs before a push checks a commit no worker can fetch, so it can post nothing. Where a
+project's expensive set already runs at a landing step, no gate needs to change:
+
+1. Merge the trunk into the branch and push it.
+2. `proof post --set <the landing's set> --wait` on the pushed branch. Workers on every registered
+   host take what they may.
+3. Land as usual. The landing still demands every proof itself, so nothing is weakened; it finds
+   the posted tasks PROVEN and runs only what no worker may take.
+
+Proofs are keyed by the tree, not the commit: a pushed branch that contains the trunk has the tree
+a trial merge produces, even when the landing tool makes its own local merge commit. If the trunk
+moves in between, only tasks whose keys changed run again. Where the expensive set runs in a
+pre-push hook, move it to the landing or merge step first; this repository's
+[`scripts/merge-proven`](scripts/merge-proven) is that step in 30 lines.
+
 #### Setting up a worker host
 
 - Give the worker a clone that nothing else uses. It checks out detached commits and refuses a
