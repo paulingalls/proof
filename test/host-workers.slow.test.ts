@@ -64,7 +64,7 @@ test('launches each installed worker in its clone, inherits env and labels compl
     expect(line).toMatch(/^\[(alpha|beta)\] /);
 });
 
-test('validates the entire file before starting any worker', () => {
+test('validates the entire host file before starting any worker', () => {
   const a = repo();
   const b = repo();
   worker(a, `require('node:fs').writeFileSync('started', 'yes');`);
@@ -78,7 +78,6 @@ test('validates the entire file before starting any worker', () => {
     [{ workers: [] }, 'mapping'],
     [{ workers: { bad: null } }, 'bad'],
     [{ workers: { good: valid, bad: { path: 'relative' } } }, 'absolute'],
-    [{ workers: { good: valid, bad: { path: join(b.path, 'node_modules') } } }, 'checkout'],
     [{ workers: { good: valid, bad: { path: b.path, extra: 1 } } }, 'extra'],
     [{ workers: { good: valid, bad: { path: b.path, env: { KEY: 2 } } } }, 'string'],
     [{ workers: { good: valid, bad: { path: b.path, env: [] } } }, 'mapping'],
@@ -103,17 +102,42 @@ test('validates the entire file before starting any worker', () => {
     a.write(path, text as string);
     expect(a.cli(['host'], env).err).toContain(reason as string);
   }
-  a.write(path, JSON.stringify({ workers: { good: valid, bad: { path: b.path } } }));
-  b.write('.env', 'synthetic');
-  expect(a.cli(['host'], env).err).toContain('bad: .env');
-  expect(existsSync(join(a.path, 'started'))).toBe(false);
-  b.write('.env', '');
-  rmSync(join(b.path, 'node_modules/.bin/proof'));
-  expect(a.cli(['host'], env).err).toContain('bad:');
-  expect(a.cli(['host'], env).err).toContain('installed proof');
   rmSync(join(a.path, path));
   expect(a.cli(['host'], env).err).toContain('host.yaml');
   expect(a.cli(['host', '--bad'], env).err).toContain('usage: proof host');
+});
+
+test('a clone it cannot use holds back only its own worker, until it is repaired', async () => {
+  const a = repo();
+  const b = repo();
+  const c = repo();
+  for (const r of [a, b, c]) worker(r, idle);
+  b.write('.env', 'synthetic');
+  rmSync(join(c.path, 'node_modules/.bin/proof'));
+  const f = start(
+    a,
+    config(a, {
+      a: { path: a.path },
+      b: { path: b.path },
+      c: { path: c.path },
+      d: { path: join(a.path, 'node_modules') },
+    }),
+  );
+  await until(
+    () =>
+      f.text.out.includes('[a] ready') &&
+      f.text.err.includes('[b] launch failed: .env must be an empty regular file or absent') &&
+      f.text.err.includes('[c] launch failed: missing executable installed proof') &&
+      f.text.err.includes('[d] launch failed: path must be a git checkout root'),
+    () => JSON.stringify(f.text),
+  );
+  expect(f.text.out).not.toContain('[b]');
+  b.write('.env', '');
+  await until(
+    () => f.text.out.includes('[b] ready'),
+    () => JSON.stringify(f.text),
+  );
+  expect(f.text.out.match(/\[a\] ready/g)).toHaveLength(1);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
