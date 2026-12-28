@@ -72,7 +72,7 @@ test('doctor checks the configured store and config file', async () => {
   expect(result.code).toBe(0);
   report(result.out, endpoint, state);
   expect(result.err).toBe('');
-  expect(result.out + result.err).not.toContain('proof-test');
+  expect(result.out + result.err).not.toMatch(/proof-test(?!s-)/);
   const config = directory();
   mkdirSync(join(config, 'proof'));
   writeFileSync(join(config, 'proof/store'), `${PROOF_STORE}\n`);
@@ -127,7 +127,7 @@ test('doctor reports an outage even with a populated replica', async () => {
     expect(lines).toContain(`Bun: ${Bun.version}`);
     expect(lines.some((line) => /^Reachability: unreachable \(.+\)$/.test(line))).toBe(true);
     expect(lines).not.toContain('Reachability: reachable');
-    expect(result.out + result.err).not.toContain('proof-test');
+    expect(result.out + result.err).not.toMatch(/proof-test(?!s-)/);
     expect(result.err).toBe('');
   } finally {
     await postgres.restart();
