@@ -8,7 +8,6 @@ import type { TaskResult } from './run-task';
 export function heldClaims({
   registry,
   reopen,
-  tick,
   fresh,
   logs,
   declined,
@@ -19,7 +18,6 @@ export function heldClaims({
 }: {
   registry: () => Jobs;
   reopen: () => Promise<void>;
-  tick: () => Promise<void>;
   fresh: boolean;
   logs: (task: string) => Task['logs'];
   declined: (id: string) => void;
@@ -44,9 +42,8 @@ export function heldClaims({
   async function renew() {
     const claims = [...held];
     try {
-      if (inactive()) return;
-      await tick();
-      const renewed = claims.length ? await registry().renew(claims) : new Set<string>();
+      if (inactive() || !claims.length) return;
+      const renewed = await registry().renew(claims);
       renewalWarning = false;
       for (const [id, token] of claims)
         if (!renewed.has(id) && held.get(id) === token) takeover(id);
@@ -163,6 +160,11 @@ export function heldClaims({
     stopRenewal,
     check() {
       if (renewalFailure !== undefined) throw renewalFailure;
+    },
+    /** Ends the work at the next check, for a failure outside renewal. */
+    fail(error: Error) {
+      renewalFailure = error;
+      console.error(error.message);
     },
     complete(job: Job, result?: TaskResult) {
       completing = completing.then(() => complete(job, result));

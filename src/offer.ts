@@ -95,7 +95,6 @@ export async function prepareOffer(
     reopen: async () => {
       throw new Error('offer store cannot reconnect');
     },
-    tick: async () => {},
     fresh: false,
     verifyKey: true,
     inactive: () => local,
@@ -105,6 +104,7 @@ export async function prepareOffer(
     failed: () => {},
   });
   const waiting = new Map<string, string>();
+  let nextRead = 0;
   function matches(job: Job) {
     const current = refresh();
     const task = current.tasks.get(job.task);
@@ -121,7 +121,8 @@ export async function prepareOffer(
           .map((job) => ({ id: job.task, state: 'ready' }));
       if (local) return localEvents();
       const outstanding = [...byTask.values()].filter((job) => !claims.held.has(job.id));
-      if (!outstanding.length) return [];
+      if (!outstanding.length || Date.now() < nextRead) return [];
+      nextRead = Date.now() + 250;
       let rows: Job[];
       try {
         rows = await jobs.read(outstanding.map(({ id }) => id));
@@ -175,11 +176,6 @@ export async function prepareOffer(
       if (store.offline) fallback('this run has switched to local proofs');
       const candidate = byTask.get(id);
       if (local || !candidate) return { state: 'local' };
-      if (!matches(candidate)) {
-        byTask.delete(id);
-        console.log(`${id}: posted key changed; running here`);
-        return { state: 'local' };
-      }
       let job: Job | undefined;
       try {
         job = await jobs.claim(view.project, undefined, hostname(), [], candidate.id);

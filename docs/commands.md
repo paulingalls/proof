@@ -1554,7 +1554,9 @@ including when no claims are held. Handled signals and clean exit remove registr
 
 Run `proof doctor` in the project to list each worker's host, project, platform, job kind, capacity,
 sampled claimed cores, proof version, live/lost status and last seen store time. Claimed cores
-include other local runs sharing that state directory and may lag by one tick. A worker is
+include other local runs sharing that state directory and may lag by one tick. The tick runs in a
+thread of its own, so planning a commit cannot delay it; claims are still renewed by the worker
+itself, so a stuck worker loses its jobs even while it shows live. A worker is
 lost at 90 seconds since last seen by store time; its row remains visible until replaced or
 removed. Each host/project/kind has one logical row, so stopping a same-kind sibling removes it
 until the survivor's next tick. Stopping one kind preserves the other registration. Older

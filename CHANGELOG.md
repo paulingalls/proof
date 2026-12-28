@@ -11,6 +11,11 @@
 - `scripts/merge-proven` uses one offered run. Providers stop when local demand ends and can
   restart when remote work returns. `--offer` rejects fresh, staged, since and strict-input modes.
 
+## 0.58.1
+
+- A worker's registration refreshes from a thread of its own. Planning a commit no longer
+  makes a healthy worker show as lost.
+
 ## 0.58.0
 
 - Runs record attempted provider instances before startup and recover dead owners' stops

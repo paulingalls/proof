@@ -2,12 +2,14 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import pkg from '../package.json';
+import { storeConfig } from './config';
 import { CoreBudget, hostCapacity } from './core-budget';
 import { declarations, workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
+import { startHeartbeat } from './heartbeat';
 import { heldClaims } from './held-claims';
-import { type Job, Jobs } from './jobs';
+import { type Job, Jobs, renewalMilliseconds } from './jobs';
 import { key } from './key';
 import { UnreachableStore } from './postgres';
 import { executeRun } from './run';
@@ -48,12 +50,15 @@ export async function work(args: string[]) {
   if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
   const { project } = workerRoot(new RefTree(resolveRef('HEAD')));
   let store = await Store.open(project, true, 'work');
+  const { url } = storeConfig(project);
+  if (!url) throw new Error('work requires a shared store');
   let jobs = new Jobs(store.shared);
   const declined: string[] = [];
   let failed = false;
   let interrupted = 0;
   let waiting = false;
   let budget: CoreBudget | undefined;
+  let heartbeat: ReturnType<typeof startHeartbeat> | undefined;
   let prepared:
     | { commit: string; tree: RefTree; document: ReturnType<typeof declarations> }
     | undefined;
@@ -90,17 +95,6 @@ export async function work(args: string[]) {
       store = await Store.open(project, true, 'work');
       jobs = new Jobs(store.shared);
     },
-    tick: async () => {
-      if (!budget) throw new Error('worker core budget is not open');
-      await jobs.registerWorker(
-        project,
-        hostname(),
-        process.platform,
-        pkg.version,
-        budget.snapshot(),
-        kind,
-      );
-    },
     fresh,
     logs: (task) => prepared?.document.tasks.get(task)?.logs,
     declined: (id) => declined.push(id),
@@ -117,6 +111,10 @@ export async function work(args: string[]) {
       pkg.version,
       budget.snapshot(),
       kind,
+    );
+    heartbeat = startHeartbeat(
+      { url, project, capacity, kind, every: renewalMilliseconds },
+      claims.fail,
     );
     claims.startRenewal();
     while (!interrupted) {
@@ -226,6 +224,7 @@ export async function work(args: string[]) {
     } finally {
       try {
         try {
+          await heartbeat?.stop();
           await jobs.removeWorker(project, hostname(), kind);
         } finally {
           await store.close();
