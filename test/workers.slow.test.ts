@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { existsSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { version } from '../package.json';
+import { signalProcess } from '../src/process-signal';
 import { exited, output, Postgres, waitFor, watchOutput } from './support/postgres';
 import { directory, setup, task } from './support/work';
 
@@ -99,5 +100,60 @@ test('idle registration samples host use; doctor scopes, ages and replaces worke
     if (ran) await ran;
     child.kill('SIGKILL');
     await done;
+  }
+});
+
+test('a killed host stops its idle worker as SIGTERM; an unhosted worker stays alive', async () => {
+  const f = await setup(postgres);
+  const control = directory();
+  const cli = new URL('../src/cli.ts', import.meta.url).pathname;
+  f.worker.write(
+    'node_modules/.bin/proof',
+    `#!${process.execPath} --no-env-file
+    import { writeFileSync } from 'node:fs';
+    writeFileSync(${JSON.stringify(join(control, 'pid'))}, String(process.pid));
+    process.on('exit', code => writeFileSync(${JSON.stringify(join(control, 'exit'))}, String(code)));
+    await import(${JSON.stringify(cli)});
+  `,
+  );
+  chmodSync(join(f.worker.path, 'node_modules/.bin/proof'), 0o755);
+  const home = join(control, 'config');
+  mkdirSync(join(home, 'proof'), { recursive: true });
+  writeFileSync(
+    join(home, 'proof/host.yaml'),
+    JSON.stringify({ workers: { hosted: { path: f.worker.path } } }),
+  );
+  const host = f.poster.spawnCli(['host'], { ...f.workerEnv, XDG_CONFIG_HOME: home });
+  let text = '';
+  const done = watchOutput(host, (value) => {
+    text = value;
+  });
+  try {
+    await waitFor(async () => text.includes('waiting for jobs') || host.exitCode !== null);
+    expect(text).toContain('[hosted] work: waiting for jobs');
+    host.kill('SIGKILL');
+    await waitFor(async () => existsSync(join(control, 'exit')), 5);
+    expect(readFileSync(join(control, 'exit'), 'utf8')).toBe('143');
+    expect(await f.sql`SELECT * FROM workers`).toEqual([]);
+  } finally {
+    host.kill('SIGKILL');
+    if (existsSync(join(control, 'pid')))
+      signalProcess(Number(readFileSync(join(control, 'pid'), 'utf8')), 'SIGTERM');
+    await done;
+  }
+  const unhosted = f.worker.spawnCli(['work'], f.workerEnv);
+  let idle = '';
+  const stopped = watchOutput(unhosted, (value) => {
+    idle = value;
+  });
+  try {
+    await waitFor(async () => idle.includes('waiting for jobs'));
+    await Bun.sleep(1200);
+    expect(unhosted.exitCode).toBeNull();
+    unhosted.kill('SIGTERM');
+    expect((await stopped).code).toBe(143);
+  } finally {
+    unhosted.kill('SIGKILL');
+    await stopped;
   }
 });

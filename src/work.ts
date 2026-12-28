@@ -20,6 +20,10 @@ export const workUsage = 'usage: proof work [--once]';
 
 export async function work(args: string[]) {
   if (args.length && (args.length !== 1 || args[0] !== '--once')) throw new Error(workUsage);
+  const hostPid = process.env.PROOF_HOST_PID;
+  delete process.env.PROOF_HOST_PID;
+  if (hostPid !== undefined && !/^[1-9][0-9]*$/.test(hostPid))
+    throw new Error('invalid PROOF_HOST_PID');
   const install = join(process.cwd(), 'node_modules', pkg.name);
   const runningRoot = realpathSync(new URL('..', import.meta.url));
   let checkoutInstalled = false;
@@ -28,6 +32,12 @@ export async function work(args: string[]) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
+  const versionRoot =
+    realpathSync(process.cwd()) === runningRoot
+      ? process.cwd()
+      : checkoutInstalled
+        ? install
+        : undefined;
   const capacity = hostCapacity();
   const dirty = dirtyPaths();
   if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
@@ -57,6 +67,15 @@ export async function work(args: string[]) {
     process.on(signal, handler);
     return { signal, handler };
   });
+  let hostLost = false;
+  const checkHost = () => {
+    if (!hostLost && hostPid !== undefined && process.ppid !== Number(hostPid)) {
+      hostLost = true;
+      process.kill(process.pid, 'SIGTERM');
+    }
+  };
+  const hostTimer = hostPid === undefined ? undefined : setInterval(checkHost, 1000);
+  checkHost();
   let closing = false;
   let renewalTimer: ReturnType<typeof setInterval> | undefined;
   let renewing: Promise<void> | undefined;
@@ -212,13 +231,13 @@ export async function work(args: string[]) {
         await prepareWorker(root.worker, project);
         if (interrupted) break;
         if (renewalFailure !== undefined) throw renewalFailure;
-        if (checkoutInstalled) {
-          const { version } = JSON.parse(readFileSync(join(install, 'package.json'), 'utf8'));
+        if (versionRoot) {
+          const { version } = JSON.parse(readFileSync(join(versionRoot, 'package.json'), 'utf8'));
           if (typeof version !== 'string' || !version.trim())
-            throw new Error(`installed proof at '${install}' has no valid version`);
+            throw new Error(`proof at '${versionRoot}' has no valid version`);
           if (version !== pkg.version)
             throw new Error(
-              `worker is running proof ${pkg.version}, but setup installed ${version}; start the worker again`,
+              `worker is running proof ${pkg.version}, but preparation now has ${version}; start the worker again`,
             );
         }
         resetDimensions();
@@ -299,6 +318,7 @@ export async function work(args: string[]) {
           await store.close();
         }
       } finally {
+        clearInterval(hostTimer);
         budget?.close();
         for (const { signal, handler } of handlers) process.off(signal, handler);
       }

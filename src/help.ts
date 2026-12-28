@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { flakesUsage } from './flakes';
+import { hostUsage } from './host';
 import { invalidateUsage } from './invalidate';
 import { postUsage } from './post';
 import { recordUsage } from './record';
@@ -31,6 +32,7 @@ const commands: Record<string, [string, string]> = {
     workUsage,
     'Run posted jobs for this project and host; register capacity and host use even while idle. --once drains eligible jobs. Run worker.setup before generated declarations when preparation changes; retry after failure on the next start.',
   ],
+  host: [hostUsage, 'Keep one worker running per host.yaml entry; see proof host --help.'],
   status: [statusUsage, 'Show proof state at a committed ref.'],
   lint: [lintUsage, 'Check declarations and coverage against the staged tree.'],
   doctor: [
@@ -59,7 +61,7 @@ const commands: Record<string, [string, string]> = {
 export function commandHelp(name: string) {
   const entry = Object.hasOwn(commands, name) ? commands[name] : undefined;
   if (!entry) throw new Error(`help unavailable for command '${name}'`);
-  return entry.join('\n');
+  return entry.join('\n') + (name === 'host' ? hostHelp : '');
 }
 
 export function generalHelp() {
@@ -122,7 +124,7 @@ Input forms:
 
 Configuration environment:
   PROOF_STORE: Postgres URL; overrides the store configuration file.
-  XDG_CONFIG_HOME: config base, otherwise HOME/.config; file: proof/store.
+  XDG_CONFIG_HOME: config base, otherwise HOME/.config; files: proof/store and proof/host.yaml.
     First line is the URL; optional remaining project names restrict sharing.
     Without a URL, proof uses the local SQLite store only.
   PROOF_STATE_DIR: state directory; otherwise XDG_STATE_HOME/proof,
@@ -149,9 +151,62 @@ Exit codes:
   1: run red/incomplete/refused/provider failure, status with RUN or REFUSED, failed check/lint/doctor, post refusals or --wait with any non-green job, work with any non-green/unconfirmed outcome.
   2: usage/configuration/declaration/store/log error.
   129: SIGHUP or lost parent during run; SIGHUP during work.
-  130: SIGINT during run/work/post --wait; 143: SIGTERM during run/work/post --wait.
+  130: SIGINT during run/work/host/post --wait; 143: SIGTERM during run/work/host/post --wait.
 
 Installed references:
   README: ${fileURLToPath(new URL('../README.md', import.meta.url))}
   Commands: ${fileURLToPath(new URL('../docs/commands.md', import.meta.url))}`;
 }
+
+const hostHelp = `
+Read $XDG_CONFIG_HOME/proof/host.yaml, otherwise $HOME/.config/proof/host.yaml:
+workers:
+  project:
+    path: /srv/project
+    env: {PATH: /opt/bun/bin:/usr/bin:/bin, TOKEN: ''}
+Env strings extend the host environment; empty strings are allowed. All entries are
+validated before any start. Paths must be absolute git checkout roots with installed
+node_modules/.bin/proof; proof's own clone uses bun --no-env-file src/cli.ts instead.
+A nonempty .env is refused using its size only. Unknown fields fail with exit 2.
+Each stdout/stderr line is labelled with its worker name. Every exit restarts only
+that worker. Runs under 30 seconds wait 1, 2, 4, 8, 16, 30 seconds (maximum 30);
+a run of at least 30 seconds restarts immediately and resets the delay.
+SIGTERM/SIGINT send SIGTERM once to every child, wait for cleanup, stop restarting,
+and exit 143/130; a second signal still waits. Hosted workers from 0.57.0 poll for
+host loss each second and stop as on SIGTERM. Workers pinned to older versions do
+not notice a killed host; workers started without a host are unaffected.
+Clone and install first. No fetching, branch following or service installation.
+Run the host from an install no worker checks out. Set HOME and PATH explicitly.
+Service managers restart the host; host restarts its workers.
+
+launchd example (save as ~/Library/LaunchAgents/dev.proof.host.plist):
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.proof.host</string>
+  <key>ProgramArguments</key><array>
+    <string>/opt/bun/bin/bun</string><string>--no-env-file</string>
+    <string>/opt/proof/node_modules/@pi-innovations/proof/src/cli.ts</string><string>host</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>HOME</key><string>/Users/worker</string>
+    <key>PATH</key><string>/opt/bun/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/Users/worker/proof-host.log</string>
+  <key>StandardErrorPath</key><string>/Users/worker/proof-host.err</string>
+</dict></plist>
+
+systemd example (save as ~/.config/systemd/user/proof-host.service):
+[Unit]
+Description=Proof host workers
+[Service]
+ExecStart=/opt/bun/bin/bun --no-env-file /opt/proof/node_modules/@pi-innovations/proof/src/cli.ts host
+Environment=HOME=/home/worker
+Environment=PATH=/opt/bun/bin:/usr/bin:/bin
+Restart=always
+KillMode=mixed
+TimeoutStopSec=infinity
+[Install]
+WantedBy=default.target
+`;
