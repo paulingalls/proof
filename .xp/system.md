@@ -11,7 +11,9 @@ review alongside it in `docs/`.
 Bun tests run only as proof tasks (`bun --no-env-file src/cli.ts run --tasks ...`; a bare
 `bun test` is refused). `tsc --noEmit`, Biome for lint and format. Store: Postgres in a pinned Docker
 image (`Bun.sql`), with a local `bun:sqlite` replica. A test run never passes `--priority
-immediate`: that class is for a commit's own checks, and a held run waits or is offered.
+immediate`: that class is for a commit's own checks, and a held run waits or is offered. While building
+or fixing a card, push the branch after each commit and run slow tasks with `--offer --jobs 4`: an
+unpushed commit can only run on the host that made it.
 
 **Surfaces & acceptance**: CLI only (`proof plan|run|why|status|record|invalidate|
 flakes|stats|check|lint|doctor`, `plan --json`). Acceptance spawns the CLI as a
