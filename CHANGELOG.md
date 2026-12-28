@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.61.1
+
+- A worker claims nothing while another run on its host has a `solo` task running or more to come.
+  `solo` held only inside one run, so a worker could load a host under a task that must run alone.
+
 ## 0.61.0
 
 - `run --fresh --offer` reruns a whole set, proven or not, and shares it with `work --fresh` workers:

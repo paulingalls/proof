@@ -76,9 +76,15 @@ export async function dispatch({
   const jobCount = () => admissions.count();
   let starting: Promise<void> | undefined;
   const watched = new Map<string, Candidate>();
+  let soloReportedAt = -Infinity;
   while (pending.length || active.size || starting || watched.size) {
     admissions.listen();
     budget.pass();
+    // Kept between an own run's solo tasks. A worker drops it, or two could hold each other's next.
+    if (
+      ![...active.values(), ...(source?.worker ? [] : pending)].some(({ lane }) => lane === 'solo')
+    )
+      budget.solo(false);
     let held = false;
     try {
       if (processes.cancelled) watched.clear();
@@ -187,12 +193,23 @@ export async function dispatch({
         if (
           !proven &&
           !processes.cancelled &&
-          (source?.room?.(candidate.id) === false || !budget.claim(candidate.id))
+          ((source?.worker && budget.soloElsewhere()) ||
+            source?.room?.(candidate.id) === false ||
+            !budget.claim(candidate.id))
         ) {
+          if (
+            source?.worker &&
+            budget.soloElsewhere() &&
+            performance.now() - soloReportedAt >= 60_000
+          ) {
+            console.log('work: no room; a solo task is running on this host');
+            soloReportedAt = performance.now();
+          }
           gated = true;
           excluded.add(candidate.id);
           continue;
         }
+        if (!proven && !processes.cancelled && candidate.lane === 'solo') budget.solo(true);
         const entry = candidate;
         const running = { id: entry.id, lane: entry.lane, ownsJob: true, done: Promise.resolve() };
         active.set(entry.index, running);
