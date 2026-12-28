@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.68.0
+
+- One load rule for every run and worker, wherever a job was posted: an overloaded host starts nothing
+  new while any proof task runs there, and one task at a time otherwise. Before, load held only other
+  hosts' work, so one run's tasks piled on another's. The worker's five-minute wait and the offered
+  run's one-minute wait are gone.
+- A host is overloaded when its load is at `PROOF_MAX_LOAD` and less than a tenth of its CPU was idle
+  over the last seconds. Load alone closed hosts that had CPU to spare.
+
 ## 0.67.0
 
 - New `container-gb` on a provider or a task: the most memory its containers use at once. Where

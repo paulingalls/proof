@@ -95,23 +95,7 @@ without `platforms` run here alongside offered work. PROVEN and REFUSED tasks ar
 inputs still fail. An already open job is joined rather than posted twice. If its claimed rerun
 reason cannot be upgraded, the existing post diagnostic prints and the run still joins it.
 
-At or above `PROOF_MAX_LOAD` per CPU (default 1.5), an offered run leaves unclaimed posts
-open when a live worker on another host has room and matches the job's platforms and kind.
-It starts no provider for a held task. Unposted tasks start normally. Workers with no room,
-stale workers, this host's own workers and ordinary workers for fresh jobs do not hold it.
-Below the limit the run reads no additional worker list; while overloaded it refreshes that
-list at most once every three seconds. The run prints
-`offer: leaving <n> tasks to hosts with room; load <n> on <C> CPUs; maximum <m> per CPU`
-on entering a hold and at most once a minute after.
-
-Each task's hold lasts only while matching hosts make progress on this run: a new claim or
-finish by a host whose live workers take that task's platforms and kind extends its wait.
-Repeated observations and lease renewals do not. After 60 seconds without that progress,
-every expired task can start here, printing
-`offer: starting <task> here after 60s without remote progress` when claimed. A helper with
-room in load but a full core or memory budget therefore costs at most this minute. New matching
-progress can hold a still-pending task again. An already claimed remote job keeps the existing
-lease and recovery rules. Store loss releases holds through the ordinary local fallback.
+A task this host has no room for stays open, and any live worker with room may claim it.
 
 A job claimed by any worker, including one on this host, leaves local admission and prints
 `waiting for job <id>: <task> on <host>`. It remains in the selection. The run polls without
@@ -210,14 +194,13 @@ in the task's detached group has exited.
 
 This budget estimates proof task demand; it does not measure unrelated host work or
 work inside Docker; provider declarations supply the costs outside task process trees.
-Plain runs and a worker's own-host posts bypass host load. Offered runs leave shareable posts
-to other hosts as described in [Offering a run](#offering-a-run). Before claiming another host's
-job, a worker reads the one-minute load and claims nothing while it is at or above
-`PROOF_MAX_LOAD` per CPU (default 1.5; a positive decimal number, else exit 2). Jobs it
-already runs continue, and the open job stays available to other hosts. It prints
-`work: no room; load <n> on <C> CPUs; maximum <m> per CPU`, repeated about once a minute.
-After five minutes without room it claims one job anyway, so a job no other host can run
-still finishes. The load lags behind tasks that just started; the core budget covers them.
+A host is overloaded while its one-minute load is at or above `PROOF_MAX_LOAD` per CPU (default 1.5; a
+positive decimal number, else exit 2) and under 10% of its CPU was idle over the last seconds. Then no
+run or worker starts a task there while another proof task runs, and the `core budget: holding`
+line ends with the load and idle share. With none running, the first in line starts, so nothing waits
+forever. Who asked for a task, and on which host, makes no difference. Tasks already running continue,
+and posted jobs stay open for other hosts. The load lags behind tasks that just started; the core budget
+covers them.
 
 While another run on the host sharing its state directory has a `solo` task running, or more to
 come after one, a worker claims nothing, its own host's jobs included, and prints
@@ -1571,13 +1554,12 @@ and are holding off, using the reason chosen on that worker's host. Parentheses 
 one worker's reason, including its semicolons; semicolons outside parentheses separate groups:
 
 ```text
-waiting: unclaimed 1 [darwin]: worker-host (load 24.0 on 16 CPUs; maximum 1.5 per CPU)
+waiting: unclaimed 1 [darwin]: worker-host (load 24.0 on 16 CPUs, 3% idle; maximum 1.5 per CPU)
 waiting: unclaimed 1 [linux]: no live worker takes [linux]
 waiting: unclaimed 0
 ```
 
-With room again, a matching worker contributes no reason. A worker on a job's posting host
-contributes none either: its own posted jobs bypass load. The registrations are read again
+With room again, a matching worker contributes no reason. The registrations are read again
 each minute; their reasons refresh within the worker's 20-second heartbeat. A group with
 no live matching worker repeats `no live worker takes [<platforms>]` (or
 `no live fresh worker takes [<platforms>]` for fresh jobs).
@@ -1635,7 +1617,7 @@ the pin here is behind a release already at work. The exit status does not chang
 
 Run `proof doctor` in the project to list each worker's host, project, platform, job kind, capacity,
 sampled claimed cores, proof version, live/lost status and last seen store time. A worker
-holding off appends `; no room: load <n> on <C> CPUs; maximum <m> per CPU`; once it has
+holding off appends `; no room: load <n> on <C> CPUs, <i>% idle; maximum <m> per CPU`; once it has
 room again, the next heartbeat clears that suffix. The worker chooses this text using its
 own limit and CPU count; doctor does not evaluate it. Claimed cores
 include other local runs sharing that state directory and may lag by one tick. The tick runs in a

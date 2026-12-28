@@ -204,12 +204,8 @@ async function waitForJobs(
           const platforms: string[] = JSON.parse(stored);
           const matching = matchingWorkers(workers, kind, platforms);
           const list = platforms.join(', ');
-          // A host's own posts bypass load admission.
           const reasons = matching
-            .filter(
-              (worker) =>
-                worker.no_room !== null && group.some((job) => job.poster_host !== worker.host),
-            )
+            .filter((worker) => worker.no_room !== null)
             .map((worker) => `${worker.host} (${worker.no_room})`);
           const why = matching.length
             ? reasons.join(', ')

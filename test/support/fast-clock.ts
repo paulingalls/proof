@@ -14,6 +14,6 @@ if (minute) Date.now = () => now() + (existsSync(minute) ? 60_000 : 0);
 const Thread = globalThis.Worker;
 globalThis.Worker = class extends Thread {
   constructor(url: string | URL, options?: WorkerOptions) {
-    super(url, { ...options, preload: [import.meta.path] });
+    super(url, { ...options, preload: [options?.preload ?? [], import.meta.path].flat() });
   }
 } as typeof Worker;

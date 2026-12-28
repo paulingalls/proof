@@ -335,7 +335,7 @@ test('waiting ordinary and fresh jobs report only their own live worker kind', a
   );
   const line = (text: string) => text.split('\n').find((line) => line.startsWith('waiting:'));
   expect(line(ordinary.out())).toContain('remote-host (host is full)');
-  expect(line(ordinary.out())).not.toContain('own host full');
+  expect(line(ordinary.out())).toContain('(own host full)');
   expect(line(fresh.out())).not.toContain('remote-host');
   expect(line(fresh.out())).not.toContain('no live');
 });

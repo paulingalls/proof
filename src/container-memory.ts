@@ -75,7 +75,7 @@ export class ContainerMemory {
     });
   }
 
-  private declares(id: string) {
+  declares(id: string) {
     return this.task(id).containerGb !== undefined || this.stacks(id).length > 0;
   }
 

@@ -417,6 +417,12 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   here. After a minute without progress on those hosts, or on losing the store, the held tasks
   start here. A plain run, and a posted job claimed by its own host's worker, are still never
   held by load.
+  **Amendment, Paul, 2026-12-28 — one load rule:** "every machine should be consistent as to how it
+  accepts load, it should not care where the job was requested, and the job requester should not
+  care where the job was accepted". This replaces the two amendments above. The lead (proof-mini) adds: a host is
+  overloaded when its load is over the maximum and under a tenth of its CPU is idle, since
+  simulators raise load without using the CPU. It then starts a task only when no proof task runs
+  there, so nothing waits forever.
   **Amendment, Paul, 2026-12-27 — claim sizing:** a worker claims only the jobs its host
   has room to start. The poster stores each job's existing budget price using the committed
   declarations and all-time history available at posting, including needed providers.
