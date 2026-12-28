@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, renameSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { Postgres, waitFor } from './support/postgres';
@@ -28,7 +28,11 @@ function loaded() {
      Date.now = () => now() + read()[1] * 60_000;
      mock.module('node:os', () => ({ ...real, loadavg: () => [read()[0] * real.availableParallelism(), 0, 0] }));`,
   );
-  const set = (perCpu: number, minutes = 0) => writeFileSync(reading, `${perCpu} ${minutes}`);
+  // Renamed into place: a worker reading a half-written file would see no load.
+  const set = (perCpu: number, minutes = 0) => {
+    writeFileSync(`${reading}.new`, `${perCpu} ${minutes}`);
+    renameSync(`${reading}.new`, reading);
+  };
   set(0);
   return { control, set, env: { BUN_OPTIONS: `--preload ${preload}`, PROOF_MAX_LOAD: undefined } };
 }
@@ -80,6 +84,26 @@ test('a host loaded for five minutes takes one job, then waits again', async () 
   expect(await claimed()).toBe(1);
   worker.child.kill('SIGTERM');
   expect((await worker.done).code).toBe(143);
+});
+
+test('a wait that ended with every job taken elsewhere does not admit a later job', async () => {
+  const host = loaded();
+  const f = await setup(postgres);
+  expect(f.post().code).toBe(0);
+  host.set(9);
+  const worker = launch(f.worker, ['work'], { ...f.workerEnv, ...host.env });
+  await waitFor(async () => lines(worker.out()).length === 1);
+  await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = 'other', claimed_at = clock_timestamp()::text`;
+  host.set(9, 5.1);
+  await waitFor(async () => worker.out().includes('work: waiting for jobs'));
+  f.poster.commit({ input: 'new' });
+  expect(f.post().code).toBe(0);
+  await waitFor(async () => lines(worker.out()).length === 2);
+  await Bun.sleep(700);
+  expect(await f.sql`SELECT claim_host FROM jobs ORDER BY id`).toEqual([
+    { claim_host: 'other' },
+    { claim_host: null },
+  ]);
 });
 
 test('load never holds the host’s own runs', async () => {

@@ -23,7 +23,7 @@ export class HostLoad {
     const load = loadavg()[0] as number;
     const cpus = availableParallelism();
     if (load / cpus < this.maximum) {
-      this.claimed();
+      this.reset();
       return true;
     }
     const now = Date.now();
@@ -39,7 +39,8 @@ export class HostLoad {
     return false;
   }
 
-  claimed() {
+  /** Forgets the wait: a job was claimed, there is room, or nothing is waiting. */
+  reset() {
     this.heldSince = undefined;
     this.reportedAt = -Infinity;
   }
