@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A task claims the highest peak memory of its last ten greens (all of them when fewer), not the
+  90th percentile of every green ever. A task made smaller claims less after ten greens; one
+  unusually large green raises its claim for ten.
+
 ## 0.70.0
 
 - Commit checks (`run --staged`) default to immediate admission: host overload, claimed cores,

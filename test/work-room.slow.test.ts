@@ -369,6 +369,10 @@ test('a worker leaves a job open while its past peak does not fit beside what ru
   ] as const)
     await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, peak_gb, host, "commit", dirty, finished_at)
       VALUES ('work', ${id}, 'history', 'green', 10, 1, ${gb}, 'host', 'commit', 0, '2026-12-28T00:00:00Z')`;
+  // b took 7 GB until lately; only its last ten greens count.
+  await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, peak_gb, host, "commit", dirty, finished_at)
+    SELECT 'work', 'b', 'history', 'green', 10, 1, CASE WHEN n > 20 THEN 3 ELSE 7 END, 'host', 'commit', 0, '2026-12-27T00:00:' || n || 'Z'
+    FROM generate_series(10, 29) n`;
   expect(f.post().code).toBe(0);
   const worker = launch(f.worker, ['work', '--once'], { ...f.workerEnv, PROOF_MEMORY_GB: '8' });
   await waitFor(async () => existsSync(join(control, 'a')) && existsSync(join(control, 'small')));
