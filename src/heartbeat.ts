@@ -7,6 +7,7 @@ export type Beat = {
   kind: JobKind;
   every: number;
 };
+export type RoomUpdate = { noRoom: string | undefined };
 export type BeatEvent = { stopped: true } | { warning: string } | { failure: string };
 
 /**
@@ -27,6 +28,9 @@ export function startHeartbeat(beat: Beat, failed: (error: Error) => void) {
   };
   thread.postMessage(beat);
   return {
+    room(noRoom: string | undefined) {
+      thread.postMessage({ noRoom } satisfies RoomUpdate);
+    },
     /** Resolves once no further beat can arrive, so the registration can be removed. */
     async stop() {
       thread.postMessage('stop');

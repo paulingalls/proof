@@ -3,7 +3,7 @@ import { taskPrices } from './core-budget';
 import { declarations, selectTasks } from './declarations';
 import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
 import { postingPublicKey, readAndDecryptJobTail } from './job-logs';
-import { type Job, Jobs } from './jobs';
+import { type Job, type JobKind, Jobs, type Worker } from './jobs';
 import { decide, linkInspector } from './plan';
 import { validateRerunReason } from './run-options';
 import { shareGenerated } from './shared-generation';
@@ -11,6 +11,12 @@ import { localDay, Store } from './store';
 
 export const postUsage =
   'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--fresh | --rerun-red <reason>]';
+
+function matchingWorkers(workers: Worker[], kind: JobKind, platforms: string[]) {
+  return workers.filter(
+    (worker) => worker.live && worker.kind === kind && platforms.includes(worker.platform),
+  );
+}
 
 export async function post(args: string[]) {
   const fresh = args.includes('--fresh');
@@ -111,6 +117,8 @@ export async function post(args: string[]) {
         identity: document.generatedIdentity,
         files: document.generated,
       });
+    // Taken before the jobs are visible: a minute counted from a later line could be signalled early.
+    const firstReport = Date.now() + 60_000;
     const posted = await jobs.post(
       document.project,
       commit,
@@ -135,22 +143,25 @@ export async function post(args: string[]) {
       const workers = await jobs.workers(document.project);
       for (const group of postedPlatforms) {
         const platforms: string[] = JSON.parse(group);
-        if (
-          !workers.some(
-            (worker) => worker.live && worker.kind === kind && platforms.includes(worker.platform),
-          )
-        )
+        if (!matchingWorkers(workers, kind, platforms).length)
           console.log(`no live ${fresh ? 'fresh ' : ''}worker takes [${platforms.join(', ')}]`);
       }
     }
-    const status = wait && ids.length ? await waitForJobs(jobs, ids) : 0;
+    const status =
+      wait && ids.length ? await waitForJobs(jobs, ids, document.project, kind, firstReport) : 0;
     return status || (failed ? 1 : 0);
   } finally {
     await store.close();
   }
 }
 
-async function waitForJobs(jobs: Jobs, ids: string[]) {
+async function waitForJobs(
+  jobs: Jobs,
+  ids: string[],
+  project: string,
+  kind: JobKind,
+  firstReport: number,
+) {
   const reported = new Set<string>();
   let failed = false;
   let interrupted = 0;
@@ -162,7 +173,7 @@ async function waitForJobs(jobs: Jobs, ids: string[]) {
   };
   process.on('SIGINT', onInt);
   process.on('SIGTERM', onTerm);
-  let progress = Date.now() + 60_000;
+  let progress = firstReport;
   try {
     while (!interrupted) {
       const rows = await jobs.read(ids);
@@ -174,15 +185,32 @@ async function waitForJobs(jobs: Jobs, ids: string[]) {
       }
       if (reported.size === ids.length) return failed ? 1 : 0;
       if (Date.now() >= progress) {
-        const groups = new Map<string, number>();
+        const groups = new Map<string, Job[]>();
         for (const job of rows) {
           if (job.outcome || job.claim_host) continue;
-          const platforms = JSON.parse(job.platforms).join(', ');
-          groups.set(platforms, (groups.get(platforms) ?? 0) + 1);
+          const platforms = JSON.stringify(JSON.parse(job.platforms));
+          const group = groups.get(platforms) ?? [];
+          group.push(job);
+          groups.set(platforms, group);
         }
-        console.log(
-          `waiting: unclaimed ${[...groups].map(([platforms, count]) => `${count} [${platforms}]`).join('; ') || '0'}`,
-        );
+        const workers = await jobs.workers(project);
+        const summaries = [...groups].map(([stored, group]) => {
+          const platforms: string[] = JSON.parse(stored);
+          const matching = matchingWorkers(workers, kind, platforms);
+          const list = platforms.join(', ');
+          // A host's own posts bypass load admission.
+          const reasons = matching
+            .filter(
+              (worker) =>
+                worker.no_room !== null && group.some((job) => job.poster_host !== worker.host),
+            )
+            .map((worker) => `${worker.host} (${worker.no_room})`);
+          const why = matching.length
+            ? reasons.join(', ')
+            : `no live ${kind === 'fresh' ? 'fresh ' : ''}worker takes [${list}]`;
+          return `${group.length} [${list}]${why ? `: ${why}` : ''}`;
+        });
+        console.log(`waiting: unclaimed ${summaries.join('; ') || '0'}`);
         progress = Date.now() + 60_000;
       }
       await Bun.sleep(250);

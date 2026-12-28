@@ -1,11 +1,12 @@
 import { hostname } from 'node:os';
 import pkg from '../package.json';
 import { CoreBudget } from './core-budget';
-import type { Beat, BeatEvent } from './heartbeat';
+import type { Beat, BeatEvent, RoomUpdate } from './heartbeat';
 import { Jobs } from './jobs';
 import { postgres, UnreachableStore } from './postgres';
 
 const send = (event: BeatEvent) => postMessage(event);
+let noRoom: string | undefined;
 
 async function run({ url, project, capacity, kind, every }: Beat, stopped: Promise<void>) {
   const backend = postgres(url);
@@ -22,6 +23,7 @@ async function run({ url, project, capacity, kind, every }: Beat, stopped: Promi
         pkg.version,
         budget.snapshot(),
         kind,
+        noRoom,
       );
       warned = false;
     } catch (error) {
@@ -50,8 +52,12 @@ async function run({ url, project, capacity, kind, every }: Beat, stopped: Promi
 
 declare const self: Worker;
 const stop = Promise.withResolvers<void>();
-self.onmessage = ({ data }: MessageEvent<Beat | 'stop'>) => {
+self.onmessage = ({ data }: MessageEvent<Beat | RoomUpdate | 'stop'>) => {
   if (data === 'stop') return stop.resolve();
+  if ('noRoom' in data) {
+    noRoom = data.noRoom;
+    return;
+  }
   run(data, stop.promise)
     .catch((error) => send({ failure: error instanceof Error ? error.message : String(error) }))
     .finally(() => send({ stopped: true }));

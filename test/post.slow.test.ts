@@ -418,7 +418,10 @@ test('wait reports each minute unclaimed platform groups and interruption preser
     expect(progress).toContain('1 [darwin]');
     expect(progress).toContain('1 [darwin, linux]');
     expect(progress?.match(/1 \[/g)).toHaveLength(3);
-    expect(waiter.text().match(/no live worker takes/g)).toHaveLength(3);
+    expect(progress).toContain('no live worker takes [linux]');
+    expect(progress).toContain('no live worker takes [darwin]');
+    expect(progress).toContain('no live worker takes [darwin, linux]');
+    expect(waiter.text().match(/^no live worker takes/gm)).toHaveLength(3);
     expect(progress).not.toContain('2 [');
     waiter.child.kill('SIGINT');
     expect((await waiter.finish()).code).toBe(130);

@@ -119,6 +119,7 @@ export async function work(args: string[]) {
       { url, project, capacity, kind, every: renewalMilliseconds },
       claims.fail,
     );
+    load.publish = heartbeat.room;
     claims.startRenewal();
     while (!interrupted) {
       claims.check();
@@ -191,7 +192,7 @@ export async function work(args: string[]) {
         source: {
           worker: true,
           // Its own host's jobs are its own work, which load never holds.
-          room: (id) => byTask.get(id)?.poster_host === hostname() || load.room(),
+          room: (id) => byTask.get(id)?.poster_host === hostname() || load.room() === undefined,
           claim: async (id) => {
             const candidate = byTask.get(id);
             if (!candidate) throw new Error(`missing candidate '${id}'`);

@@ -799,6 +799,16 @@ proof post --rerun-red "retry after service recovery" --tasks a
 Posting warns once per exact platform list when no live worker of this project supports any
 of its platforms, for example `no live worker takes [linux]`. Jobs remain posted and the
 warning does not change the exit code. Busy matching workers still count as available support.
+While waiting, each minute line repeats missing support and names live matching workers held
+by load, with each worker's own reason in parentheses. For example:
+
+```text
+waiting: unclaimed 1 [linux]: no live worker takes [linux]
+```
+
+Reasons follow the worker within one heartbeat and disappear when it has room again.
+Workers on the posting host are omitted from load reasons because their own jobs bypass load.
+Ordinary and fresh jobs report only their own kind of worker.
 
 `--fresh` posts even PROVEN platform tasks and permits unchanged reds. It cannot be combined
 with `--rerun-red`. A fresh worker executes the whole run in the existing fresh mode, so a
@@ -855,7 +865,9 @@ A running worker registers its host, project, platform, capacity (`PROOF_CPUS`),
 proof version and sampled host-wide claimed cores, even when idle. `proof doctor` lists this
 project's workers, including lost rows and their last seen times. Registration refreshes
 every 20 seconds from a thread of its own, so a worker busy planning stays live; a row is live for less than 90 seconds by store time.
-Clean exit and handled signals remove the row. Older workers remain operational but invisible.
+Clean exit and handled signals remove the row. Doctor appends `; no room: <reason>` when
+admission is held. Releases before registration remain operational but invisible; v0.60.2
+workers register without a reason and read as having room.
 
 A worker claims nothing while its host's one-minute load is 1.5 per CPU or more
 (`PROOF_MAX_LOAD`), so jobs go to hosts with room; after five minutes it takes one anyway.

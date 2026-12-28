@@ -14,6 +14,7 @@ export function maximumLoad() {
 /** Whether this host has room for another host's work. Load keeps rising when a host is overfull;
  * busy cores stop just under capacity, so a gate on them never closed. */
 export class HostLoad {
+  publish?: (reason: string | undefined) => void;
   private heldSince: number | undefined;
   private reportedAt = -Infinity;
 
@@ -24,23 +25,27 @@ export class HostLoad {
     const cpus = availableParallelism();
     if (load / cpus < this.maximum) {
       this.reset();
-      return true;
+      return;
     }
     const now = Date.now();
     this.heldSince ??= now;
     // Every host able to run a job may stay busy for hours: a slow result beats none.
-    if (now - this.heldSince >= patience) return true;
+    if (now - this.heldSince >= patience) {
+      this.publish?.(undefined);
+      return;
+    }
+    const reason = `load ${load.toFixed(1)} on ${cpus} CPUs; maximum ${this.maximum} per CPU`;
+    this.publish?.(reason);
     if (now - this.reportedAt >= 60_000) {
-      console.log(
-        `work: no room; load ${load.toFixed(1)} on ${cpus} CPUs; maximum ${this.maximum} per CPU`,
-      );
+      console.log(`work: no room; ${reason}`);
       this.reportedAt = now;
     }
-    return false;
+    return reason;
   }
 
   /** Forgets the wait: a job was claimed, there is room, or nothing is waiting. */
   reset() {
+    this.publish?.(undefined);
     this.heldSince = undefined;
     this.reportedAt = -Infinity;
   }
