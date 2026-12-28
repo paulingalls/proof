@@ -3,12 +3,14 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import pkg from '../package.json';
 import { storeConfig } from './config';
+import { containerSnapshot } from './container-memory';
 import { CoreBudget, hostCapacity, jobPriority } from './core-budget';
 import { workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
 import { startHeartbeat } from './heartbeat';
 import { heldClaims } from './held-claims';
+import { chooseJobs } from './job-choice';
 import { logPublicKey } from './job-logs';
 import { type Job, Jobs, renewalMilliseconds } from './jobs';
 import { key } from './key';
@@ -113,7 +115,8 @@ export async function work(args: string[]) {
     },
   });
   try {
-    budget = new CoreBudget(capacity);
+    const placementBudget = new CoreBudget(capacity);
+    budget = placementBudget;
     await jobs.registerWorker(
       project,
       hostname(),
@@ -127,15 +130,18 @@ export async function work(args: string[]) {
       claims.fail,
     );
     claims.startRenewal();
+    let nextChoice: ReturnType<typeof chooseJobs> | undefined;
     while (!interrupted && !draining) {
       claims.check();
-      const candidates = await jobs.list(
-        project,
-        process.platform,
-        declined,
-        prepared?.commit,
-        kind,
-      );
+      const choice =
+        nextChoice ??
+        chooseJobs(
+          await jobs.list(project, process.platform, declined, kind),
+          budget.placement(),
+          containerSnapshot,
+        );
+      nextChoice = undefined;
+      const candidates = choice.jobs;
       if (interrupted || draining) break;
       if (!candidates.length) {
         if (args.includes('--once')) break;
@@ -171,7 +177,7 @@ export async function work(args: string[]) {
         prepared = { commit, ...committedTree() };
       }
       const { tree, document } = prepared;
-      const runnable = [];
+      const runnable: Job[] = [];
       for (const job of candidates) {
         const task = document.tasks.get(job.task);
         if (!task) throw new Error(`undeclared posted task '${job.task}'`);
@@ -185,6 +191,7 @@ export async function work(args: string[]) {
         }
       }
       if (!runnable.length) continue;
+      let intent = choice.intent;
       const byTask = new Map(runnable.map((job) => [job.task, job]));
       await executeRun({
         ...runOptions(fresh ? ['--fresh'] : []),
@@ -197,6 +204,37 @@ export async function work(args: string[]) {
         ),
         source: {
           worker: true,
+          exclusive: () => runnable.find((job) => job.id === intent)?.task,
+          refresh: async (ids, reconsider) => {
+            try {
+              const open = await jobs.list(project, process.platform, declined, kind);
+              const live = new Map(open.map((job) => [job.id, job]));
+              for (const id of ids) {
+                const job = byTask.get(id);
+                const current = job && live.get(job.id);
+                if (current) byTask.set(id, current);
+              }
+              if (intent && !live.has(intent)) intent = undefined;
+              let yielded = false;
+              if (reconsider && !intent && !interrupted && !draining) {
+                const selected = chooseJobs(open, placementBudget.placement(), containerSnapshot);
+                if (selected.jobs.length && selected.jobs[0]?.commit !== commit) {
+                  nextChoice = selected;
+                  yielded = true;
+                }
+              }
+              return {
+                open: ids.filter((id) => {
+                  const job = byTask.get(id);
+                  return job !== undefined && live.has(job.id);
+                }),
+                yielded,
+              };
+            } catch (error) {
+              if (!(error instanceof UnreachableStore)) throw error;
+              return { unavailable: error.message };
+            }
+          },
           priority: (id) => {
             const job = byTask.get(id);
             if (!job) throw new Error(`missing candidate '${id}'`);
@@ -217,6 +255,8 @@ export async function work(args: string[]) {
                 candidate.id,
                 kind,
               );
+              // Claimed here or taken elsewhere, it has ceased to be open: other jobs may start.
+              if (candidate.id === intent) intent = undefined;
               if (!job) return { state: 'taken' };
               claims.held.set(job.id, job.claim_token as string);
               byTask.set(id, job);

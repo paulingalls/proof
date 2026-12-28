@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { statePath } from './config';
 import { backgroundPromotionMs, type RunPriority } from './core-budget';
@@ -39,6 +39,61 @@ export function containerLimit() {
   return (bytes / 2 ** 30) * 0.75;
 }
 
+function openLedger() {
+  mkdirSync(statePath(), { recursive: true });
+  const db = new Database(join(statePath(), 'container-memory.db'));
+  db.exec('PRAGMA busy_timeout = 30000');
+  db.exec(`CREATE TABLE IF NOT EXISTS reservations (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
+      project TEXT NOT NULL, owner INTEGER NOT NULL, gb REAL NOT NULL, held INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS background_reservations (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
+      project TEXT NOT NULL, owner INTEGER NOT NULL, gb REAL NOT NULL, asked INTEGER NOT NULL
+    )`);
+  return db;
+}
+
+export type ContainerSnapshot = { limit: number; used: number };
+
+export function containerFits({ limit, used }: ContainerSnapshot, wanted: number) {
+  return used + Math.min(wanted, limit) <= limit + 1e-6;
+}
+
+function liveReservations(db: Database) {
+  const rows: Row[] = [];
+  for (const row of db.query<Row, []>('SELECT * FROM reservations ORDER BY sequence').all())
+    if (processAlive(row.owner)) rows.push(row);
+    else db.query('DELETE FROM reservations WHERE run = ?').run(row.run);
+  return rows;
+}
+
+let unavailableUntil = -Infinity;
+
+/** Observing capacity never joins a line or reserves memory. */
+export function containerSnapshot(exclude?: string): ContainerSnapshot | undefined {
+  if (performance.now() < unavailableUntil) return undefined;
+  let limit: number;
+  try {
+    limit = containerLimit();
+  } catch {
+    // Admission reports why capacity is unavailable.
+    unavailableUntil = performance.now() + 60_000;
+    return undefined;
+  }
+  if (limit === Number.POSITIVE_INFINITY) return { limit, used: 0 };
+  if (!existsSync(join(statePath(), 'container-memory.db'))) return { limit, used: 0 };
+  using db = openLedger();
+  return db
+    .transaction(() => ({
+      limit,
+      used: liveReservations(db)
+        .filter((row) => row.held && row.run !== exclude)
+        .reduce((total, row) => total + row.gb, 0),
+    }))
+    .immediate();
+}
+
 /**
  * Holds a run until the containers it will need fit beside those other runs reserved. A run reserves
  * all of them before its first: two runs that each held half would wait for each other forever.
@@ -54,6 +109,8 @@ export class ContainerMemory {
   private largest = 0;
   private reserved = 0;
   private inLine = false;
+  /** The job a worker keeps its place in line for. */
+  private awaited: string | undefined;
   private unknownUntil = -Infinity;
   private readonly checkedAt = new Map<string, number>();
   private reportedAt = -Infinity;
@@ -83,6 +140,24 @@ export class ContainerMemory {
     return this.task(id).containerGb !== undefined || this.stacks(id).length > 0;
   }
 
+  fitting(ids: string[]) {
+    let room: ContainerSnapshot | undefined;
+    let read = false;
+    return new Set(
+      ids.filter((id) => {
+        if (!this.declares(id)) return true;
+        if (!read) {
+          room = containerSnapshot(this.run);
+          read = true;
+        }
+        const wanted =
+          (this.task(id).containerGb ?? 0) +
+          this.stacks(id).reduce((total, { provider }) => total + (provider.containerGb ?? 0), 0);
+        return room !== undefined && containerFits(room, wanted);
+      }),
+    );
+  }
+
   private sum(largest = this.largest) {
     return this.providers.values().reduce((total, gb) => total + gb, 0) + largest;
   }
@@ -103,7 +178,12 @@ export class ContainerMemory {
   }
 
   /** Whether the task may start now; `others` are the run's other tasks still to finish. */
-  admit(id: string, others: { waiting: string[]; active: string[] }, priority = this.priority) {
+  admit(
+    id: string,
+    others: { waiting: string[]; active: string[] },
+    priority = this.priority,
+    wait = false,
+  ) {
     if (!this.declares(id)) return true;
     const own = this.task(id).containerGb ?? 0;
     if (this.limit === undefined) {
@@ -127,7 +207,8 @@ export class ContainerMemory {
     const needed = this.sum();
     const wanted = this.sum(Math.max(this.largest, together));
     let admitted = true;
-    if (!this.reserved) admitted = this.take(id, wanted, this.worker ? 'try' : 'wait', priority);
+    if (!this.reserved)
+      admitted = this.take(id, wanted, this.worker && !wait ? 'try' : 'wait', priority);
     else {
       // What only a mid-run edit can add is already promised to nobody: waiting could deadlock.
       if (needed > this.reserved && !this.worker) this.take(id, needed, 'force', priority);
@@ -155,8 +236,10 @@ export class ContainerMemory {
   settle(needed: Set<string>, remaining: string[], remote: Set<string>, finished?: string) {
     if (finished !== undefined) this.running.delete(finished);
     if (!this.reserved) {
-      // Its container tasks all went to other hosts: its place would hold up the runs behind it.
-      if (this.inLine && !remaining.some((id) => !remote.has(id) && this.declares(id)))
+      // Its container tasks all went to other hosts, or a worker lost the one job it may wait
+      // for: its place would hold up the runs behind it.
+      const lost = this.awaited !== undefined && !remaining.includes(this.awaited);
+      if (this.inLine && (lost || !remaining.some((id) => !remote.has(id) && this.declares(id))))
         this.leave();
       return;
     }
@@ -173,17 +256,7 @@ export class ContainerMemory {
 
   private open() {
     if (this.db) return this.db;
-    mkdirSync(statePath(), { recursive: true });
-    const db = new Database(join(statePath(), 'container-memory.db'));
-    db.exec('PRAGMA busy_timeout = 30000');
-    db.exec(`CREATE TABLE IF NOT EXISTS reservations (
-      sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
-      project TEXT NOT NULL, owner INTEGER NOT NULL, gb REAL NOT NULL, held INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS background_reservations (
-      sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
-      project TEXT NOT NULL, owner INTEGER NOT NULL, gb REAL NOT NULL, asked INTEGER NOT NULL
-    )`);
+    const db = openLedger();
     this.db = db;
     return db;
   }
@@ -206,10 +279,7 @@ export class ContainerMemory {
     const db = this.open();
     const { admitted, ahead, held } = db
       .transaction(() => {
-        const rows: Row[] = [];
-        for (const row of db.query<Row, []>('SELECT * FROM reservations ORDER BY sequence').all())
-          if (row.run === this.run || processAlive(row.owner)) rows.push(row);
-          else db.query('DELETE FROM reservations WHERE run = ?').run(row.run);
+        const rows = liveReservations(db);
         let mine = rows.find((row) => row.run === this.run);
         let background = priority === 'background' && (!mine || mine.held === 1);
         const waiting: BackgroundRow[] = [];
@@ -244,7 +314,7 @@ export class ContainerMemory {
         }
         const held = others.filter((row) => row.held);
         const used = held.reduce((total, row) => total + row.gb, 0);
-        const admitted = mode === 'force' || (!ahead.length && used + gb <= limit + 1e-6);
+        const admitted = mode === 'force' || (!ahead.length && containerFits({ used, limit }, gb));
         if (admitted || (mode === 'wait' && !background))
           db.query(`INSERT INTO reservations (run, project, owner, gb, held) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(run) DO UPDATE SET gb = excluded.gb, held = excluded.held`).run(
@@ -273,7 +343,10 @@ export class ContainerMemory {
       this.checkedAt.clear();
       return true;
     }
-    if (mode === 'wait') this.inLine = true;
+    if (mode === 'wait') {
+      this.inLine = true;
+      if (this.worker) this.awaited = id;
+    }
     this.checkedAt.set(check, performance.now());
     if (performance.now() - this.reportedAt >= 60_000) {
       this.reportedAt = performance.now();
@@ -292,6 +365,7 @@ export class ContainerMemory {
     this.db?.query('DELETE FROM background_reservations WHERE run = ?').run(this.run);
     this.reserved = 0;
     this.inLine = false;
+    this.awaited = undefined;
   }
 
   close() {

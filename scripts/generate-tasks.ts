@@ -28,11 +28,11 @@ const represents: Record<string, string> = {
   'blob-pool': 'sandbox-pool sandbox-memory',
   check: 'declarations',
   cli: 'sets jobs',
-  'container-memory': 'background-runs container-memory work-room job-needs',
+  'container-memory': 'work-fit background-runs container-memory work-room job-needs',
   config: 'postgres host-workers',
   'host-load': 'work-load',
   'core-budget':
-    'background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
+    'work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
   declarations: 'container-memory declarations generate lanes providers sets unkeyed',
   dimensions: 'dimensions',
   doctor: 'doctor workers work-load',
@@ -52,9 +52,10 @@ const represents: Record<string, string> = {
   imports: 'imports import-types workspaces closure-manifests',
   invalidate: 'flakes',
   'job-logs': 'job-logs offer offer-recovery',
+  'job-choice': 'work-fit',
   'job-needs': 'job-needs offer offer-fresh',
   'jobs-schema': 'job-needs workers',
-  jobs: 'job-needs workers work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips',
+  jobs: 'work-fit job-needs workers work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips',
   'key-parts': 'version-key closure-manifests why unkeyed',
   key: 'carry generated-input version-key imports',
   lanes: 'lanes lane-providers',
@@ -76,7 +77,7 @@ const represents: Record<string, string> = {
   record: 'contested',
   rekey: 'rekey',
   'run-admission':
-    'immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room job-needs work-load work-drain offer offer-recovery',
+    'work-fit immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room job-needs work-load work-drain offer offer-recovery',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options':
     'background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
@@ -99,7 +100,7 @@ const represents: Record<string, string> = {
   unkeyed: 'unkeyed super-only',
   why: 'why why-postgres',
   'worker-setup': 'work-setup',
-  work: 'background-runs work-load work work-setup work-recovery work-fresh work-room work-drain workers job-needs container-memory',
+  work: 'work-fit background-runs work-load work work-setup work-recovery work-fresh work-room work-drain workers job-needs container-memory',
   workspaces: 'workspaces workspace-sandbox',
   'yaml-keys': 'declarations host-workers',
 };

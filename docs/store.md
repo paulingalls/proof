@@ -437,7 +437,9 @@ its own class, sharing one budget, provider lifetime and container reservation p
 Background jobs rank as normal ten minutes after `posted_at`. NULL class runs as normal;
 NULL needs stay unknown. Older workers ignore the extra columns.
 Older writers omit these fields. Version 0.52 workers count NULL price as one core;
-current workers ignore posted estimates and use ordinary run history and provider costs.
+current workers use posted estimates for placement, while admission uses current run history
+and provider costs. On macOS the posted peak conservatively includes the task's own
+container GB, which ordinary core admission adds only on Linux.
 Reposting retains the original needs and commit even when history has changed.
 
 `post` uses the shared store directly and refuses missing/excluded configuration or failed
@@ -450,10 +452,22 @@ Store writers must be trusted with that authority. Workers extend this registry 
 publish proof through the existing result store.
 
 
-Workers list a project's earliest eligible commit under the existing backend's project
-transaction lock, assigning no token. They fetch and prepare its checkout before ordinary
-run admission reserves cores and conditionally claims one listed job under the same lock.
-Eligibility is rechecked at claim time; a taken job returns its cores and runs nothing.
+Workers list all eligible open jobs under the backend's project transaction lock, in
+`posted_at, id` order, assigning no token. Selection prefers normal work (background becomes
+normal after ten minutes), then the oldest commit with a fitting job, then the oldest commit.
+Commit age is its oldest eligible job in that class. Fit uses a pruned core-budget snapshot
+including overload and its empty-ledger oversized exception, plus the container owner's
+capacity and reservations. NULL dimensions impose no constraint. Published `no_room` is a
+quarter-second diagnostic, never a placement input.
+
+An eligible job older than ten minutes wins oldest-first ahead of fit. The selecting worker
+tries only that job until it starts or is taken, keeping its core and container waiter turns.
+The budget's empty-ledger exception and the container limit's oversized clamp allow it alone.
+
+Workers fetch and prepare the chosen commit before admission. During execution one batched
+eligibility read, at most every 250 ms and fresh on the first pass, removes taken jobs before
+any reservation. A store failure stops claims loudly. The conditional claim remains atomic
+and authoritative; a takeover after the read still releases any reserved cores and runs nothing.
 Waiting jobs remain open, and short completions free room without waiting for long siblings.
 The ordinary budget owns prices, oversized admission, turns and holding diagnostics.
 Unlaned provider startup holds only its initiating job; other dependents stay open until it
@@ -464,10 +478,15 @@ same hostname. Finish, release and renewal require both the job ID and token whi
 open. Transactions end before execution starts. A release clears claim host, token, claim
 and renewal times; finishing records the per-task outcome and finishing host/time as soon
 as that task completes. An invocation remembers returned jobs so it cannot immediately
-reclaim them. The whole listed roster shares one run/provider lifetime. After it ends the
-worker lists that commit again before moving to the next earliest eligible commit, reusing
-its prepared checkout and declarations; dimension values reset per commit. One checkout
-cannot run two commits at once.
+reclaim them. Listed jobs share one run/provider lifetime. An idle worker with no listed job
+fitting current execution needs reconsiders open work every 250 ms. This reconsideration yields
+for a different commit; otherwise its run, admission turn and holding diagnostic continue.
+The existing admission escape can still end an idle run to release provider memory that
+would block the work it waits for. An
+old-job intent prevents yielding. Active jobs and provider startup retain the checkout;
+provider teardown finishes before a switch. Further runs of the prepared commit reuse its
+checkout and declarations; dimension values reset per commit. One checkout cannot run two
+commits at once. A draining worker never lists again after giving its list back.
 
 Jobs use a required shared Store; execution opens its own ordinary Store so local fallback
 continues to retain results during an outage. A green result acknowledgement is insufficient:

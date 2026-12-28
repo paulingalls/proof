@@ -484,6 +484,29 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   commit and wait there if none fits, without bypassing it for another commit. `--once`
   waits for room while eligible jobs remain.
 
+  **Amendment, Paul, 2026-12-28 — work that fits:** "I don't remember talking about
+  batches, lets just be smart about how we schedule things ... scheduling them each as
+  their own proof job". This supersedes the fixed-roster/prepared-commit preference and
+  ignoring posted estimates in the 2026-12-27 claiming-per-job amendment above. Choose
+  among open eligible jobs: normal before background (background counts as normal after
+  ten minutes), then the oldest commit having a job that fits, otherwise the oldest commit.
+  Fit uses the core budget's own pruned snapshot rule, including overload and admitting one
+  oversized job on an empty ledger, and the existing container capacity owner. Unknown
+  dimensions are unconstrained. Posted needs guide placement; current history and provider
+  costs still control admission. The posted peak includes own container GB on macOS too,
+  making placement conservative there; admission adds it only on Linux.
+  A job older than ten minutes wins oldest-first ahead of fit on a host that can run it
+  alone under those same oversized rules. Its worker takes nothing else until it starts
+  or ceases to be open, retaining its turns in the core and container lines.
+  Keep the checkout and providers while a job runs or a listed job fits. When idle with
+  none fitting, reconsider open jobs at most every quarter second; yield for a different
+  commit, otherwise retain the run and its waiter turn. Provider teardown finishes before
+  switching. Refresh eligibility in one batch before reservation attempts, at most every
+  quarter second, with a fresh first pass; already-taken jobs cost no room or waiter turn.
+  The conditional claim remains the authority for a takeover after that read. Published
+  `no_room` is measured over a quarter second and is diagnostic only. A draining worker
+  claims nothing more, does not list again after yielding, and exits after held jobs finish.
+
   **Amendment, lead slate review, 2026-12-27 — checkout preparation:** root-only
   `worker: {setup: <command>, inputs: [<patterns>]}` prepares a claimed commit before
   includes and generated declarations are read. The command, ordered plain patterns/`!`

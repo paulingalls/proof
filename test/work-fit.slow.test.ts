@@ -1,0 +1,259 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Postgres, waitFor } from './support/postgres';
+import { directory, gated, launch, setup, task, workProbe } from './support/work';
+
+const postgres = new Postgres();
+beforeAll(async () => {
+  await postgres.start();
+}, 180_000);
+afterAll(async () => {
+  await postgres.close();
+});
+
+async function pair(
+  options: { busy?: boolean; unknown?: boolean; background?: boolean; aged?: boolean } = {},
+) {
+  const control = directory();
+  const f = await setup(postgres, {
+    large: task(gated(control, 'large')),
+    small: task(gated(control, 'small')),
+    holder: task(gated(control, 'holder'), { platforms: undefined }),
+  });
+  expect(f.poster.cli(['plan'], f.env).code).toBe(0);
+  for (const [id, gb] of [
+    ['large', 12],
+    ['small', 1],
+    ['holder', 4],
+  ] as const) {
+    if (options.unknown && id === 'small') continue;
+    await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, peak_gb, host, "commit", dirty, finished_at)
+      VALUES ('work', ${id}, 'history', 'green', 10, 1, ${gb}, 'host', 'commit', 0, ${new Date().toISOString()})`;
+  }
+  const older = f.poster.git('rev-parse', 'HEAD');
+  expect(
+    f.post('--tasks', 'large', ...(options.background ? ['--priority', 'background'] : [])).code,
+  ).toBe(0);
+  if (options.aged)
+    await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()}`;
+  const newer = f.poster.commit({ input: 'new' });
+  expect(f.post('--tasks', 'small').code).toBe(0);
+  const env = { ...f.workerEnv, PROOF_CPUS: '4', PROOF_MEMORY_GB: '10' };
+  const has = (id: string) => existsSync(join(control, id));
+  const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
+  const holder = options.busy ? launch(f.poster, ['run', '--tasks', 'holder'], env) : undefined;
+  if (holder) await waitFor(async () => has('holder'));
+  return { ...f, older, newer, env, has, release, holder };
+}
+
+for (const unknown of [false, true]) {
+  test(`a busy host chooses the newer fitting commit; unknown memory=${unknown}`, async () => {
+    const f = await pair({ busy: true, unknown });
+    const worker = launch(f.worker, ['work', '--once'], f.env);
+    await waitFor(async () => f.has('small'));
+    expect(f.worker.git('rev-parse', 'HEAD')).toBe(f.newer);
+    expect(f.has('large')).toBe(false);
+    expect(await f.sql`SELECT claim_token FROM jobs WHERE task = 'large'`).toEqual([
+      { claim_token: null },
+    ]);
+    f.release('small');
+    f.release('holder');
+    f.release('large');
+    expect((await worker.done).code).toBe(0);
+  });
+}
+
+test('an empty ledger chooses the older oversized job across the same two commits', async () => {
+  const f = await pair();
+  const worker = launch(f.worker, ['work', '--once'], f.env);
+  await waitFor(async () => f.has('large'));
+  expect(f.worker.git('rev-parse', 'HEAD')).toBe(f.older);
+  expect(f.has('small')).toBe(false);
+  expect(await f.sql`SELECT claim_token FROM jobs WHERE task = 'small'`).toEqual([
+    { claim_token: null },
+  ]);
+  f.release('large');
+  f.release('small');
+  expect((await worker.done).code).toBe(0);
+});
+
+for (const aged of [false, true]) {
+  test(`normal work wins across commits until background ages; aged=${aged}`, async () => {
+    const f = await pair({ background: true, aged });
+    const worker = launch(f.worker, ['work', '--once'], f.env);
+    await waitFor(async () => f.has('large') || f.has('small'));
+    expect(f.has(aged ? 'large' : 'small')).toBe(true);
+    expect(f.has(aged ? 'small' : 'large')).toBe(false);
+    f.release('large');
+    f.release('small');
+    expect((await worker.done).code).toBe(0);
+  });
+}
+
+test('an aged oversized job suppresses newer fitting work until the host empties', async () => {
+  const f = await pair({ busy: true, aged: true });
+  for (const input of ['later-2', 'later-3']) {
+    f.poster.commit({ input });
+    expect(f.post('--tasks', 'small').code).toBe(0);
+  }
+  const worker = launch(f.worker, ['work', '--once'], f.env);
+  await waitFor(async () => worker.out().includes('holding large'));
+  await Bun.sleep(400);
+  expect(f.has('small') || f.has('large')).toBe(false);
+  f.release('holder');
+  await waitFor(async () => f.has('large'));
+  expect(f.has('small')).toBe(false);
+  f.release('large');
+  f.release('small');
+  expect((await worker.done).code).toBe(0);
+});
+
+test('an idle worker abandons a list that ceased fitting before starting its provider', async () => {
+  const control = directory();
+  const f = await setup(
+    postgres,
+    {
+      large: task(gated(control, 'large'), { needs: ['p'] }),
+      small: task(gated(control, 'small')),
+      holder: task(gated(control, 'holder'), { platforms: undefined }),
+    },
+    {
+      worker: { setup: gated(control, 'prepare'), inputs: ['input'] },
+      providers: { p: { start: `touch '${control}/provider'`, stop: 'true' } },
+    },
+  );
+  expect(f.poster.cli(['plan'], f.env).code).toBe(0);
+  for (const [id, gb] of [
+    ['large', 12],
+    ['small', 1],
+    ['holder', 4],
+  ] as const)
+    await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, peak_gb, host, "commit", dirty, finished_at)
+      VALUES ('work', ${id}, 'history', 'green', 10, 1, ${gb}, 'host', 'commit', 0, ${new Date().toISOString()})`;
+  expect(f.post('--tasks', 'large').code).toBe(0);
+  const env = { ...f.workerEnv, PROOF_CPUS: '4', PROOF_MEMORY_GB: '10' };
+  const has = (id: string) => existsSync(join(control, id));
+  const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
+  const worker = launch(f.worker, ['work', '--once'], env);
+  await waitFor(async () => has('prepare'));
+  const holder = launch(f.poster, ['run', '--tasks', 'holder'], env);
+  await waitFor(async () => has('holder'));
+  const newer = f.poster.commit({ input: 'new' });
+  expect(f.post('--tasks', 'small').code).toBe(0);
+  release('prepare');
+  await waitFor(async () => has('small'));
+  expect(f.worker.git('rev-parse', 'HEAD')).toBe(newer);
+  expect(has('provider') || has('large')).toBe(false);
+  expect(await f.sql`SELECT claim_token FROM jobs WHERE task = 'large'`).toEqual([
+    { claim_token: null },
+  ]);
+  release('small');
+  release('holder');
+  release('large');
+  expect((await holder.done).code).toBe(0);
+  expect((await worker.done).code).toBe(0);
+});
+
+test('a taken candidate costs no reservation and the next open job keeps the worker turn', async () => {
+  const control = directory();
+  const f = await setup(
+    postgres,
+    {
+      a: task(gated(control, 'a'), { needs: ['p'] }),
+      b: task(gated(control, 'b')),
+      c: task(gated(control, 'c')),
+      holder: task(gated(control, 'holder'), { platforms: undefined }),
+      competitor: task(gated(control, 'competitor'), { platforms: undefined }),
+    },
+    { providers: { p: { start: `touch '${control}/provider'`, stop: 'true' } } },
+  );
+  expect(f.post().code).toBe(0);
+  const env = { ...f.workerEnv, PROOF_CPUS: '1' };
+  const has = (id: string) => existsSync(join(control, id));
+  const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
+  const holder = launch(f.poster, ['run', '--tasks', 'holder'], env);
+  await waitFor(async () => has('holder'));
+  const probe = workProbe();
+  const worker = launch(f.worker, ['work', '--once'], { ...env, ...probe.env });
+  await waitFor(async () => probe.listed());
+  await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = clock_timestamp() WHERE task = 'a'`;
+  probe.resume();
+  await waitFor(async () => worker.out().includes('holding'));
+  expect(probe.attempts()).not.toMatch(/(?:admit|claim) a\n/);
+  await waitFor(async () => probe.rechecking());
+  const competitor = launch(f.poster, ['run', '--tasks', 'competitor'], env);
+  await waitFor(async () => competitor.out().includes('holding competitor'));
+  await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = clock_timestamp() WHERE task = 'b'`;
+  probe.clearAttempts();
+  probe.resumeRefresh();
+  await waitFor(async () => probe.attempts().includes('claim c'));
+  expect(probe.attempts()).not.toMatch(/(?:admit|claim) [ab]\n/);
+  expect(has('a') || has('provider')).toBe(false);
+  release('holder');
+  await waitFor(async () => has('c'));
+  expect(has('competitor')).toBe(false);
+  release('c');
+  release('competitor');
+  expect((await holder.done).code).toBe(0);
+  expect((await worker.done).code).toBe(0);
+  expect((await competitor.done).code).toBe(0);
+});
+
+test('unknown memory remains unconstrained beside an already oversized local claim', async () => {
+  const f = await pair({ busy: true, unknown: true });
+  const worker = launch(f.worker, ['work', '--once'], { ...f.env, PROOF_MEMORY_GB: '3' });
+  await waitFor(async () => worker.out().includes('holding'));
+  expect(f.worker.git('rev-parse', 'HEAD')).toBe(f.newer);
+  expect(f.has('small') || f.has('large')).toBe(false);
+  f.release('holder');
+  f.release('small');
+  f.release('large');
+  expect((await worker.done).code).toBe(0);
+});
+
+test('a worker that loses its aged container job leaves the container line', async () => {
+  const control = directory();
+  const own = (id: string, gb: number, extra = {}) =>
+    task(gated(control, id), { 'container-gb': gb, ...extra });
+  const f = await setup(postgres, {
+    aged: own('aged', 6),
+    sibling: own('sibling', 6),
+    holder: own('holder', 6, { platforms: undefined }),
+    local: own('local', 1, { platforms: undefined }),
+  });
+  expect(f.post('--tasks', 'aged', 'sibling').code).toBe(0);
+  await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()} WHERE task = 'aged'`;
+  const env = { ...f.workerEnv, PROOF_CPUS: '4', PROOF_CONTAINER_GB: '8' };
+  const has = (id: string) => existsSync(join(control, id));
+  const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
+  const holder = launch(f.poster, ['run', '--tasks', 'holder'], env);
+  await waitFor(async () => has('holder'));
+  const worker = launch(f.worker, ['work', '--once'], env);
+  await waitFor(async () => worker.out().includes('container memory: holding aged'));
+  await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = clock_timestamp() WHERE task = 'aged'`;
+  const local = launch(f.poster, ['run', '--tasks', 'local'], env);
+  await waitFor(async () => has('local'));
+  expect(has('sibling')).toBe(false);
+  for (const id of ['holder', 'local', 'sibling']) release(id);
+  expect((await holder.done).code).toBe(0);
+  expect((await local.done).code).toBe(0);
+  expect((await worker.done).code).toBe(0);
+});
+
+test('a run that loses its aged job at the claim goes on to its next open job', async () => {
+  const control = directory();
+  const f = await setup(postgres, { a: task(gated(control, 'a')), b: task(gated(control, 'b')) });
+  expect(f.post().code).toBe(0);
+  await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()} WHERE task = 'a'`;
+  const probe = workProbe('claim');
+  const worker = launch(f.worker, ['work', '--once'], { ...f.workerEnv, ...probe.env });
+  await waitFor(async () => probe.claiming());
+  await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = clock_timestamp() WHERE task = 'a'`;
+  probe.resume();
+  await waitFor(async () => existsSync(join(control, 'b')));
+  writeFileSync(join(control, 'release-b'), '');
+  expect((await worker.done).code).toBe(0);
+  expect(existsSync(join(control, 'a'))).toBe(false);
+  expect(worker.out().match(/^summary: /gm)).toHaveLength(1);
+});

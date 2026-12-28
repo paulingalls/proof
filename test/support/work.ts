@@ -150,3 +150,59 @@ export async function classLine(postgres: Postgres, minutes = 0) {
   await waitFor(async () => normal.out().includes('holding local'));
   return { ...f, has, release, holder, worker, normal };
 }
+
+/**
+ * A stale-job race must catch transient reservations, not only the final ledger. Holding `lists`
+ * pauses the first and third listing; holding `claim` pauses before the first claim instead.
+ */
+export function workProbe(hold: 'lists' | 'claim' = 'lists') {
+  const control = directory();
+  const preload = join(control, 'probe.ts');
+  const ledger = join(control, 'attempts');
+  writeFileSync(ledger, '');
+  writeFileSync(
+    preload,
+    `
+    import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
+    import { Jobs } from ${JSON.stringify(new URL('../../src/jobs.ts', import.meta.url).pathname)};
+    import { CoreBudget } from ${JSON.stringify(new URL('../../src/core-budget.ts', import.meta.url).pathname)};
+    import { ContainerMemory } from ${JSON.stringify(new URL('../../src/container-memory.ts', import.meta.url).pathname)};
+    const list = Jobs.prototype.list, claim = Jobs.prototype.claim;
+    const lists = ${hold === 'lists'};
+    let reads = 0, claims = 0, stopping = false;
+    process.once('SIGTERM', () => { stopping = true; });
+    const pause = async (ready, resume) => {
+      writeFileSync(${JSON.stringify(control)} + '/' + ready, '');
+      while (!existsSync(${JSON.stringify(control)} + '/' + resume) && !stopping) await Bun.sleep(10);
+    };
+    Jobs.prototype.list = async function(...args) {
+      const read = lists ? ++reads : 0;
+      if (read === 3) await pause('rechecking', 'resume-refresh');
+      const rows = await list.apply(this, args);
+      if (read === 1) await pause('listed', 'resume');
+      return rows;
+    };
+    Jobs.prototype.claim = async function(...args) {
+      if (!lists && !claims++) await pause('claiming', 'resume');
+      return claim.apply(this, args);
+    };
+    for (const [owner, method] of [[CoreBudget, 'claim'], [ContainerMemory, 'admit']]) {
+      const real = owner.prototype[method];
+      owner.prototype[method] = function(id, ...args) {
+        appendFileSync(${JSON.stringify(ledger)}, method + ' ' + id + '\\n');
+        return real.call(this, id, ...args);
+      };
+    }
+  `,
+  );
+  return {
+    env: { BUN_OPTIONS: `--preload ${preload}` },
+    listed: () => existsSync(join(control, 'listed')),
+    resume: () => writeFileSync(join(control, 'resume'), ''),
+    claiming: () => existsSync(join(control, 'claiming')),
+    rechecking: () => existsSync(join(control, 'rechecking')),
+    resumeRefresh: () => writeFileSync(join(control, 'resume-refresh'), ''),
+    clearAttempts: () => writeFileSync(ledger, ''),
+    attempts: () => readFileSync(ledger, 'utf8'),
+  };
+}

@@ -1694,30 +1694,49 @@ the migrated store. Doctor's local
 SQLite diagnostics are unchanged when no shared store is configured.
 
 The checkout must be clean, including staged and untracked files. Missing, excluded or
-unreachable sharing refuses startup with exit 2 before claiming. Work lists open jobs of one
-eligible commit, earliest posting first, scoped to the project and this host's declared
-platform. Listing assigns no token. After checkout and preparation it gives that fixed roster
-to the ordinary run loop. Each task reserves cores through the host budget, then atomically
-claims its own job under the project lock. Capacity uses `PROOF_CPUS` or the ordinary host
-default; current history and provider costs determine prices as for `run`. Posted prices,
-including legacy NULLs, do not size admission in this version. Post still writes them for
-0.52 workers. An empty core ledger admits one oversized task.
+unreachable sharing refuses startup with exit 2 before claiming. Work lists all open jobs
+scoped to the project, kind and this host's declared platform. Listing assigns no token.
+Selection prefers normal jobs over background; background counts as normal ten minutes after
+posting. Within that class it chooses the oldest commit with a fitting job, otherwise the
+oldest commit, breaking posting-time ties by numeric job ID. A commit's age comes from its
+oldest eligible job in the preferred class; its full eligible list shares providers.
+
+Posted core, peak-memory and container needs guide placement using the resource owners'
+pruned snapshots, including overload. NULL dimensions are unconstrained. An empty core ledger
+admits one oversized task; oversized container demand clamps to the existing limit and waits
+for exclusive capacity. Published `no_room` is diagnostic only. On macOS the posted peak
+conservatively includes the task's own container GB, which core admission adds only on Linux.
+After preparation each task reserves room using current history and provider costs, then
+atomically claims its own job under the project lock. Capacity uses `PROOF_CPUS` or the
+ordinary host default; posted estimates never size the actual reservation.
+
+A job posted over ten minutes ago wins oldest-first ahead of fit. Its selecting worker takes
+nothing else until it starts or is no longer open, retaining its core turn and using the
+container owner's waiting line. The empty-ledger and oversized-container rules allow it alone.
 
 Jobs waiting for room stay open for another worker. When a short task finishes, freed cores
 can start another without waiting for a long sibling. If another worker takes a listed job
-before its claim, work returns its cores and drops it without a task, provider, result or
-exit-code change. Once a run cannot reach the shared store it claims no more jobs, because
+before reservation, a batched eligibility refresh drops it without reserving room or
+losing the worker's waiter turn. This read runs at most every 250 ms, with a fresh first pass.
+A takeover after that read is still resolved by the atomic claim: work returns its cores and
+drops it without a task, provider, result or exit-code change. Once a run cannot reach the shared store it claims no more jobs, because
 their results could not be published; if a claim met the outage, it prints
 `claim unavailable; this run claims no more jobs: <message>`. Running jobs finish, and work lists
 the remaining jobs again with a new connection. During an unlaned provider's startup, only the job that initiated it is
 held; other dependents stay open until startup settles. This includes laned tasks needing an
 unlaned provider. Providers start only for held jobs.
 
-One checkout serves one commit: jobs of another commit wait until this run ends. Work lists
-the same commit again before taking the next earliest eligible commit. Jobs from a later
-`post` during a run wait for that run to end; they do not join its provider lifetime. One
-`post` publishes all its jobs in one transaction, so a waiting worker lists all of them or
-none. Each completed job is finished or returned immediately while siblings continue.
+One checkout serves one commit. Running jobs or provider startup keep that checkout. With
+nothing running and no listed job fitting current execution needs, the worker reconsiders
+open jobs every 250 ms. If selection still chooses this commit, the run retains its turn and
+holding diagnostic. Admission can also end an idle run to return provider memory that would
+block the work it waits for. If selection chooses another commit, pending jobs stay open and providers stop before
+the switch. An old-job intent keeps waiting instead of yielding. A draining worker never
+lists again after giving its list back and exits after held work finishes.
+
+Jobs from a later `post` do not join a running list's provider lifetime. One `post` publishes
+all its jobs in one transaction, so a waiting worker lists all of them or none. Each completed
+job is finished or returned immediately while siblings continue.
 Every claimed job has its own identity. Work renews held claims every 20 seconds during
 execution, provider teardown and reporting. After 90 seconds without renewal, a claim is open
 again to another worker. The third lapse finishes the job `incomplete`, naming the last claimant's host;

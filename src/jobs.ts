@@ -303,34 +303,13 @@ export class Jobs {
     return { job: decodeJob(job), created: false, reasonApplied: true };
   }
 
-  async list(
-    project: string,
-    platform: string,
-    declined: string[],
-    commit?: string,
-    kind: JobKind = 'ordinary',
-  ) {
+  async list(project: string, platform: string, declined: string[], kind: JobKind = 'ordinary') {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       await this.expire(query, 'project = ?', [project]);
       const { predicate, values } = eligibility(project, platform, declined, kind);
-      if (commit) {
-        const current = await query<StoredJob>(
-          `SELECT ${columns} FROM jobs WHERE ${predicate} AND "commit" = ? ORDER BY posted_at, id`,
-          ...values,
-          commit,
-        );
-        if (current.length) return current.map(decodeJob);
-      }
-      const [oldest] = await query<{ commit: string }>(
-        `SELECT "commit" FROM jobs WHERE ${predicate}
-         GROUP BY "commit" ORDER BY MIN(posted_at), MIN(id) LIMIT 1`,
-        ...values,
-      );
-      if (!oldest) return [];
       const rows = await query<StoredJob>(
-        `SELECT ${columns} FROM jobs WHERE ${predicate} AND "commit" = ? ORDER BY posted_at, id`,
+        `SELECT ${columns} FROM jobs WHERE ${predicate} ORDER BY posted_at, id`,
         ...values,
-        oldest.commit,
       );
       return rows.map(decodeJob);
     });
