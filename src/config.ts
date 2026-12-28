@@ -1,15 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+export function configPath(name: string) {
+  const { XDG_CONFIG_HOME, HOME } = process.env;
+  const base = XDG_CONFIG_HOME || (HOME ? join(HOME, '.config') : undefined);
+  return base ? join(base, 'proof', name) : undefined;
+}
+
 export function storeConfig(project: string): { url?: string; excluded?: string } {
   let value = process.env.PROOF_STORE;
   let source = 'PROOF_STORE';
   let projects: string[] = [];
   if (value === undefined) {
-    const { XDG_CONFIG_HOME, HOME } = process.env;
-    const base = XDG_CONFIG_HOME || (HOME ? join(HOME, '.config') : undefined);
-    if (!base) return {};
-    source = join(base, 'proof/store');
+    const path = configPath('store');
+    if (!path) return {};
+    source = path;
     try {
       const lines = readFileSync(source, 'utf8').split(/\r?\n/);
       value = lines[0];
