@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.51.0
+
+- Executed results store core-budget waiting in nullable `held_seconds`, from first
+  refused claim to admission, summed over reacquisitions. Positive waits appear after
+  cores in run summaries. Never held is 0; older and manually recorded rows remain NULL.
+  Verified strict-inputs flakes count waiting only on the final row.
+- `stats` reports selected-window task waits and a selected-task total before generation
+  and savings; JSON adds unrounded task `held` aggregates. Concurrent waits sum as task
+  time, not elapsed time. Waiting changes no prices, cores, keys or savings.
+- Any command from this version that opens a store adds the nullable column in place
+  to SQLite and Postgres under the schema lock. Schema version stays 2, nothing is
+  backfilled, and older clients keep writing by named columns.
+
 ## 0.50.1
 
 - Incomplete tasks name the signal that ended their command in the result line and
