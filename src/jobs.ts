@@ -1,3 +1,4 @@
+import { type CoreUsage, fits } from './core-budget';
 import type { Backend, Outcome, Query } from './store';
 
 const leaseSeconds = 90;
@@ -64,6 +65,11 @@ export async function initializeJobs(query: Query) {
 const columns =
   'id::text AS id, project, "commit", task, key, price, platforms, poster_host, posted_at, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
 
+type ClaimResult =
+  | { state: 'empty' }
+  | { state: 'room'; required: number }
+  | { state: 'claimed'; jobs: Job[] };
+
 export class Jobs {
   private readonly query: Query;
   constructor(private readonly backend: Backend) {
@@ -119,7 +125,13 @@ export class Jobs {
       : this.backend.transaction(JSON.stringify(['jobs', project]), write);
   }
 
-  async claim(project: string, platform: string, host: string, declined: string[]) {
+  async claim(
+    project: string,
+    platform: string,
+    host: string,
+    declined: string[],
+    usage: CoreUsage,
+  ): Promise<ClaimResult> {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       await this.expire(query, 'project = ?', [project]);
       // Bun encodes a jsonb-bound string as a JSON string; bind the serialized list as text.
@@ -132,14 +144,30 @@ export class Jobs {
          GROUP BY "commit" ORDER BY MIN(posted_at), MIN(id) LIMIT 1`,
         ...values,
       );
-      if (!oldest) return [];
-      return query<Job>(
-        `UPDATE jobs SET claim_host = ?, claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = NULL
-         WHERE ${eligible} AND "commit" = ? RETURNING ${columns}`,
-        host,
+      if (!oldest) return { state: 'empty' };
+      const candidates = await query<Job>(
+        `SELECT ${columns} FROM jobs WHERE ${eligible} AND "commit" = ? ORDER BY posted_at, id`,
         ...values,
         oldest.commit,
       );
+      const selected: string[] = [];
+      const used = { ...usage };
+      for (const job of candidates) {
+        const price = job.price ?? 1;
+        if (!fits(used, price)) continue;
+        selected.push(job.id);
+        used.count++;
+        used.claimed += price;
+      }
+      if (!selected.length)
+        return { state: 'room', required: Math.min(...candidates.map((job) => job.price ?? 1)) };
+      const jobs = await query<Job>(
+        `UPDATE jobs SET claim_host = ?, claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = NULL
+         WHERE id IN (${selected.map(() => '?').join(', ')}) RETURNING ${columns}`,
+        host,
+        ...selected,
+      );
+      return { state: 'claimed', jobs };
     });
   }
 
