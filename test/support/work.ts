@@ -151,8 +151,11 @@ export async function classLine(postgres: Postgres, minutes = 0) {
   return { ...f, has, release, holder, worker, normal };
 }
 
-/** A stale-job race must catch transient reservations, not only the final ledger. */
-export function workProbe() {
+/**
+ * A stale-job race must catch transient reservations, not only the final ledger. Holding `lists`
+ * pauses the first and third listing; holding `claim` pauses before the first claim instead.
+ */
+export function workProbe(hold: 'lists' | 'claim' = 'lists') {
   const control = directory();
   const preload = join(control, 'probe.ts');
   const ledger = join(control, 'attempts');
@@ -164,19 +167,24 @@ export function workProbe() {
     import { Jobs } from ${JSON.stringify(new URL('../../src/jobs.ts', import.meta.url).pathname)};
     import { CoreBudget } from ${JSON.stringify(new URL('../../src/core-budget.ts', import.meta.url).pathname)};
     import { ContainerMemory } from ${JSON.stringify(new URL('../../src/container-memory.ts', import.meta.url).pathname)};
-    const list = Jobs.prototype.list;
-    let reads = 0, stopping = false;
+    const list = Jobs.prototype.list, claim = Jobs.prototype.claim;
+    const lists = ${hold === 'lists'};
+    let reads = 0, claims = 0, stopping = false;
     process.once('SIGTERM', () => { stopping = true; });
     const pause = async (ready, resume) => {
       writeFileSync(${JSON.stringify(control)} + '/' + ready, '');
       while (!existsSync(${JSON.stringify(control)} + '/' + resume) && !stopping) await Bun.sleep(10);
     };
     Jobs.prototype.list = async function(...args) {
-      const read = ++reads;
+      const read = lists ? ++reads : 0;
       if (read === 3) await pause('rechecking', 'resume-refresh');
       const rows = await list.apply(this, args);
       if (read === 1) await pause('listed', 'resume');
       return rows;
+    };
+    Jobs.prototype.claim = async function(...args) {
+      if (!lists && !claims++) await pause('claiming', 'resume');
+      return claim.apply(this, args);
     };
     for (const [owner, method] of [[CoreBudget, 'claim'], [ContainerMemory, 'admit']]) {
       const real = owner.prototype[method];
@@ -191,6 +199,7 @@ export function workProbe() {
     env: { BUN_OPTIONS: `--preload ${preload}` },
     listed: () => existsSync(join(control, 'listed')),
     resume: () => writeFileSync(join(control, 'resume'), ''),
+    claiming: () => existsSync(join(control, 'claiming')),
     rechecking: () => existsSync(join(control, 'rechecking')),
     resumeRefresh: () => writeFileSync(join(control, 'resume-refresh'), ''),
     clearAttempts: () => writeFileSync(ledger, ''),

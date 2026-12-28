@@ -240,3 +240,20 @@ test('a worker that loses its aged container job leaves the container line', asy
   expect((await local.done).code).toBe(0);
   expect((await worker.done).code).toBe(0);
 });
+
+test('a run that loses its aged job at the claim goes on to its next open job', async () => {
+  const control = directory();
+  const f = await setup(postgres, { a: task(gated(control, 'a')), b: task(gated(control, 'b')) });
+  expect(f.post().code).toBe(0);
+  await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()} WHERE task = 'a'`;
+  const probe = workProbe('claim');
+  const worker = launch(f.worker, ['work', '--once'], { ...f.workerEnv, ...probe.env });
+  await waitFor(async () => probe.claiming());
+  await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = clock_timestamp() WHERE task = 'a'`;
+  probe.resume();
+  await waitFor(async () => existsSync(join(control, 'b')));
+  writeFileSync(join(control, 'release-b'), '');
+  expect((await worker.done).code).toBe(0);
+  expect(existsSync(join(control, 'a'))).toBe(false);
+  expect(worker.out().match(/^summary: /gm)).toHaveLength(1);
+});
