@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, writeFileSync } from 'node:fs';
-import { availableParallelism, hostname } from 'node:os';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { Postgres, waitFor } from './support/postgres';
-import { directory, document, gated, launch, loaded, setup, task } from './support/work';
+import { directory, gated, launch, loaded, setup, task } from './support/work';
 
 const postgres = new Postgres();
 beforeAll(async () => {
@@ -13,125 +13,87 @@ afterAll(async () => {
   await postgres.close();
 });
 
-type Setup = Awaited<ReturnType<typeof setup>>;
-async function postElsewhere(f: Setup) {
-  expect(f.poster.cli(['plan'], f.env).code).toBe(0); // Creates the tables.
-  // A trigger, not an update after the post: a live worker could take the job in between.
-  await f.sql`CREATE OR REPLACE FUNCTION elsewhere() RETURNS trigger AS
-    'BEGIN NEW.poster_host := ''elsewhere''; RETURN NEW; END' LANGUAGE plpgsql`;
-  await f.sql`CREATE OR REPLACE TRIGGER elsewhere BEFORE INSERT ON jobs
-    FOR EACH ROW EXECUTE FUNCTION elsewhere()`;
-  expect(f.post().code).toBe(0);
-}
 const lines = (text: string) => text.match(/work: no room; .*/g) ?? [];
 
-test('a worker takes nothing while its host is loaded, finishes what it holds, and resumes', async () => {
+test('an overloaded host starts one task at a time, whoever asked, until its CPU has room', async () => {
   const host = loaded();
-  const f = await setup(postgres, { a: task(gated(host.control, 'a')) });
-  await postElsewhere(f);
+  const ids = ['a', 'b', 'own', 'other'];
+  const f = await setup(
+    postgres,
+    Object.fromEntries(ids.map((id) => [id, task(gated(host.control, id, 'all'))])),
+  );
+  const started = () => ids.filter((id) => existsSync(join(host.control, id))).length;
+  expect(f.post('--tasks', 'own', 'other').code).toBe(0);
+  await f.sql`UPDATE jobs SET poster_host = 'elsewhere' WHERE task = 'other'`;
+  host.set(9);
+  const env = { ...f.env, ...host.env, PROOF_CPUS: '8' };
+  const run = launch(f.poster, ['run', '--tasks', 'a', 'b'], env);
+  await waitFor(async () => started() === 1 && run.out().includes('core budget: holding'));
+  const worker = launch(f.worker, ['work', '--once'], env);
+  await waitFor(async () => worker.out().includes('core budget: holding'));
+  await Bun.sleep(1500);
+  expect(started()).toBe(1);
+  expect(await f.sql`SELECT claim_host FROM jobs`).toEqual([
+    { claim_host: null },
+    { claim_host: null },
+  ]);
+  const cpus = availableParallelism();
+  const reason = `load ${(9 * cpus).toFixed(1)} on ${cpus} CPUs, 0% idle; maximum 1.5 per CPU`;
+  expect(run.out()).toMatch(
+    new RegExp(`core budget: holding [ab]; price 1.0 cores; claimed 1.0 of 8 cores; ${reason}\\n`),
+  );
+  // Load alone holds nothing: runnable threads need not be using the CPU.
+  host.set(9, 0, 0.9);
+  await waitFor(async () => started() === 4);
+  writeFileSync(join(host.control, 'release-all'), '');
+  expect((await run.done).code).toBe(0);
+  expect((await worker.done).code).toBe(0);
+});
+
+test('an overloaded host still starts one task when none runs there', async () => {
+  const host = loaded();
+  const f = await setup(postgres, { a: task(), b: task() });
+  expect(f.post().code).toBe(0);
+  host.set(9);
+  const worked = await launch(f.worker, ['work', '--once'], { ...f.workerEnv, ...host.env }).done;
+  expect(worked.code, worked.err).toBe(0);
+  expect(worked.out.match(/finished job/g)).toHaveLength(2);
+});
+
+test('what an overloaded offer cannot start goes to a host with room', async () => {
+  const host = loaded();
+  const f = await setup(postgres, {
+    a: task(gated(host.control, 'a', 'all')),
+    b: task(gated(host.control, 'b', 'all')),
+  });
+  host.set(9);
+  f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
+  const offered = launch(f.poster, ['run', '--offer'], { ...f.env, ...host.env });
+  await waitFor(async () => offered.out().includes('core budget: holding'));
+  const helper = launch(f.worker, ['work', '--once'], f.workerEnv);
+  await waitFor(async () => ['a', 'b'].every((id) => existsSync(join(host.control, id))));
+  writeFileSync(join(host.control, 'release-all'), '');
+  expect((await helper.done).out.match(/finished job/g)).toHaveLength(1);
+  const result = await offered.done;
+  expect(result.code, result.err).toBe(0);
+  expect(result.out).toContain('summary: green 2');
+});
+
+test('a worker says why its host is overloaded', async () => {
+  const host = loaded();
+  const f = await setup(postgres, { a: task() });
+  host.set(9);
   const worker = launch(f.worker, ['work'], {
     ...f.workerEnv,
     ...host.env,
     FAST_CLOCK_MS: '20000',
   });
-  await waitFor(async () => existsSync(join(host.control, 'a')));
-  host.set(1.5);
-  f.poster.commit({
-    'proof.yaml': document({ a: task(gated(host.control, 'b')) }),
-    input: 'new',
-  });
-  await postElsewhere(f);
-  writeFileSync(join(host.control, 'release-a'), '');
-  await waitFor(async () => lines(worker.out()).length === 1);
-  await Bun.sleep(700);
-  const cpus = availableParallelism();
-  expect(lines(worker.out())).toEqual([
-    `work: no room; load ${(1.5 * cpus).toFixed(1)} on ${cpus} CPUs; maximum 1.5 per CPU`,
-  ]);
-  const jobs = () => f.sql`SELECT claim_host IS NOT NULL AS held, outcome FROM jobs ORDER BY id`;
-  expect(await jobs()).toEqual([
-    { held: true, outcome: 'green' },
-    { held: false, outcome: null },
-  ]);
-  const reason = lines(worker.out()).join('').slice('work: no room; '.length);
-  await waitFor(async () => (await f.sql`SELECT * FROM workers`)[0]?.no_room === reason);
-  expect(f.poster.cli(['doctor'], f.env).out).toContain(`no room: ${reason}`);
-  const clock = loaded();
-  const poster = launch(f.poster, ['post', '--wait'], { ...f.env, ...clock.env });
-  await waitFor(async () => poster.out().includes('already posted job'));
-  clock.set(0, 1);
-  await waitFor(async () => poster.out().includes('waiting:'));
-  expect(poster.out()).toContain(`${hostname()} (${reason})`);
-  expect((await jobs())[1]).toEqual({ held: false, outcome: null });
-  host.set(1.4);
-  await waitFor(async () => existsSync(join(host.control, 'b')));
-  await waitFor(async () => (await f.sql`SELECT * FROM workers`)[0]?.no_room === null);
-  expect(f.poster.cli(['doctor'], f.env).out).not.toContain('no room:');
-  writeFileSync(join(host.control, 'release-b'), '');
-  expect((await poster.done).code).toBe(0);
-  await waitFor(async () => (await jobs())[1].outcome === 'green');
-});
-
-test('a host loaded for five minutes takes one job, then waits again', async () => {
-  const host = loaded();
-  const f = await setup(postgres, { a: task(), b: task() });
-  await postElsewhere(f);
-  host.set(9);
-  const worker = launch(f.worker, ['work'], { ...f.workerEnv, ...host.env });
-  await waitFor(async () => lines(worker.out()).length === 1);
-  host.set(9, 4.9);
-  await waitFor(async () => lines(worker.out()).length === 2);
-  const claimed = async () =>
-    (await f.sql`SELECT count(claim_host)::int AS n FROM jobs`)[0].n as number;
-  expect(await claimed()).toBe(0);
-  host.set(9, 5.1);
-  await waitFor(async () => worker.out().includes('finished job'));
-  await waitFor(async () => lines(worker.out()).length === 3);
-  expect(await claimed()).toBe(1);
-  worker.child.kill('SIGTERM');
-  expect((await worker.done).code).toBe(143);
-});
-
-test('a wait that ended with every job taken elsewhere does not admit a later job', async () => {
-  const host = loaded();
-  const f = await setup(postgres);
-  await postElsewhere(f);
-  host.set(9);
-  const worker = launch(f.worker, ['work'], { ...f.workerEnv, ...host.env });
-  await waitFor(async () => lines(worker.out()).length === 1);
-  await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = 'other', claimed_at = clock_timestamp()::text`;
-  host.set(9, 5.1);
-  await waitFor(async () => worker.out().includes('work: waiting for jobs'));
-  f.poster.commit({ input: 'new' });
-  await postElsewhere(f);
-  await waitFor(async () => lines(worker.out()).length === 2);
-  await Bun.sleep(700);
-  expect(await f.sql`SELECT claim_host FROM jobs ORDER BY id`).toEqual([
-    { claim_host: 'other' },
-    { claim_host: null },
-  ]);
-});
-
-test('load never holds a job its own host posted', async () => {
-  const host = loaded();
-  const f = await setup(postgres);
-  expect(f.post().code).toBe(0);
-  host.set(9);
-  const worked = await launch(f.worker, ['work', '--once'], { ...f.workerEnv, ...host.env }).done;
-  expect(worked.code, worked.err).toBe(0);
-  expect(worked.out).toContain('finished job');
-  expect(worked.out).not.toContain('no room');
-});
-
-test('load never holds the host’s own runs', async () => {
-  const host = loaded();
-  const f = await setup(postgres);
-  host.set(9);
-  f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
-  const offered = await launch(f.poster, ['run', '--offer'], { ...f.env, ...host.env }).done;
-  expect(offered.code, offered.err).toBe(0);
-  expect(offered.out).toContain('green a;');
-  expect(offered.out).not.toContain('no room');
+  const published = async () => (await f.sql`SELECT no_room FROM workers`)[0]?.no_room;
+  await waitFor(async () => worker.out().includes('waiting for jobs'));
+  await waitFor(async () => /^load .*% idle; maximum 1.5 per CPU$/.test((await published()) ?? ''));
+  expect(f.poster.cli(['doctor'], f.env).out).toContain('no room: load ');
+  host.set(1);
+  await waitFor(async () => (await published()) === null);
 });
 
 test('a worker takes nothing, its own host’s jobs included, while another run’s solo task runs', async () => {

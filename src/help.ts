@@ -133,7 +133,7 @@ Configuration environment:
   HOME: fallback base for configuration and state paths.
   PROOF_CPUS: shared core budget capacity; positive safe integer, default os.availableParallelism().
   PROOF_MEMORY_GB: memory that budget may claim; positive decimal, default three quarters of the host's.
-  PROOF_MAX_LOAD: load per CPU at which workers hold off and offered runs leave work to other hosts; positive decimal, default 1.5.
+  PROOF_MAX_LOAD: load per CPU at which a host with under 10% of its CPU idle starts no new work beside a running task; positive decimal, default 1.5.
   PROOF_LANES=name=N,...: override declared lane limits for a run.
 
 Supplied environment (not configuration switches):

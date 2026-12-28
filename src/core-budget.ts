@@ -4,6 +4,7 @@ import { availableParallelism, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { statePath } from './config';
 import type { Provider, Task } from './declarations';
+import { maximumLoad, overload } from './host-load';
 import { groupAlive, processAlive } from './process-table';
 import { cores, memory } from './timing';
 
@@ -61,13 +62,18 @@ export type CoreUsage = {
   memory: number;
   memoryCapacity: number;
   free: number;
+  /** Why the host has no room now, whatever the claims say: they miss work that no task owns. */
+  overload?: string;
 };
 
 const roomInMemory = (usage: CoreUsage, gb: number) =>
   usage.memory + gb <= usage.memoryCapacity && gb <= usage.free;
 
 function fits(usage: CoreUsage, price: number, gb: number) {
-  return usage.count === 0 || (usage.claimed + price <= usage.capacity && roomInMemory(usage, gb));
+  return (
+    usage.count === 0 ||
+    (!usage.overload && usage.claimed + price <= usage.capacity && roomInMemory(usage, gb))
+  );
 }
 
 type Claim = {
@@ -96,6 +102,7 @@ export class CoreBudget {
   private prices = new Map<string, number>();
   private memories = new Map<string, number>();
   private readonly memoryCapacity = hostMemory();
+  private readonly maximumLoad = maximumLoad();
   private readonly waitingSince = new Map<string, number>();
   private readonly waited = new Map<string, number>();
   private reportedAt: number | undefined;
@@ -220,6 +227,10 @@ export class CoreBudget {
     return this.elsewhere;
   }
 
+  overloaded() {
+    return overload(this.maximumLoad) !== undefined;
+  }
+
   owns(id: string) {
     return this.claims.has(id);
   }
@@ -236,7 +247,9 @@ export class CoreBudget {
       return this.refuse(id, price, known);
     let reading: { usage: CoreUsage; earlier: number; admitted: boolean };
     try {
-      reading = this.transact(() => this.reserve(id, price));
+      // Read before the ledger is locked: it can take a moment.
+      const full = overload(this.maximumLoad);
+      reading = this.transact(() => this.reserve(id, price, full));
     } catch (error) {
       if (!busy(error)) throw error;
       return this.refuse(id, price, { earlier: 0 });
@@ -257,9 +270,9 @@ export class CoreBudget {
     return this.memories.get(id) ?? 0;
   }
 
-  private reserve(id: string, price: number) {
+  private reserve(id: string, price: number, full: string | undefined) {
     const now = Date.now();
-    const usage = this.liveUsage();
+    const usage = { ...this.liveUsage(), overload: full };
     const live: Waiter[] = [];
     for (const waiter of this.db
       .query<Waiter, []>('SELECT * FROM waiters ORDER BY sequence')
@@ -292,7 +305,7 @@ export class CoreBudget {
     if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
       const { usage, earlier } = reading;
       const state = usage
-        ? `claimed ${usage.claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}${this.shortage(usage, id)}`
+        ? `claimed ${usage.claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}${this.shortage(usage, id)}${usage.overload ? `; ${usage.overload}` : ''}`
         : `${this.path} is locked`;
       console.log(`core budget: holding ${id}; price ${price.toFixed(1)} cores; ${state}`);
       this.reportedAt = now;

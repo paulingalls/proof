@@ -201,7 +201,7 @@ test('a worker leaves a job whose containers do not fit and takes one that does'
   }
 });
 
-test('a worker without load room, or without Docker, holds no memory from a run', async () => {
+test('a worker on an overloaded host, or without Docker, holds no memory from a run', async () => {
   const load = loaded();
   const bin = directory();
   writeFileSync(join(bin, 'docker'), '#!/bin/sh\necho stopped >&2; exit 1\n', { mode: 0o755 });
@@ -209,16 +209,21 @@ test('a worker without load room, or without Docker, holds no memory from a run'
   expect(f.post().code).toBe(0);
   await f.sql`UPDATE jobs SET poster_host = 'elsewhere'`;
   load.set(9);
+  // An overloaded host may start one task, so another must be running.
+  const other = fixture({ held: task(command('held')) });
+  other.env.PROOF_STATE_DIR = f.workerEnv.PROOF_STATE_DIR;
+  const running = launch(other, other.env);
+  await until(() => other.has('held'));
   const env = { ...f.workerEnv, PROOF_CPUS: '8', PROOF_CONTAINER_GB: '10' };
   const busy = launchWork(f.worker, ['work'], { ...env, ...load.env });
-  await waitFor(async () => busy.out().includes('work: no room; load'));
-  const run = fixture({ mine: own('true', 1) });
-  Object.assign(run.env, { PROOF_STATE_DIR: env.PROOF_STATE_DIR, PROOF_CONTAINER_GB: '10' });
-  const green = run.run();
-  expect(green.code).toBe(0);
-  expect(green.out).not.toContain('container memory:');
+  await waitFor(async () => busy.out().includes('core budget: holding job'));
+  // The ledger exists only once something has reserved.
+  await Bun.sleep(700);
+  expect(existsSync(join(env.PROOF_STATE_DIR, 'container-memory.db'))).toBe(false);
   busy.child.kill('SIGTERM');
   await busy.done;
+  other.mark('release-held');
+  await running.green();
   if (process.platform === 'linux') return;
   const stopped = launchWork(f.worker, ['work'], {
     ...env,

@@ -17,8 +17,6 @@ export type Observation =
 export interface ClaimSource {
   observe?: () => Promise<Observation[]>;
   worker?: boolean;
-  /** False while this host has no room for the job. */
-  room?: (id: string) => boolean;
   posted?: (id: string) => boolean;
   claim(
     id: string,
@@ -140,9 +138,13 @@ export async function dispatch({
         const candidate = pending[next] as (typeof pending)[number];
         const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
         if (!proven && !processes.cancelled) {
-          // Asked before memory is reserved: load can hold an idle worker for minutes.
           const soloElsewhere = source?.worker === true && budget.soloElsewhere();
-          const room = !soloElsewhere && !(source?.worker && source.room?.(candidate.id) === false);
+          let room = !soloElsewhere;
+          // Asked before memory is reserved: an overloaded host can hold a task for minutes.
+          if (room && containers.declares(candidate.id) && budget.overloaded()) {
+            room = budget.claim(candidate.id);
+            budget.release(candidate.id);
+          }
           if (soloElsewhere && performance.now() - soloReportedAt >= 60_000) {
             console.log('work: no room; a solo task is running on this host');
             soloReportedAt = performance.now();
@@ -182,16 +184,6 @@ export async function dispatch({
             excluded.add(candidate.id);
             continue;
           }
-        }
-        if (
-          !source?.worker &&
-          !proven &&
-          !processes.cancelled &&
-          source?.room?.(candidate.id) === false
-        ) {
-          gated = true;
-          excluded.add(candidate.id);
-          continue;
         }
         if (
           !source?.worker &&

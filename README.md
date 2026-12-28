@@ -820,7 +820,6 @@ waiting: unclaimed 1 [linux]: no live worker takes [linux]
 ```
 
 Reasons follow the worker within one heartbeat and disappear when it has room again.
-Workers on the posting host are omitted from load reasons because their own jobs bypass load.
 Ordinary and fresh jobs report only their own kind of worker.
 
 `--fresh` posts even PROVEN platform tasks and permits unchanged reds. It cannot be combined
@@ -882,10 +881,10 @@ Clean exit and handled signals remove the row. Doctor appends `; no room: <reaso
 admission is held. Releases before registration remain operational but invisible; v0.60.2
 workers register without a reason and read as having room.
 
-A worker claims nothing while its host's one-minute load is 1.5 per CPU or more
-(`PROOF_MAX_LOAD`), so jobs go to hosts with room; after five minutes it takes one anyway.
-Plain runs and a worker's own-host posts bypass load. An overloaded `run --offer` leaves
-shareable tasks to other hosts with room, bounded by a minute without matching remote progress.
+A host is overloaded while its one-minute load is 1.5 per CPU or more (`PROOF_MAX_LOAD`) and less
+than 10% of its CPU was idle over the last seconds. It then starts no task, from any run or worker,
+while another proof task runs there; with none running, the first in line starts. Who asked
+for a task and where makes no difference. Jobs it cannot start stay open for any host with room.
 
 Workers sharing a host, project and kind share one row; stopping one removes that kind
 until a survivor's next tick. Ordinary and fresh registrations remain independent. Use the same
@@ -961,13 +960,8 @@ REFUSED tasks are not posted; `--rerun-red <reason>` preserves the decision's re
 reds and on local-only reruns. A keyless RUN explains why it is not offered and runs here.
 Existing open jobs are joined. This host may claim its exact jobs even when their platforms
 exclude it, just as a plain run may execute those tasks; worker discovery still respects platforms.
-At or above `PROOF_MAX_LOAD` per CPU (default 1.5), the poster leaves an unclaimed task to
-live workers on other hosts with room, matching its platforms and ordinary/fresh kind. It prints
-`offer: leaving <n> tasks to hosts with room; load <n> on <C> CPUs; maximum <m> per CPU`.
-Local-only work still starts. Each held task starts here after 60 seconds without a new claim
-or finish on this run by a host whose live workers take its platforms and kind, and prints
-`offer: starting <task> here after 60s without remote progress`. With no matching helper, the
-task starts here immediately. Store loss also returns outstanding work to local admission.
+A task this host has no room for stays open, and any live worker with room may claim it.
+Losing the store returns outstanding work to local admission.
 
 A released or expired job returns to local admission. Providers serve only local dependents,
 stop when that demand ends, and restart if a remote dependent returns.

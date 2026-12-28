@@ -1,6 +1,39 @@
-import { availableParallelism, loadavg } from 'node:os';
+import { availableParallelism, cpus, loadavg } from 'node:os';
 
-const patience = 300_000;
+const spare = 0.1;
+let samples: { at: number; idle: number; total: number }[] = [];
+
+function sample() {
+  const now = { at: performance.now(), idle: 0, total: 0 };
+  for (const { times } of cpus()) {
+    now.idle += times.idle;
+    now.total += times.user + times.nice + times.sys + times.idle + times.irq;
+  }
+  return now;
+}
+
+/** Idle share of the CPU over the last ten seconds, or a quarter of one when nothing is known. */
+export function idleShare() {
+  samples = samples.filter(({ at }) => performance.now() - at < 10_000);
+  if (!samples.length) samples.push(sample());
+  const first = samples[0] as (typeof samples)[number];
+  const short = 250 - (performance.now() - first.at);
+  if (short > 0) Bun.sleepSync(short);
+  const now = sample();
+  if (now.at - (samples.at(-1) as typeof now).at >= 500) samples.push(now);
+  return now.total > first.total ? (now.idle - first.idle) / (now.total - first.total) : 0;
+}
+
+/** Load alone is no measure: a phone simulator adds hundreds of runnable threads for one core of
+ * work, so a host over its load still has room while its CPU is idle. */
+export function overload(maximum: number) {
+  const load = loadavg()[0] as number;
+  const count = availableParallelism();
+  if (load / count < maximum) return;
+  const idle = idleShare();
+  if (idle >= spare) return;
+  return `load ${load.toFixed(1)} on ${count} CPUs, ${Math.floor(idle * 100)}% idle; maximum ${maximum} per CPU`;
+}
 
 export function maximumLoad() {
   const value = process.env.PROOF_MAX_LOAD;
@@ -9,49 +42,4 @@ export function maximumLoad() {
   if (!/^\d+(\.\d+)?$/.test(value) || !(maximum > 0) || !Number.isFinite(maximum))
     throw new Error('PROOF_MAX_LOAD must be a positive decimal number');
   return maximum;
-}
-
-/** Load keeps rising when a host is overfull;
- * busy cores stop just under capacity, so a gate on them never closed. */
-export class HostLoad {
-  publish?: (reason: string | undefined) => void;
-  private heldSince: number | undefined;
-  private reportedAt = -Infinity;
-
-  constructor(private readonly maximum: number) {}
-
-  reason() {
-    const load = loadavg()[0] as number;
-    const cpus = availableParallelism();
-    if (load / cpus < this.maximum) return;
-    return `load ${load.toFixed(1)} on ${cpus} CPUs; maximum ${this.maximum} per CPU`;
-  }
-
-  room() {
-    const reason = this.reason();
-    if (!reason) {
-      this.reset();
-      return;
-    }
-    const now = Date.now();
-    this.heldSince ??= now;
-    // Every host able to run a job may stay busy for hours: a slow result beats none.
-    if (now - this.heldSince >= patience) {
-      this.publish?.(undefined);
-      return;
-    }
-    this.publish?.(reason);
-    if (now - this.reportedAt >= 60_000) {
-      console.log(`work: no room; ${reason}`);
-      this.reportedAt = now;
-    }
-    return reason;
-  }
-
-  /** Forgets the wait: a job was claimed, there is room, or nothing is waiting. */
-  reset() {
-    this.publish?.(undefined);
-    this.heldSince = undefined;
-    this.reportedAt = -Infinity;
-  }
 }
