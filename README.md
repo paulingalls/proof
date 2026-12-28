@@ -81,11 +81,12 @@ of all test time.
 
 ## Install
 
-`proof` needs [Bun](https://bun.sh) 1.5.0 or later and git. It isn't published to npm; depend on the
-latest tagged release from GitHub:
+`proof` needs [Bun](https://bun.sh) 1.5.0 or later and git. It isn't published to npm; depend on a
+tagged release from GitHub. The current one is the `version` in [package.json](package.json), with
+a `v` in front; put it in place of `<version>`:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.65.1"
+bun add -d "git+https://github.com/paulingalls/proof.git#v<version>"
 bunx proof --version
 ```
 
