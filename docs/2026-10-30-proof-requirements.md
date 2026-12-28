@@ -183,6 +183,11 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     its start, stop and idle time between tasks are uncounted. A provider shared by concurrent
     tasks declares each task's share. Admission, oversized-task progress and waiter rules
     are unchanged. `cores` never enters keys; R3 still keys selected declaration bytes.
+  - **Amendment, Paul, 2026-12-28:** a provider or a task may declare `container-gb`, a positive finite
+    number: the peak memory of its containers. Where Docker runs in a VM, a run reserves its containers'
+    total before starting the first, within three quarters of Docker's memory, in order of arrival; a
+    larger run runs alone. `container-gb` never enters keys. Paul asked for it to work accurately, and
+    for a first version the same night, corrected afterwards from recorded use.
   - Paul, 2026-10-30: drop the provider-key class (absent, dummy or real). Real keys run only in
     the super run, which ignores proofs, so a dummy green cannot stand in for a real run.
     A class in the key would hide super reds from dummy proofs and prevent reuse of super greens.

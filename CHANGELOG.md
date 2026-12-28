@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.67.0
+
+- New `container-gb` on a provider or a task: the most memory its containers use at once. Where
+  Docker runs in a VM, a run reserves all its containers need before it starts the first, within
+  three quarters of Docker's memory, and otherwise waits in line. Tasks without containers do not wait.
+  `PROOF_CONTAINER_GB` overrides the limit. Older versions refuse the new key, so update first.
+
 ## 0.66.0
 
 - Every machine that posts or works for the store can read the end of a failed job's log, still
