@@ -109,6 +109,8 @@ export class ContainerMemory {
   private largest = 0;
   private reserved = 0;
   private inLine = false;
+  /** The job a worker keeps its place in line for. */
+  private awaited: string | undefined;
   private unknownUntil = -Infinity;
   private readonly checkedAt = new Map<string, number>();
   private reportedAt = -Infinity;
@@ -234,8 +236,10 @@ export class ContainerMemory {
   settle(needed: Set<string>, remaining: string[], remote: Set<string>, finished?: string) {
     if (finished !== undefined) this.running.delete(finished);
     if (!this.reserved) {
-      // Its container tasks all went to other hosts: its place would hold up the runs behind it.
-      if (this.inLine && !remaining.some((id) => !remote.has(id) && this.declares(id)))
+      // Its container tasks all went to other hosts, or a worker lost the one job it may wait
+      // for: its place would hold up the runs behind it.
+      const lost = this.awaited !== undefined && !remaining.includes(this.awaited);
+      if (this.inLine && (lost || !remaining.some((id) => !remote.has(id) && this.declares(id))))
         this.leave();
       return;
     }
@@ -339,7 +343,10 @@ export class ContainerMemory {
       this.checkedAt.clear();
       return true;
     }
-    if (mode === 'wait') this.inLine = true;
+    if (mode === 'wait') {
+      this.inLine = true;
+      if (this.worker) this.awaited = id;
+    }
     this.checkedAt.set(check, performance.now());
     if (performance.now() - this.reportedAt >= 60_000) {
       this.reportedAt = performance.now();
@@ -358,6 +365,7 @@ export class ContainerMemory {
     this.db?.query('DELETE FROM background_reservations WHERE run = ?').run(this.run);
     this.reserved = 0;
     this.inLine = false;
+    this.awaited = undefined;
   }
 
   close() {

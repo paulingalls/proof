@@ -211,3 +211,32 @@ test('unknown memory remains unconstrained beside an already oversized local cla
   f.release('large');
   expect((await worker.done).code).toBe(0);
 });
+
+test('a worker that loses its aged container job leaves the container line', async () => {
+  const control = directory();
+  const own = (id: string, gb: number, extra = {}) =>
+    task(gated(control, id), { 'container-gb': gb, ...extra });
+  const f = await setup(postgres, {
+    aged: own('aged', 6),
+    sibling: own('sibling', 6),
+    holder: own('holder', 6, { platforms: undefined }),
+    local: own('local', 1, { platforms: undefined }),
+  });
+  expect(f.post('--tasks', 'aged', 'sibling').code).toBe(0);
+  await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()} WHERE task = 'aged'`;
+  const env = { ...f.workerEnv, PROOF_CPUS: '4', PROOF_CONTAINER_GB: '8' };
+  const has = (id: string) => existsSync(join(control, id));
+  const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
+  const holder = launch(f.poster, ['run', '--tasks', 'holder'], env);
+  await waitFor(async () => has('holder'));
+  const worker = launch(f.worker, ['work', '--once'], env);
+  await waitFor(async () => worker.out().includes('container memory: holding aged'));
+  await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = clock_timestamp() WHERE task = 'aged'`;
+  const local = launch(f.poster, ['run', '--tasks', 'local'], env);
+  await waitFor(async () => has('local'));
+  expect(has('sibling')).toBe(false);
+  for (const id of ['holder', 'local', 'sibling']) release(id);
+  expect((await holder.done).code).toBe(0);
+  expect((await local.done).code).toBe(0);
+  expect((await worker.done).code).toBe(0);
+});
