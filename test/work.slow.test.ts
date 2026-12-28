@@ -360,8 +360,9 @@ for (const noticed of ['result', 'claim']) {
       await waitFor(async () => child.exitCode !== null);
       const result = await done;
       expect(result.code, result.out + result.err).toBe(1);
+      // The second says "not shared" only if the first had already found the store down.
       expect(result.out).toContain('sharing uncertain');
-      expect(result.out).toContain('not shared');
+      expect(result.out.match(/; (sharing uncertain|not shared)/g)).toHaveLength(2);
       expect(result.out.match(/returned job /g)).toHaveLength(2);
       expect(
         await f.sql`SELECT task, outcome, claim_host IS NULL AS open FROM jobs ORDER BY id`,

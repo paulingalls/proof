@@ -34,6 +34,8 @@ export function isolatedEnv() {
 // A copy-on-write clone costs one directory copy; building a repo costs a dozen git spawns and
 // fresh disk writes.
 const templates = new Map<string, Repo>();
+// For the scripts that build repos. `bun test` never fires this; scripts/guarded removes what
+// tests leave.
 process.on('exit', () => {
   for (const template of templates.values()) template.close();
 });
@@ -137,6 +139,8 @@ export class Repo {
       cwd,
       env: this.cliEnv(overrides),
     });
+    if (result.exitCode === null)
+      throw new Error(`proof ${args.join(' ')} was killed by ${result.signalCode}`);
     // Non-enumerable so existing toEqual comparisons of cli() results stay exact.
     return Object.defineProperty(
       {

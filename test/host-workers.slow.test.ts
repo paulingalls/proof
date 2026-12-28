@@ -107,7 +107,10 @@ test('launches each installed worker in its clone, inherits env and labels compl
     }),
   );
   await until(
-    () => f.text.out.includes('[beta] 雪'),
+    () =>
+      ['alpha', 'beta'].every(
+        (name) => f.text.out.includes(`[${name}] 雪`) && f.text.err.includes(`[${name}] err`),
+      ),
     () => JSON.stringify(f.text),
   );
   f.child.kill('SIGTERM');
