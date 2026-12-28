@@ -1692,6 +1692,7 @@ launchd: save as `~/Library/LaunchAgents/dev.proof.host.plist`:
   </dict>
   <key>KeepAlive</key><true/>
   <key>ExitTimeOut</key><integer>300</integer>
+  <key>ProcessType</key><string>Interactive</string>
   <key>StandardOutPath</key><string>/Users/worker/proof-host.log</string>
   <key>StandardErrorPath</key><string>/Users/worker/proof-host.err</string>
 </dict></plist>
@@ -1715,7 +1716,9 @@ WantedBy=default.target
 
 `KillMode=mixed` lets the host forward SIGTERM and wait for worker cleanup;
 `TimeoutStopSec=infinity` leaves that wait to proof. launchd kills a job 20 seconds after
-SIGTERM unless `ExitTimeOut` gives it longer; 0 would let one stop block a shutdown. Enable user lingering if this
+SIGTERM unless `ExitTimeOut` gives it longer; 0 would let one stop block a shutdown.
+Without `ProcessType` Interactive, launchd runs the workers at a lower priority than anything
+started from a terminal, and on a busy Mac their tests time out. Enable user lingering if this
 Linux user service must survive logout. Logs go to the journal (systemd) or the
 explicit output paths (launchd).
 
