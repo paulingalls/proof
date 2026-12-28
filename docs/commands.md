@@ -232,6 +232,12 @@ line and a newline; a separator newline is added only if the command's nonempty 
 lacks one. This trailer is not displayed as command output. Green output and provider
 and generator log contents are unchanged; host load is not stored in either proof store.
 
+When a task's command ends by a signal outside run cancellation or a budget kill,
+its incomplete result line adds `; killed by SIGTERM` (or the actual signal name)
+before host load. The retained log includes the same words on the line before its
+final host-load line. A numeric exit such as 143 alone does not produce this hint.
+Cancellation and budget kills keep their existing diagnostics.
+
 A red task's summary can append `; not delivered: omitted` before its log path when
 an explicit missing-file diagnostic names a tracked path outside that task's selection.
 For example, `cat omitted` with tracked `omitted` absent from the task's inputs prints

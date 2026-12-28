@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { output, Postgres, waitFor } from './support/postgres';
+import { exited, output, Postgres, waitFor } from './support/postgres';
 import { Repo } from './support/repo';
 
 const repos: Repo[] = [];
@@ -193,7 +193,7 @@ YAML
     try {
       await waitFor(async () => existsSync(join(control, 'setup-ready')));
       child.kill('SIGTERM');
-      await waitFor(async () => child.exitCode !== null);
+      await exited(child);
       const result = await done;
       expect(result.code, result.err + result.out).toBe(143);
       expect(await f.sql`SELECT claim_host, claim_token, outcome FROM jobs`).toEqual([

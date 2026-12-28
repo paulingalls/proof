@@ -79,6 +79,21 @@ export function spawn(f: ReturnType<typeof fixture>, ...args: string[]) {
   ]);
   return { child, output };
 }
+export function family(pid: number) {
+  const table = Bun.spawnSync(['/bin/ps', '-axo', 'pid=,ppid=,pgid=,stat=,etime=,command='])
+    .stdout.toString()
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/));
+  const members = new Set([String(pid)]);
+  for (let size = 0; size !== members.size; ) {
+    size = members.size;
+    for (const row of table)
+      if (members.has(row[1] ?? '') || members.has(row[2] ?? '')) members.add(row[0] ?? '');
+  }
+  const alive = table.filter((row) => members.has(row[0] ?? '')).map((row) => row.join(' '));
+  return `run ${pid} still alive with:\n${alive.join('\n')}`;
+}
+
 export async function stop(child: ReturnType<Repo['spawnCli']>) {
   if (child.exitCode !== null) return;
   child.kill('SIGINT');
@@ -88,20 +103,7 @@ export async function stop(child: ReturnType<Repo['spawnCli']>) {
     await until(() => child.exitCode !== null);
   } catch (error) {
     // A run that outlives two interrupts is waiting on something; say what was still alive.
-    const table = Bun.spawnSync(['/bin/ps', '-axo', 'pid=,ppid=,pgid=,stat=,etime=,command='])
-      .stdout.toString()
-      .split('\n')
-      .map((line) => line.trim().split(/\s+/));
-    const family = new Set([String(child.pid)]);
-    for (let size = 0; size !== family.size; ) {
-      size = family.size;
-      for (const row of table)
-        if (family.has(row[1] ?? '') || family.has(row[2] ?? '')) family.add(row[0] ?? '');
-    }
-    const alive = table.filter((row) => family.has(row[0] ?? '')).map((row) => row.join(' '));
-    throw new Error(
-      `${(error as Error).message}; run ${child.pid} still alive with:\n${alive.join('\n')}`,
-    );
+    throw new Error(`${(error as Error).message}; ${family(child.pid)}`);
   }
   await child.exited;
 }

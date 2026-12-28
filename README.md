@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.50.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.50.1"
 bunx proof --version
 ```
 
@@ -593,6 +593,9 @@ interruption too: proof signals every group, records running tasks incomplete an
 SIGKILLing groups still alive 10 seconds later. A run never outlives the agent or shell
 that started it while proof can handle the interruption; a caller that wants a detached
 run must keep a parent alive.
+
+If a task's command ends by a signal outside run cancellation or a budget kill,
+its incomplete result line and retained log name the signal, for example `killed by SIGTERM`.
 
 A run extracts committed blobs once into a private pool. Initial extraction still blocks briefly
 in batches of at most 64 blobs, yielding between batches. Task sandboxes copy committed regular

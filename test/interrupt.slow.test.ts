@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Repo } from './support/repo';
 
-for (const [command, outcome] of [
-  ['kill -TERM $$', 'incomplete'],
-  ['exit 143', 'red'],
+for (const [command, outcome, signal] of [
+  ['kill -TERM $$', 'incomplete', 'SIGTERM'],
+  ['kill -KILL $$', 'incomplete', 'SIGKILL'],
+  ['exit 143', 'red', undefined],
 ] as const) {
   test(`${command}: records ${outcome} against a contested proof`, () => {
     const repo = new Repo();
@@ -34,6 +35,20 @@ for (const [command, outcome] of [
       expect(result.code).toBe(1);
       expect(result.err).toBe('');
       expect(result.out).toContain(`${outcome} killed`);
+      const line = result.out.split('\n').find((line) => line.startsWith(`${outcome} killed;`));
+      expect(line).toBeDefined();
+      const path = line?.match(/; log: (.*)$/)?.[1];
+      expect(path).toBeDefined();
+      if (!path) throw new Error('missing retained log path');
+      expect(path).toEndWith(`-${outcome}.log`);
+      const log = readFileSync(path, 'utf8');
+      if (signal) {
+        expect(line).toContain(`killed by ${signal}`);
+        expect(log).toContain(`killed by ${signal}`);
+      } else {
+        expect(line).not.toContain('killed by');
+        expect(log).not.toContain('killed by');
+      }
       expect(rows('results')).toMatchObject([
         { outcome: 'green' },
         { outcome: 'red' },
@@ -155,6 +170,7 @@ renameSync(control + '/pending', control + '/ready');`,
       const [out, err] = await output;
       expect(err).toBe('');
       expect(out).toContain('incomplete first');
+      expect(out).not.toContain('killed by');
       expect(out).not.toContain('deleted proof');
       expect(readFileSync(join(control, 'received'), 'utf8')).toBe(signal);
       const results = rows('results') as {
