@@ -385,7 +385,8 @@ test('task and provider log arguments round-trip through sh and zsh', () => {
     expect(argument).toBe(`'${path.replaceAll("'", "'\"'\"'")}'`);
     if (kind.startsWith('tasks'))
       expect(commandBytes(readFileSync(path, 'utf8'))).toBe('task-bytes');
-    for (const shell of ['sh', 'zsh']) {
+    // zsh is the default shell on a Mac; a Linux host may not have it.
+    for (const shell of ['sh', 'zsh'].filter((name) => Bun.which(name))) {
       const read = Bun.spawnSync([shell, '-c', `cat ${argument}`]);
       expect(read.exitCode, read.stderr.toString()).toBe(0);
       expect(read.stdout.toString()).toBe(
