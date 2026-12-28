@@ -131,6 +131,7 @@ for (const cwd of [repo.path, outside]) {
       'HOME',
       'PROOF_LANES',
       'PROOF_CPUS',
+      'PROOF_MAX_LOAD',
       'PROOF_LANE_SLOT',
       'PROOF_PROVIDER_ENV',
       'PROOF_DECLARATIONS',

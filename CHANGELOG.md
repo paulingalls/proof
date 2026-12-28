@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.60.0
+
+- `proof work` claims no posted job while its host's load is 1.5 per CPU or more, set by
+  `PROOF_MAX_LOAD`. Recorded prices alone let a worker take jobs at eleven times that. A host's
+  own runs are never held, and a worker without room for five minutes takes one job.
+
 ## 0.59.2
 
 - A posted job blocked by a provider returns the provider's failure and log tail to its poster,

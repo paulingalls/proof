@@ -9,6 +9,7 @@ import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
 import { startHeartbeat } from './heartbeat';
 import { heldClaims } from './held-claims';
+import { HostLoad, maximumLoad } from './host-load';
 import { type Job, Jobs, renewalMilliseconds } from './jobs';
 import { key } from './key';
 import { UnreachableStore } from './postgres';
@@ -46,6 +47,7 @@ export async function work(args: string[]) {
         ? install
         : undefined;
   const capacity = hostCapacity();
+  const load = new HostLoad(maximumLoad());
   const dirty = dirtyPaths();
   if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
   const { project } = workerRoot(new RefTree(resolveRef('HEAD')));
@@ -128,6 +130,7 @@ export async function work(args: string[]) {
       );
       if (interrupted) break;
       if (!candidates.length) {
+        load.reset();
         if (args.includes('--once')) break;
         if (!waiting) console.log('work: waiting for jobs');
         waiting = true;
@@ -184,6 +187,7 @@ export async function work(args: string[]) {
         ),
         source: {
           worker: true,
+          room: () => load.room(),
           claim: async (id) => {
             const candidate = byTask.get(id);
             if (!candidate) throw new Error(`missing candidate '${id}'`);
@@ -197,6 +201,7 @@ export async function work(args: string[]) {
                 kind,
               );
               if (!job) return { state: 'taken' };
+              load.reset();
               claims.held.set(job.id, job.claim_token as string);
               byTask.set(id, job);
               claims.startRenewal();

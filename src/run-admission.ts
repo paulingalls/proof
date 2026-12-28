@@ -16,6 +16,8 @@ export type Observation =
 export interface ClaimSource {
   observe?: () => Promise<Observation[]>;
   worker?: boolean;
+  /** False while this host has no room for work posted by another. */
+  room?: () => boolean;
   posted?: (id: string) => boolean;
   claim(
     id: string,
@@ -182,7 +184,11 @@ export async function dispatch({
             continue;
           }
         }
-        if (!proven && !processes.cancelled && !budget.claim(candidate.id)) {
+        if (
+          !proven &&
+          !processes.cancelled &&
+          (source?.room?.() === false || !budget.claim(candidate.id))
+        ) {
           gated = true;
           excluded.add(candidate.id);
           continue;

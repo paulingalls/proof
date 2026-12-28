@@ -32,6 +32,7 @@ const represents: Record<string, string> = {
   check: 'declarations',
   cli: 'sets jobs',
   config: 'postgres host-workers',
+  'host-load': 'work-load',
   'core-budget': 'core-budget-lock core-budget-turns host-core-budget provider-cores work-room',
   declarations: 'declarations generate lanes providers sets unkeyed',
   dimensions: 'dimensions',

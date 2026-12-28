@@ -175,7 +175,13 @@ in the task's detached group has exited.
 
 This budget estimates proof task demand; it does not measure unrelated host work or
 work inside Docker; provider declarations supply the costs outside task process trees.
-It never samples host CPU load to decide admission.
+Host load never holds a run, offered or not. It holds only `work`: before claiming a posted
+job, a worker reads the one-minute load and claims nothing while it is at or above
+`PROOF_MAX_LOAD` per CPU (default 1.5; a positive decimal number, else exit 2). Jobs it
+already runs continue, and the open job stays available to other hosts. It prints
+`work: no room; load <n> on <C> CPUs; maximum <m> per CPU`, repeated about once a minute.
+After five minutes without room it claims one job anyway, so a job no other host can run
+still finishes. The load lags behind tasks that just started; the core budget covers them.
 A hold prints `core budget: holding <task>; price <p> cores; claimed <c> of <capacity> cores`,
 with the held task's full price (including needed providers) and claimed cores to one decimal.
 When earlier waiters block admission it appends `; behind <n> earlier runs`. A persistent hold repeats about once a minute with

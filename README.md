@@ -85,7 +85,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.59.2"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.60.0"
 bunx proof --version
 ```
 
@@ -856,6 +856,11 @@ proof version and sampled host-wide claimed cores, even when idle. `proof doctor
 project's workers, including lost rows and their last seen times. Registration refreshes
 every 20 seconds from a thread of its own, so a worker busy planning stays live; a row is live for less than 90 seconds by store time.
 Clean exit and handled signals remove the row. Older workers remain operational but invisible.
+
+A worker claims nothing while its host's one-minute load is 1.5 per CPU or more
+(`PROOF_MAX_LOAD`), so jobs go to hosts with room; after five minutes it takes one anyway.
+The host's own runs are never held.
+
 Workers sharing a host, project and kind share one row; stopping one removes that kind
 until a survivor's next tick. Ordinary and fresh registrations remain independent. Use the same
 state directory for local runs and workers to share host accounting.
