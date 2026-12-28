@@ -2,9 +2,11 @@ import { hostname } from 'node:os';
 import { storeConfig } from './config';
 import { taskPrices } from './core-budget';
 import { heldClaims } from './held-claims';
+import { maximumLoad } from './host-load';
 import { postingPublicKey } from './job-logs';
 import { type Job, type JobKind, Jobs } from './jobs';
 import { key } from './key';
+import { offerLoad } from './offer-load';
 import type { currentTree, decide } from './plan';
 import { postingHead, printJobOutcome } from './post';
 import { UnreachableStore } from './postgres';
@@ -33,6 +35,7 @@ export async function prepareOffer(
     console.error(`offer: nothing offered: ${reason}`);
     return;
   }
+  const maximum = maximumLoad();
   const jobs = new Jobs(store.shared);
   const eligible = [];
   for (const [id, decision] of decisions) {
@@ -92,6 +95,7 @@ export async function prepareOffer(
     );
     byTask.set(job.task, job);
   }
+  const load = offerLoad(jobs, view.project, maximum, [...byTask.values()]);
   let local = false;
   function fallback(message: string) {
     if (local) return;
@@ -137,6 +141,7 @@ export async function prepareOffer(
       let rows: Job[];
       try {
         rows = await jobs.read(outstanding.map(({ id }) => id));
+        await load.observe(rows);
       } catch (error) {
         if (!(error instanceof UnreachableStore)) throw error;
         fallback(error.message);
@@ -187,6 +192,7 @@ export async function prepareOffer(
       }
       return events;
     },
+    room: (id) => local || store.offline || load.room(id),
     posted: (id) => !local && byTask.has(id),
     claim: async (id) => {
       if (store.offline) fallback('this run has switched to local proofs');
@@ -201,6 +207,7 @@ export async function prepareOffer(
         return { state: 'local' };
       }
       if (!job) return { state: 'taken' };
+      load.claimed(id);
       claims.held.set(job.id, job.claim_token as string);
       byTask.set(id, job);
       claims.startRenewal();

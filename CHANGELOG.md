@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.65.0
+
+- An overloaded `run --offer` leaves unclaimed platform tasks to live workers on other hosts
+  with room and the matching job kind. Local-only tasks still start. After a minute without
+  matching remote progress, held tasks start here; store loss also releases the hold.
+- `PROOF_MAX_LOAD` governs offered admission as well as workers. Help now lists the supported
+  `--offer` combinations correctly.
+
 ## 0.64.5
 
 - Plans of projects with many `keyed` lists are faster: the check that every `unkeyed` file has a
