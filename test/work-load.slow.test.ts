@@ -77,7 +77,7 @@ test('a worker takes nothing while its host is loaded, finishes what it holds, a
     { held: false, outcome: null },
   ]);
   const reason = lines(worker.out()).join('').slice('work: no room; '.length);
-  expect((await f.sql`SELECT * FROM workers`)[0]?.no_room).toBe(reason);
+  await waitFor(async () => (await f.sql`SELECT * FROM workers`)[0]?.no_room === reason);
   expect(f.poster.cli(['doctor'], f.env).out).toContain(`no room: ${reason}`);
   const clock = loaded();
   const poster = launch(f.poster, ['post', '--wait'], { ...f.env, ...clock.env });

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.61.2
+
+- `post --wait` explains unclaimed platform groups each minute: which matching workers
+  have no room and why, or that no live worker takes them. `doctor` shows the same reason,
+  refreshed with the worker heartbeat. Ordinary and fresh workers remain separate.
+- Existing workers and posters keep working against the additive worker-reason column.
+
 ## 0.60.2
 
 - Posting a job that is still waiting gives it the new commit's `platforms`. It kept the old

@@ -1511,6 +1511,21 @@ found-open jobs. Each completion prints once as
 jobs are green, 1 for any red/incomplete. An empty watched set exits 0 immediately. Every
 minute it prints `waiting: unclaimed <count> [<platforms>]; ...`, grouping by exact stored
 platform list. A both-platform job counts once; claimed and completed jobs are excluded.
+Each group names live same-project workers of its kind that support any listed platform
+and are holding off, using the reason chosen on that worker's host. Parentheses contain
+one worker's reason, including its semicolons; semicolons outside parentheses separate groups:
+
+```text
+waiting: unclaimed 1 [darwin]: worker-host (load 24.0 on 16 CPUs; maximum 1.5 per CPU)
+waiting: unclaimed 1 [linux]: no live worker takes [linux]
+waiting: unclaimed 0
+```
+
+With room again, a matching worker contributes no reason. A worker on a job's posting host
+contributes none either: its own posted jobs bypass load. The registrations are read again
+each minute; their reasons refresh within the worker's 20-second heartbeat. A group with
+no live matching worker repeats `no live worker takes [<platforms>]` (or
+`no live fresh worker takes [<platforms>]` for fresh jobs).
 Missing watched rows or failed reads exit 2. SIGINT/SIGTERM exits 130/143 and leaves jobs
 posted, available for another waiter. The third lapsed lease finishes a job `incomplete` on
 its last claimant's host, so a waiter exits 1 even if no further worker starts. Voluntary
@@ -1560,14 +1575,19 @@ tick samples the host core ledger in the worker's state directory and refreshes 
 including when no claims are held. Handled signals and clean exit remove registration.
 
 Run `proof doctor` in the project to list each worker's host, project, platform, job kind, capacity,
-sampled claimed cores, proof version, live/lost status and last seen store time. Claimed cores
+sampled claimed cores, proof version, live/lost status and last seen store time. A worker
+holding off appends `; no room: load <n> on <C> CPUs; maximum <m> per CPU`; once it has
+room again, the next heartbeat clears that suffix. The worker chooses this text using its
+own limit and CPU count; doctor does not evaluate it. Claimed cores
 include other local runs sharing that state directory and may lag by one tick. The tick runs in a
 thread of its own, so planning a commit cannot delay it; claims are still renewed by the worker
 itself, so a stuck worker loses its jobs even while it shows live. A worker is
 lost at 90 seconds since last seen by store time; its row remains visible until replaced or
 removed. Each host/project/kind has one logical row, so stopping a same-kind sibling removes it
-until the survivor's next tick. Stopping one kind preserves the other registration. Older
-workers register nothing and still execute jobs. Doctor's local
+until the survivor's next tick. Stopping one kind preserves the other registration.
+Releases before registration register nothing and still execute jobs. v0.60.2 workers
+register without a reason and read as having room; their posters continue to work against
+the migrated store. Doctor's local
 SQLite diagnostics are unchanged when no shared store is configured.
 
 The checkout must be clean, including staged and untracked files. Missing, excluded or

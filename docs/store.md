@@ -368,6 +368,9 @@ Schema version stays 2; schema-2 clients such as v0.14.1 can still read and reco
 syntax they understand. Older parsers do not accept the new `platforms` declaration field.
 SQLite replicas hold neither jobs nor workers. Opening a pre-registration registry adds
 `workers` without changing jobs or results. Older clients ignore the additive table.
+Opening a pre-reason registry adds nullable `workers.no_room TEXT` in the same schema
+transaction. v0.60.2 workers omit it on registration and read as having room; v0.60.2
+posters ignore it and continue posting and waiting.
 Result/proof publication remains in the existing tables; finishing a job alone does not publish
 a proof.
 
@@ -493,13 +496,22 @@ result store; the replacement alone can finish the job, once. SQL failures remai
 ### Worker registration
 
 Postgres `workers` has primary key `(project, host)`, plus platform, positive `BIGINT` capacity,
-nonnegative double-precision claimed cores, `proof_version` and `seen_at TIMESTAMPTZ`.
+nonnegative double-precision claimed cores, `proof_version`, `seen_at TIMESTAMPTZ` and
+nullable `no_room TEXT`. A non-null value is the worker's opaque reason for holding off;
+null means room. HostLoad's admission answer supplies both the claim decision and this
+reason through the existing heartbeat thread. A refresh writes the current reason or clears
+it to null, so it follows admission within one heartbeat. Idle workers clear the reason.
+The load limit and CPU count belong to the worker; readers do not compare them. The
+five-minute allowance and core-budget holds add no separate diagnostic.
 Work upserts immediately and on the existing 20-second renewal tick, including while idle.
 Capacity and claimed cores come from the host's pruned CoreBudget snapshot. The version comes
 from the installed proof package, not the consumer checkout. `seen_at` uses `clock_timestamp()`;
 live means strictly newer than store time minus the same 90 seconds used for job leases.
 Doctor shows stale rows as lost with their last seen time; post uses only live same-project
-rows of the requested kind for advisory platform warnings. A busy worker still supports its platform.
+rows of the requested kind for advisory platform warnings and minute waiting lines.
+Doctor appends `; no room: <reason>` for any worker with a stored reason. Minute lines name
+matching held workers as `<host> (<reason>)`, omitting a worker for its own posted jobs
+because those bypass load. A busy worker still supports its platform.
 
 Ordinary registration rows remain byte-compatible. Fresh registrations store
 `host = fresh:<hostname>` and `platform = fresh:darwin` or `fresh:linux`, preserving the existing

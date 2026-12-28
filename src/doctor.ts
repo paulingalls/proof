@@ -20,7 +20,7 @@ export async function doctor() {
   console.log(`Bun: ${Bun.version}`);
   for (const worker of diagnostic.workers)
     console.log(
-      `Worker: ${worker.host}; project ${worker.project}; ${worker.platform}; ${worker.kind} jobs; capacity ${worker.capacity} cores; claimed ${worker.claimed.toFixed(1)} cores; proof ${worker.proof_version}; ${worker.live ? 'live' : 'lost'}; last seen ${worker.seen_at}`,
+      `Worker: ${worker.host}; project ${worker.project}; ${worker.platform}; ${worker.kind} jobs; capacity ${worker.capacity} cores; claimed ${worker.claimed.toFixed(1)} cores; proof ${worker.proof_version}; ${worker.live ? 'live' : 'lost'}; last seen ${worker.seen_at}${worker.no_room === null ? '' : `; no room: ${worker.no_room}`}`,
     );
   let failed = Boolean(diagnostic.reason);
   for (const [name, command] of dimensions) {

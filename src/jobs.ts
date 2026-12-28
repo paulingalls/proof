@@ -47,6 +47,7 @@ export type Worker = {
   capacity: number;
   claimed: number;
   proof_version: string;
+  no_room: string | null;
   seen_at: string;
   live: boolean;
 };
@@ -78,6 +79,10 @@ export async function initializeJobs(query: Query) {
     proof_version TEXT NOT NULL, seen_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (project, host)
   )`);
+  const room = await query(
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'workers' AND column_name = 'no_room'",
+  );
+  if (!room.length) await query('ALTER TABLE workers ADD COLUMN no_room TEXT');
   await query(`CREATE TABLE IF NOT EXISTS jobs (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     project TEXT NOT NULL, "commit" TEXT NOT NULL, task TEXT NOT NULL, key TEXT NOT NULL,
@@ -155,19 +160,21 @@ export class Jobs {
     version: string,
     usage: CoreUsage,
     kind: JobKind = 'ordinary',
+    noRoom?: string,
   ) {
     await this.query(
-      `INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, clock_timestamp())
+      `INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, no_room, seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, clock_timestamp())
        ON CONFLICT (project, host) DO UPDATE SET platform = excluded.platform,
        capacity = excluded.capacity, claimed = excluded.claimed,
-       proof_version = excluded.proof_version, seen_at = excluded.seen_at`,
+       proof_version = excluded.proof_version, no_room = excluded.no_room, seen_at = excluded.seen_at`,
       project,
       encode(host, kind),
       encode(platform, kind),
       usage.capacity,
       usage.claimed,
       version,
+      noRoom ?? null,
     );
   }
 
@@ -181,7 +188,7 @@ export class Jobs {
 
   async workers(project: string) {
     const rows = await this.query<StoredWorker>(
-      `SELECT project, host, platform, capacity::double precision AS capacity, claimed, proof_version, seen_at::text AS seen_at,
+      `SELECT project, host, platform, capacity::double precision AS capacity, claimed, proof_version, no_room, seen_at::text AS seen_at,
        seen_at > clock_timestamp() - interval '${leaseSeconds} seconds' AS live
        FROM workers WHERE project = ? ORDER BY host`,
       project,
