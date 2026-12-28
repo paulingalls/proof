@@ -130,6 +130,7 @@ export async function work(args: string[]) {
       );
       if (interrupted) break;
       if (!candidates.length) {
+        load.reset();
         if (args.includes('--once')) break;
         if (!waiting) console.log('work: waiting for jobs');
         waiting = true;
@@ -200,7 +201,7 @@ export async function work(args: string[]) {
                 kind,
               );
               if (!job) return { state: 'taken' };
-              load.claimed();
+              load.reset();
               claims.held.set(job.id, job.claim_token as string);
               byTask.set(id, job);
               claims.startRenewal();
