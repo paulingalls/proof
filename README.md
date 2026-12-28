@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.52.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.52.1"
 bunx proof --version
 ```
 
@@ -743,7 +743,13 @@ worker:
   inputs: [package.json, bun.lock]
 ```
 
-Then drain posted work:
+For a by-hand run, post first in the poster checkout:
+
+```sh
+proof post
+```
+
+Then, in the worker checkout, drain posted work:
 
 ```sh
 proof work --once
@@ -783,7 +789,13 @@ Without `worker`, install linked dependencies yourself; no setup runs.
   inherited by the next. Supply that state from a [provider](#providers), which starts it
   for the run.
 - The worker takes its turn in the host's core budget with every other proof run there.
-  proof does not keep the worker running; use the host's service manager.
+  proof does not keep the worker running; configure the host's service manager to restart
+  the worker on exit. A worker runs the proof version it was started with. When started
+  from this checkout's installed proof, it exits 2 if setup installs another version,
+  naming both and asking you to start the worker again. It returns its jobs without a
+  lease lapse or task result. Successful setup is remembered, so restarting through the
+  checkout's install skips setup and continues with the installed version. A global install
+  or separate source checkout is not compared: restarting it would keep the same version.
 - A task that is already PROVEN at the commit posts nothing.
 - Tools a task finds on `PATH` are the worker host's own. Versions and the operating system
   are not in a key unless the task declares a dimension for them, so a green from one
@@ -791,7 +803,8 @@ Without `worker`, install linked dependencies yourself; no setup runs.
   is returned with its key mismatch, not run.
 
 `--once` drains eligible work and exits 0 for green, 1 for other outcomes, or 2 for an
-operational error. It waits when eligible jobs exist but the host has no room, reporting
+operational error. An empty queue exits at once, so post before a by-hand run.
+It waits when eligible jobs exist but the host has no room, reporting
 required cores and claimed/capacity once per wait. Omit it to wait for more jobs.
 See [command details](docs/commands.md#work).
 

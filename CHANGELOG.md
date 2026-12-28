@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.52.1
+
+- A worker started from its checkout's installed proof exits 2 when setup changes that
+  version, naming both versions and asking for a restart. It returns held jobs without
+  results or lease lapses and retains successful preparation for the next start.
+- Worker host instructions require a service manager to restart on exit and explain
+  posting before a manual `work --once`, which exits immediately on an empty queue.
+
 ## 0.52.0
 
 - Workers claim only the jobs that fit their host's current core budget, leaving the rest
