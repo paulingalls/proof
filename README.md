@@ -1029,8 +1029,8 @@ and effective limit, even for empty selections or limits above the task count.
 Tasks declaring the reserved `lane: solo` run first, alone, in declared order. The rest
 start by lane pressure (pending median time divided by lane capacity; unlaned tasks divided
 by `--jobs`), then longest median, then declared order, so the longest lane starts first.
-Every run, including `--jobs 1`, shares an atomic core budget with runs using the same
-state directory. A task pays its all-time p90 cores (one without history, minimum 0.1)
+Every run, including `--jobs 1`, records claims in an atomic core budget shared by runs
+using the same state directory. Normal-priority tasks wait for admission. A task pays its all-time p90 cores (one without history, minimum 0.1)
 plus the declared `cores` of every provider it needs. The hold line names the held task
 with this full price. Refused runs take turns by arrival, giving up their place on each
 admission. Long holds report again about once a minute. Jobs, lanes and solo precedence
@@ -1044,11 +1044,26 @@ overlapping tasks each count, so sums are task time, not elapsed time.
 See the [command reference](docs/commands.md) for pricing, waiter expiry,
 provider claims, oversized tasks and mixed-version limits.
 
+`proof run --staged` defaults to `--priority immediate`; other runs and workers default to
+`normal`. Immediate tasks start without waiting for overload, cores, task memory or the
+normal waiter line. Their claims still count against other runs, and they leave waiting
+runs' places unchanged. The first line includes `; priority immediate`. Jobs, lanes and
+`lane: solo` still apply within the run, and declared containers still reserve memory.
+Use the class explicitly for local work, or override the staged default:
+
+```sh
+proof run --priority immediate --tasks lint
+proof run --staged --priority normal
+```
+
+`--priority` accepts only `immediate|normal`; unknown, missing or repeated values exit 2.
+`--priority immediate` with `--offer`, and any `--priority` on `post`, exit 2.
+
 Run mode (`--fresh`, `--staged` or `--since <ref>`), `--strict-inputs`, `--jobs N`
 and `--set <name>` may appear in any order, for example
 `proof run --fresh --set commit --jobs 1` with a declared `commit` set.
-`--tasks <id> ...` consumes the remaining IDs and must come last, though `--strict-inputs`
-also works after it. Repeated or conflicting flags, missing values and unknown arguments
+`--tasks <id> ...` consumes the remaining IDs and must come last, though
+`--strict-inputs`, `--offer` and `--priority` also work after it. Repeated or conflicting flags, missing values and unknown arguments
 exit 2 with usage.
 
 `proof rekey [--apply]` carries valid older proofs to today's keys without running tasks.
@@ -1117,6 +1132,10 @@ The ordered pre-commit hook scans secrets, then runs:
 bun --no-env-file src/cli.ts lint
 bun --no-env-file src/cli.ts run --staged --set commit
 ```
+
+The staged call is immediate without changing the hook script. Commit checks should finish
+within 60 seconds and mostly reuse proof. A hook starting containers still waits for their
+reservation and falls outside that intent.
 
 The pre-push hook scans outgoing commits for secrets with Git's ref-update stdin,
 then runs:

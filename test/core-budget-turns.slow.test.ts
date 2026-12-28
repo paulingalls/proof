@@ -1,4 +1,6 @@
+import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
+import { join } from 'node:path';
 import { claims, command, hold, launch, observed, seed, share } from './support/budget';
 import { fixture, stop, task, until } from './support/jobs';
 
@@ -49,15 +51,29 @@ test('arrival order holds and an admission gives up the turn', async () => {
   const c = fixture({ c: task(command('c')) });
   const env = share(a, b, '1');
   share(a, c, '1', 'third');
+  const immediate = fixture({ immediate: task(command('immediate')) });
+  share(a, immediate, '1', 'immediate');
   const first = launch(a, env);
   let second: ReturnType<typeof launch> | undefined;
   let third: ReturnType<typeof launch> | undefined;
+  let urgent: ReturnType<typeof launch> | undefined;
   try {
     await until(() => a.has('a'));
     second = launch(b, { ...b.env, PROOF_CPUS: '1' }, '--jobs', '1');
     await until(() => Boolean(second?.text().includes('holding b1')));
     third = launch(c, { ...c.env, PROOF_CPUS: '1' });
     await until(() => Boolean(third?.text().includes('holding c')));
+    using ledger = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
+    ledger.exec('PRAGMA busy_timeout = 5000');
+    const order = () => ledger.query('SELECT run, sequence FROM waiters ORDER BY sequence').all();
+    const before = order();
+    expect(before).toHaveLength(2);
+    urgent = launch(immediate, { ...immediate.env, PROOF_CPUS: '1' }, '--priority', 'immediate');
+    await until(() => immediate.has('immediate'));
+    expect(order()).toEqual(before);
+    immediate.mark('release-immediate');
+    await urgent.green();
+    expect(order()).toEqual(before);
     await Bun.sleep(350);
     second.child.kill('SIGSTOP');
     a.mark('release-a');
@@ -78,6 +94,8 @@ test('arrival order holds and an admission gives up the turn', async () => {
     b.mark('release-b1');
     b.mark('release-b2');
     c.mark('release-c');
+    immediate.mark('release-immediate');
+    if (urgent) await stop(urgent.child);
     await stop(first.child);
     if (second) await stop(second.child);
     if (third) await stop(third.child);

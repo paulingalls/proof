@@ -1,5 +1,5 @@
 import { afterEach } from 'bun:test';
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Postgres, waitFor, watchOutput } from './postgres';
@@ -89,10 +89,12 @@ export function loaded(host?: string) {
   const control = directory();
   const reading = join(control, 'load');
   const preload = join(control, 'preload.ts');
+  const samples = join(control, 'samples');
+  writeFileSync(samples, '');
   writeFileSync(
     preload,
     `import { mock } from 'bun:test';
-     import { readFileSync } from 'node:fs';
+     import { appendFileSync, readFileSync } from 'node:fs';
      import * as os from 'node:os';
      const real = { ...os };
      // The heartbeat reads load in a thread, which inherits no preload.
@@ -102,14 +104,16 @@ export function loaded(host?: string) {
      };
      const now = Date.now;
      let last = performance.now(), idle = 0, busy = 0;
+     const sampled = () => appendFileSync(${JSON.stringify(samples)}, 'read\\n');
      const cpus = () => {
+       sampled();
        const now = performance.now(), share = read()[2];
        idle += (now - last) * share; busy += (now - last) * (1 - share); last = now;
        return [{ times: { user: busy, nice: 0, sys: 0, irq: 0, idle } }];
      };
      const read = () => readFileSync(${JSON.stringify(reading)}, 'utf8').split(' ').map(Number);
      Date.now = () => now() + read()[1] * 60_000;
-     mock.module('node:os', () => ({ ...real, cpus, hostname: () => ${JSON.stringify(host)} ?? real.hostname(), loadavg: () => [read()[0] * real.availableParallelism(), 0, 0] }));`,
+     mock.module('node:os', () => ({ ...real, cpus, hostname: () => ${JSON.stringify(host)} ?? real.hostname(), loadavg: () => { sampled(); return [read()[0] * real.availableParallelism(), 0, 0]; } }));`,
   );
   // Renamed into place: a worker reading a half-written file would see no load.
   const set = (perCpu: number, minutes = 0, idle = 0) => {
@@ -117,5 +121,10 @@ export function loaded(host?: string) {
     renameSync(`${reading}.new`, reading);
   };
   set(0);
-  return { control, set, env: { BUN_OPTIONS: `--preload ${preload}`, PROOF_MAX_LOAD: undefined } };
+  return {
+    control,
+    set,
+    reads: () => readFileSync(samples, 'utf8'),
+    env: { BUN_OPTIONS: `--preload ${preload}`, PROOF_MAX_LOAD: undefined },
+  };
 }

@@ -5,7 +5,7 @@ import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
 import { logPublicKey, readAndDecryptJobTail } from './job-logs';
 import { type Job, type JobKind, Jobs, type Worker } from './jobs';
 import { decide, linkInspector } from './plan';
-import { validateRerunReason } from './run-options';
+import { priorityUsage, validateRerunReason } from './run-options';
 import { shareGenerated } from './shared-generation';
 import { localDay, Store } from './store';
 
@@ -19,6 +19,7 @@ export function matchingWorkers(workers: Worker[], kind: JobKind, platforms: str
 }
 
 export async function post(args: string[]) {
+  if (args.includes('--priority')) throw new Error(priorityUsage);
   const fresh = args.includes('--fresh');
   if (args.filter((arg) => arg === '--fresh').length > 1 || (fresh && args.includes('--rerun-red')))
     throw new Error(postUsage);

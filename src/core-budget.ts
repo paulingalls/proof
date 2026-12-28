@@ -90,6 +90,8 @@ type Waiter = { run: string; owner: number; requested: number };
 const busy = (error: unknown) =>
   error instanceof SQLiteError && error.code?.startsWith('SQLITE_BUSY') === true;
 
+export type RunPriority = 'immediate' | 'normal';
+
 export class CoreBudget {
   private readonly db: Database;
   private readonly path: string;
@@ -107,7 +109,10 @@ export class CoreBudget {
   private readonly waited = new Map<string, number>();
   private reportedAt: number | undefined;
 
-  constructor(private readonly capacity: number) {
+  constructor(
+    private readonly capacity: number,
+    private readonly priority: RunPriority = 'normal',
+  ) {
     const base = statePath();
     mkdirSync(base, { recursive: true });
     this.path = join(base, 'core-budget.db');
@@ -228,7 +233,7 @@ export class CoreBudget {
   }
 
   overloaded() {
-    return overload(this.maximumLoad) !== undefined;
+    return this.priority !== 'immediate' && overload(this.maximumLoad) !== undefined;
   }
 
   owns(id: string) {
@@ -242,19 +247,23 @@ export class CoreBudget {
   claim(id: string) {
     if (this.owns(id)) return true;
     const price = this.prices.get(id) ?? 1;
-    const known = this.refusal;
-    if (known && (!known.usage || known.earlier || !fits(known.usage, price, this.memoryOf(id))))
-      return this.refuse(id, price, known);
-    let reading: { usage: CoreUsage; earlier: number; admitted: boolean };
-    try {
-      // Read before the ledger is locked: it can take a moment.
-      const full = overload(this.maximumLoad);
-      reading = this.transact(() => this.reserve(id, price, full));
-    } catch (error) {
-      if (!busy(error)) throw error;
-      return this.refuse(id, price, { earlier: 0 });
+    if (this.priority === 'immediate') {
+      this.write(`claiming '${id}'`, () => this.insertClaim(id, price));
+    } else {
+      const known = this.refusal;
+      if (known && (!known.usage || known.earlier || !fits(known.usage, price, this.memoryOf(id))))
+        return this.refuse(id, price, known);
+      let reading: { usage: CoreUsage; earlier: number; admitted: boolean };
+      try {
+        // Read before the ledger is locked: it can take a moment.
+        const full = overload(this.maximumLoad);
+        reading = this.transact(() => this.reserve(id, price, full));
+      } catch (error) {
+        if (!busy(error)) throw error;
+        return this.refuse(id, price, { earlier: 0 });
+      }
+      if (!reading.admitted) return this.refuse(id, price, reading);
     }
-    if (!reading.admitted) return this.refuse(id, price, reading);
     const since = this.waitingSince.get(id);
     if (since !== undefined) {
       this.waited.set(id, (this.waited.get(id) ?? 0) + (performance.now() - since) / 1000);
@@ -268,6 +277,12 @@ export class CoreBudget {
 
   private memoryOf(id: string) {
     return this.memories.get(id) ?? 0;
+  }
+
+  private insertClaim(id: string, price: number) {
+    this.db
+      .query('INSERT INTO claims (run, task, owner, price, memory) VALUES (?, ?, ?, ?, ?)')
+      .run(this.run, id, process.pid, price, this.memoryOf(id));
   }
 
   private reserve(id: string, price: number, full: string | undefined) {
@@ -285,9 +300,7 @@ export class CoreBudget {
     const earlier = position < 0 ? live.length : position;
     const admitted = earlier === 0 && fits(usage, price, this.memoryOf(id));
     if (admitted) {
-      this.db
-        .query('INSERT INTO claims (run, task, owner, price, memory) VALUES (?, ?, ?, ?, ?)')
-        .run(this.run, id, process.pid, price, this.memoryOf(id));
+      this.insertClaim(id, price);
       this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
     } else {
       this.db

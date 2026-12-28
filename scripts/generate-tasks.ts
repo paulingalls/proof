@@ -31,7 +31,8 @@ const represents: Record<string, string> = {
   'container-memory': 'container-memory',
   config: 'postgres host-workers',
   'host-load': 'work-load',
-  'core-budget': 'core-budget-lock core-budget-turns host-core-budget provider-cores work-room',
+  'core-budget':
+    'immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room',
   declarations: 'container-memory declarations generate lanes providers sets unkeyed',
   dimensions: 'dimensions',
   doctor: 'doctor workers work-load',
@@ -72,13 +73,13 @@ const represents: Record<string, string> = {
   record: 'contested',
   rekey: 'rekey',
   'run-admission':
-    'admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room work-load offer offer-recovery',
+    'immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room work-load offer offer-recovery',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
-  'run-options': 'jobs sets offer offer-recovery',
+  'run-options': 'immediate-runs jobs sets offer offer-recovery',
   'run-process': 'interrupt jobs-interrupt orphan reap task-memory timeout',
   'run-task':
     'contested delivered job-logs rerun-red fresh-run provider-wait strict-inputs offer offer-recovery',
-  run: 'contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips',
+  run: 'immediate-runs contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips',
   sandbox: 'sandbox sandbox-cleanup sandbox-pool workspace-sandbox symlinked-links delivered',
   scan: 'imports import-types',
   scratch: 'provider-records reap sandbox-cleanup',
