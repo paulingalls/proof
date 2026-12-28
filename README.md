@@ -169,7 +169,8 @@ should save. This repository had that problem: every slow test runs the CLI, the
    merges, slow-test time fell from 824 to 253 minutes.
 3. **Choose by behavior, not by imports.** Good evidence is history: when a file changed, which
    tests had to change or went red with it? Give the code everything passes through more
-   representatives than a leaf.
+   representatives than a leaf. Proof checks that a representative receives the file, not that it
+   runs it, so a generator that picks the cheapest receivers can leave a file nothing checks.
 4. **Keep the fast checks keyed on everything.** Unit tests, lint and typecheck keep the shared
    files in `keyed`, so every edit still runs something at once.
 5. **Make a new file choose.** Generate the declarations from one map and fail on a file it does
