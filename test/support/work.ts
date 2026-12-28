@@ -1,0 +1,50 @@
+import { afterEach } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Postgres } from './postgres';
+import { Repo } from './repo';
+
+const repos: Repo[] = [];
+const paths: string[] = [];
+afterEach(() => {
+  for (const repo of repos.splice(0)) repo.close();
+  for (const path of paths.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+export function directory() {
+  const path = mkdtempSync(join(tmpdir(), 'proof-work-'));
+  paths.push(path);
+  return path;
+}
+export function clone(source?: Repo) {
+  const repo = new Repo(source);
+  repos.push(repo);
+  return repo;
+}
+export const task = (run = 'true', extra = {}) => ({
+  run,
+  inputs: ['input'],
+  platforms: [process.platform],
+  ...extra,
+});
+export const document = (tasks: Record<string, unknown>, extra = {}) =>
+  JSON.stringify({ version: 1, project: 'work', tasks, ...extra });
+export async function setup(
+  postgres: Postgres,
+  tasks: Record<string, unknown> = { a: task() },
+  extra = {},
+) {
+  const source = clone();
+  source.commit({ 'proof.yaml': document(tasks, extra), input: 'old' });
+  const poster = clone(source);
+  const worker = clone(source);
+  const { PROOF_STORE, sql } = await postgres.database();
+  const env = { PROOF_STORE, PROOF_STATE_DIR: directory() };
+  const workerEnv = { PROOF_STORE, PROOF_STATE_DIR: directory() };
+  const post = (...args: string[]) => {
+    poster.git('push', 'origin', 'HEAD:refs/heads/posted');
+    return poster.cli(['post', ...args], env);
+  };
+  const work = () => worker.cli(['work', '--once'], workerEnv);
+  return { source, poster, worker, sql, env, workerEnv, post, work };
+}
