@@ -18,24 +18,20 @@ export async function initialize(backend: Backend) {
           outcome TEXT NOT NULL, seconds DOUBLE PRECISION, host TEXT NOT NULL, "commit" TEXT NOT NULL,
           dirty INTEGER NOT NULL, finished_at TEXT NOT NULL
         )`);
-    const column = await query(
-      backend.remote
-        ? "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'results' AND column_name = 'rerun_reason'"
-        : "SELECT name FROM pragma_table_info('results') WHERE name = 'rerun_reason'",
-    );
-    if (!column.length)
-      await query(
-        `ALTER TABLE results ADD COLUMN ${backend.remote ? 'IF NOT EXISTS ' : ''}rerun_reason TEXT`,
+    for (const [name, type] of [
+      ['rerun_reason', 'TEXT'],
+      ['cpu_seconds', 'DOUBLE PRECISION'],
+    ]) {
+      const column = await query(
+        backend.remote
+          ? `SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'results' AND column_name = '${name}'`
+          : `SELECT name FROM pragma_table_info('results') WHERE name = '${name}'`,
       );
-    const cpuColumn = await query(
-      backend.remote
-        ? "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'results' AND column_name = 'cpu_seconds'"
-        : "SELECT name FROM pragma_table_info('results') WHERE name = 'cpu_seconds'",
-    );
-    if (!cpuColumn.length)
-      await query(
-        `ALTER TABLE results ADD COLUMN ${backend.remote ? 'IF NOT EXISTS ' : ''}cpu_seconds DOUBLE PRECISION`,
-      );
+      if (!column.length)
+        await query(
+          `ALTER TABLE results ADD COLUMN ${backend.remote ? 'IF NOT EXISTS ' : ''}${name} ${type}`,
+        );
+    }
     const index = await query(
       backend.remote
         ? "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'results_task_key'"
