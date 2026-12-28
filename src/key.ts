@@ -83,6 +83,15 @@ export function select(
       }
       continue;
     }
+    // Nearly every input of a large project is an exact path; with nothing dirty it can only
+    // select itself, so it skips the glob path, which dominated selection time there.
+    if (!dirty.length && literalDirectory(pattern) === pattern) {
+      if (tree.files.has(pattern)) {
+        paths.add(pattern);
+        whole.add(pattern);
+      } else reason ??= `missing input '${pattern}'`;
+      continue;
+    }
     const negative = pattern.startsWith('!');
     const positive = negative ? pattern.slice(1) : pattern;
     const glob = new Bun.Glob(positive);
