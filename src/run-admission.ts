@@ -17,6 +17,7 @@ export type Observation =
 export interface ClaimSource {
   observe?: () => Promise<Observation[]>;
   worker?: boolean;
+  exclusive?: () => string | undefined;
   priority?: (id: string) => RunPriority;
   /** Set when a worker is to finish what it holds and start nothing else. */
   draining?: () => boolean;
@@ -129,7 +130,9 @@ export async function dispatch({
         !(source?.worker && processes.cancelled) &&
         !(processes.interrupted && !providers.live())
       ) {
-        const normal = pending.filter(({ id }) => source?.priority?.(id) !== 'background');
+        const exclusive = source?.exclusive?.();
+        const eligible = exclusive ? pending.filter(({ id }) => id === exclusive) : pending;
+        const normal = eligible.filter(({ id }) => source?.priority?.(id) !== 'background');
         const preferred = admission(
           normal,
           [...active.values()],
@@ -141,7 +144,9 @@ export async function dispatch({
         );
         const next =
           preferred < 0
-            ? admission(pending, [...active.values()], jobs, lanes, prices, longest, excluded)
+            ? ((at) => (at < 0 ? -1 : pending.indexOf(eligible[at] as Candidate)))(
+                admission(eligible, [...active.values()], jobs, lanes, prices, longest, excluded),
+              )
             : pending.indexOf(normal[preferred] as Candidate);
         if (next < 0) break;
         const candidate = pending[next] as (typeof pending)[number];
@@ -168,6 +173,7 @@ export async function dispatch({
                 active: [...active.values()].map(({ id }) => id),
               },
               source?.priority?.(candidate.id),
+              exclusive === candidate.id,
             )
           ) {
             gated = true;

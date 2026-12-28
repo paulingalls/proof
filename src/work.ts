@@ -3,12 +3,15 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import pkg from '../package.json';
 import { storeConfig } from './config';
+import { containerSnapshot } from './container-memory';
 import { CoreBudget, hostCapacity, jobPriority } from './core-budget';
 import { workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
 import { startHeartbeat } from './heartbeat';
 import { heldClaims } from './held-claims';
+import { maximumLoad, overload } from './host-load';
+import { chooseJobs } from './job-choice';
 import { logPublicKey } from './job-logs';
 import { type Job, Jobs, renewalMilliseconds } from './jobs';
 import { key } from './key';
@@ -129,13 +132,13 @@ export async function work(args: string[]) {
     claims.startRenewal();
     while (!interrupted && !draining) {
       claims.check();
-      const candidates = await jobs.list(
-        project,
-        process.platform,
-        declined,
-        prepared?.commit,
-        kind,
+      const open = await jobs.list(project, process.platform, declined, kind);
+      const choice = chooseJobs(
+        open,
+        { ...budget.snapshot(), overload: overload(maximumLoad()) },
+        containerSnapshot,
       );
+      const candidates = choice.jobs;
       if (interrupted || draining) break;
       if (!candidates.length) {
         if (args.includes('--once')) break;
@@ -171,7 +174,7 @@ export async function work(args: string[]) {
         prepared = { commit, ...committedTree() };
       }
       const { tree, document } = prepared;
-      const runnable = [];
+      const runnable: Job[] = [];
       for (const job of candidates) {
         const task = document.tasks.get(job.task);
         if (!task) throw new Error(`undeclared posted task '${job.task}'`);
@@ -185,6 +188,7 @@ export async function work(args: string[]) {
         }
       }
       if (!runnable.length) continue;
+      let intent = choice.intent;
       const byTask = new Map(runnable.map((job) => [job.task, job]));
       await executeRun({
         ...runOptions(fresh ? ['--fresh'] : []),
@@ -197,6 +201,7 @@ export async function work(args: string[]) {
         ),
         source: {
           worker: true,
+          exclusive: () => runnable.find((job) => job.id === intent)?.task,
           priority: (id) => {
             const job = byTask.get(id);
             if (!job) throw new Error(`missing candidate '${id}'`);
@@ -218,6 +223,7 @@ export async function work(args: string[]) {
                 kind,
               );
               if (!job) return { state: 'taken' };
+              if (job.id === intent) intent = undefined;
               claims.held.set(job.id, job.claim_token as string);
               byTask.set(id, job);
               claims.startRenewal();
