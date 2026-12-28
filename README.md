@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.49.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.50.0"
 bunx proof --version
 ```
 
@@ -170,6 +170,7 @@ tasks:
       - {imports-of: test/math.test.ts}
       - 'fixtures/**'
     sets: [commit, push]       # repository-owned task boundaries
+    platforms: [darwin, linux] # optional worker eligibility for proof post
     env: [CI]                  # caller env names passed into the sandbox
     links: [node_modules]      # untracked paths the sandbox links in
 coverage: ['src/**', 'scripts/**']
@@ -622,14 +623,19 @@ survive a killed proof; their results can never be recorded, so the next allocat
 may delete their folder to make them fail rather than run on. Pid reuse can retain a dead
 folder until the reused pid exits.
 
-On macOS, proof also kills processes a task command left behind that escaped its process group
-(Playwright's `webServer`, for one); see [run output](docs/commands.md#provider-environment).
-Cleanup and memory sampling use macOS native process reads through Bun's built-in FFI;
-no `ps` subprocess runs. Other users' processes and some system or setuid descendants'
-environments are unreadable, so those descendants can escape marker cleanup.
-On platforms other than macOS, `proof run` refuses with exit 2 before starting any command;
-a run with nothing to execute still reports proofs. Failed process enumeration or an unreadable
-proof process fails loudly with exit 2; a cleanup read failure ends the run without publishing green.
+On macOS and Linux, proof also kills processes a task command left behind that escaped its
+process group (Playwright's `webServer`, for one); see [run output](docs/commands.md#provider-environment).
+macOS uses native process reads through Bun's built-in FFI. Linux reads parent and group from
+`/proc/<pid>/stat`, resident bytes from `status`, and task markers from `environ`; neither uses `ps`.
+Processes that exit mid-read and unreadable non-own environments are skipped. Other users' and
+setuid descendants' environments may be hidden, letting those descendants escape marker cleanup.
+Failed enumeration, unreadable proof process data, and other Linux read errors fail loudly with
+exit 2; a cleanup read failure prevents green publication. Every other platform refuses with exit 2
+before starting a command; a run with nothing to execute still reports proofs.
+
+OS and CPU are not automatically included in keys: a Linux green proves a task on a Mac too,
+unless the task declares a distinguishing [dimension](#declaring-tasks). Declare one when the result
+depends on the platform.
 
 Tasks may declare `timeout: 900` to limit the command to 900 seconds. The optional field
 accepts whole seconds from 1 to 2147483; without it there is no budget. Timing starts when
@@ -646,7 +652,8 @@ it uses the same kill, drain and escaped-process cleanup as timeout, recording r
 `killed at 1 GB cap; peak <n.n> GB`. Every executed task reports `; peak <n.n> GB`,
 including short commands: the peak is the larger of sampled task RSS and the child's
 `resourceUsage().maxRSS`, which includes waited grandchildren. Choose caps from these peaks.
-Proven, unreached and refused tasks print no peak. A failed sampler aborts the run with exit 2.
+Peaks are printed, not stored, on every platform. Proven, unreached and refused tasks print no peak.
+A failed sampler aborts the run with exit 2.
 Executed tasks also print `; cores <n.n>` after peak memory: recorded CPU seconds divided
 by that attempt's wall seconds. CPU includes waited descendants; providers and Docker
 workloads outside that process tree are excluded. Declare provider `cores` to include its
@@ -698,7 +705,66 @@ Both print the same usage and description; `proof run -h` also works. Every comm
 these help forms.
 
 `plan`, `run`, `why`, `status`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`,
-`doctor`, `rekey` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
+`doctor`, `rekey`, `post`, `work` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
+
+`proof post` asks a worker to run unproven tasks declaring `platforms`. The field accepts a
+nonempty list of `darwin` and/or `linux`, without repeats. It is scheduling metadata, never
+part of the declaration key; selected declaration file bytes still enter keys. Tasks without
+it run only where `proof run` is invoked. Posting requires a shared Postgres store, a clean
+tree and HEAD contained in a remote-tracking branch. It never runs the task locally.
+
+```sh
+proof post --set s
+proof post --tasks a b --wait
+proof status --ref HEAD
+```
+
+Use your repository's set and task names. Reposting finds the same open job for a project
+and key. `--wait` reports outcomes and finishing hosts, counts unclaimed jobs by platforms
+each minute, and exits 0 for all green or 1 for any other outcome. Interrupting leaves jobs
+available. An unchanged red is named and left unposted unless `--rerun-red <reason>` is
+given; eligible siblings still post and a refusal exits 1. Reasons are one nonblank line,
+at most 200 Unicode code points, and follow ordinary result metadata. For example:
+
+```sh
+proof post --rerun-red "retry after service recovery" --tasks a
+```
+
+Job completion alone does not publish proof; `status --ref` reads proof state.
+Run a worker in a clean checkout of the same project, with remotes and shared store configured.
+Declare checkout preparation in the root `proof.yaml` when linked dependencies need installation:
+
+```yaml
+worker:
+  setup: bun install --frozen-lockfile
+  inputs: [package.json, bun.lock]
+```
+
+Then drain posted work:
+
+```sh
+proof work --once
+```
+
+It atomically takes this host's eligible jobs, one commit at a time in posting order,
+fetches that commit and leaves the checkout detached there. It uses the ordinary run path
+and publishes ordinary results/proofs. A job finishes green only with a confirmed shared
+proof; changed or unavailable keys and unshared results are returned for another worker.
+Workers renew every held claim every 20 seconds. After 90 seconds without renewal, another
+worker can take the job. Its third lapsed lease finishes `incomplete`, so `post --wait` exits 1
+naming it. A superseded worker reports the takeover and keeps working; any late result remains
+an ordinary result, while only the replacement can finish the job.
+Before reading generated declarations, the worker runs setup in the checked-out commit when
+its command, ordered input patterns or selected tracked file paths, modes or bytes differ
+from that checkout's last successful preparation. Plain patterns and `!` negations are allowed;
+projections, named sets, unmatched patterns and empty selections are refused. Keep setup outputs
+ignored so the next checkout stays clean. Success logs are deleted; failures retain combined
+output in a named log, return all claims and exit 2. The next start retries setup, even after
+returning to an older identity. Preparation history belongs to the checkout, not shared state.
+Without `worker`, install linked dependencies yourself; no setup runs.
+
+`--once` drains eligible work and exits 0 for green, 1 for other outcomes, or 2 for an
+operational error. Omit it to wait for more jobs. See [command details](docs/commands.md#work).
 
 `proof run` defaults to the machine’s `os.availableParallelism()` concurrent tasks.
 Use `proof run --jobs 2` to set a positive safe integer limit, or `proof run --jobs 1`
@@ -763,15 +829,19 @@ suite. The shape, using Docker and [Tailscale](https://tailscale.com):
    and `PROOF_STORE` ignores the list. See [project selection](docs/store.md#configure-clients-and-diagnose),
    including older-client and worktree behavior. Then run `bunx proof doctor` on each machine.
 
-If the store is unreachable, `proof` says so and uses that machine's own proofs; results recorded
+If the store is unreachable, proof-reading and execution commands say so and use that machine's own proofs;
+`post` and `work` refuse instead of falling back. Results recorded
 meanwhile aren't uploaded later. `invalidate` deletes locally but exits 2 if shared deletion cannot
 be confirmed, warning that the shared proof may survive. The store holds metadata only (task, key, outcome, host, timings, dimension hashes, declared
-dimension values), never logs or general command output. It's a cache: losing it costs re-runs, never correctness.
+dimension values), never logs or general command output. Losing the store costs re-runs and any pending job requests.
+
+**Trust boundary:** whoever can write to the shared store can have workers run a repository's
+commands at a commit. Give store write access only to principals trusted with that execution.
 
 ## How this repo uses proof
 
-This repository declares four real tasks. `lint`, `typecheck` and `test-fast` belong to
-both `commit` and `push`; `test-slow` belongs to `push`. Each sandbox holds only the
+This repository declares five real tasks. `lint`, `typecheck` and `test-fast` belong to
+both `commit` and `push`; `test-slow` and `test-linux` belong to `push`. Each sandbox holds only the
 files its command reads. Coverage makes `proof lint` reject unowned source, script
 and test files.
 
@@ -792,15 +862,34 @@ bun --no-env-file src/cli.ts run --jobs 2 --set push
 ```
 
 A cold commit executes lint, typecheck and fast tests. Push reuses those staged proofs
-after commit and executes only slow tests; the next push reuses all four. A README-only
-commit runs no task. Editing `docs/store.md` selects slow tests because they execute its
+after commit and executes the host slow suite and Linux process-control suite; the next push
+reuses all five. A README-only commit runs no task. Editing `docs/store.md` selects slow tests because they execute its
 setup example. Test edits rerun lint and typecheck; fast and slow test inventories select
 their respective test task. The sprint gate retains `bun install --frozen-lockfile`.
 
-Both test scripts run under [`scripts/guarded`](scripts/guarded), which kills every
+The host test scripts run under [`scripts/guarded`](scripts/guarded), which kills every
 descendant on exit, timeout or memory cap. It is a repository script, not part of the
 package: proof's own suite spawns many `proof run` processes against synthetic
 repositories, and one runaway sweep is enough to exhaust a shared machine.
+
+The Linux gate requires Docker and builds a local image from `oven/bun:1.4.4` with git and procps
+once, then runs as the image's non-root user with no network. Run it from the repository root:
+
+```sh
+scripts/guarded --timeout 900 --max-gb 8 -- bun run test-linux
+```
+
+It mounts the current checkout (or proof's task sandbox) read-only, with state and temporary
+fixtures inside the container. Only the Linux, memory, timeout, orphan, jobs and task-cores files
+run there; macOS FFI fault injections stay on the host. That container has an init reaper. A
+first, short container without one runs the single case of a killed task process that nobody
+reaps, as on a worker whose PID 1 is not an init. Each container has a 4 GB memory limit with no
+extra swap and two CPUs, and they run one after the other. The runner's 780-second deadline
+reserves cleanup time inside the outer guard; independent container deadlines (120 and 700
+seconds) survive host runner loss. Normal exit, deadline and SIGINT/SIGTERM/SIGHUP remove its
+named containers after checking ownership labels and absence of a Compose project label. A later run reaps containers
+whose labelled host owner pid is dead. `PROOF_LINUX_DEADLINE_SECONDS` can shorten the host deadline
+for cleanup checks. `scripts/guarded` bounds host processes; the Linux runner bounds its container.
 
 ## How it was built
 

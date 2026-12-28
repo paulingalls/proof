@@ -1,4 +1,3 @@
-import { availableParallelism } from 'node:os';
 import { Admissions, admission } from './admission';
 import { BlobPool } from './blob-pool';
 import { CoreBudget, hostCapacity } from './core-budget';
@@ -9,55 +8,34 @@ import { Lanes } from './lanes';
 import { currentTree, decide, inspectTaskLinks, renderDecision, Since } from './plan';
 import { providerMismatch } from './provider-inputs';
 import { Providers } from './providers';
+import { runOptions } from './run-options';
 import { RunProcesses } from './run-process';
 import { runTask, type TaskResult } from './run-task';
 import { localDay, Store } from './store';
 import { pricesFor } from './timing';
 
-export const runUsage =
-  'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>]';
+export { runUsage } from './run-options';
 
 export async function run(args: string[]) {
-  const strictInputs = args.includes('--strict-inputs');
-  if (args.filter((arg) => arg === '--strict-inputs').length > 1) throw new Error(runUsage);
-  args = args.filter((arg) => arg !== '--strict-inputs');
-  let mode: string | undefined;
-  let sinceRef: string | undefined;
-  let rerunReason: string | undefined;
-  let jobs = availableParallelism();
-  let set: string | undefined;
-  let requested: string[] = [];
-  const seen = new Set<string>();
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i] as string;
-    if (seen.has(arg)) throw new Error(runUsage);
-    seen.add(arg);
-    if (arg === '--fresh' || arg === '--staged' || arg === '--since') {
-      if (mode !== undefined) throw new Error(runUsage);
-      mode = arg;
-      if (arg !== '--since') continue;
-    }
-    if (arg === '--since' || arg === '--jobs' || arg === '--set' || arg === '--rerun-red') {
-      const value = args[++i];
-      if (!value || value.startsWith('-')) throw new Error(runUsage);
-      if (arg === '--since') sinceRef = value;
-      else if (arg === '--set') set = value;
-      else if (arg === '--rerun-red') {
-        if (!value.trim() || /[\r\n]/.test(value) || [...value].length > 200)
-          throw new Error(runUsage);
-        rerunReason = value;
-      } else {
-        jobs = Number(value);
-        if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(jobs)) throw new Error(runUsage);
-      }
-    } else if (arg === '--tasks' && set === undefined) {
-      requested = args.slice(i + 1);
-      if (!requested.length || requested.some((id) => id.startsWith('--')))
-        throw new Error(runUsage);
-      break;
-    } else throw new Error(runUsage);
-  }
-  if (mode === '--fresh' && rerunReason !== undefined) throw new Error(runUsage);
+  return executeRun(runOptions(args));
+}
+
+export async function executeRun({
+  strictInputs,
+  mode,
+  sinceRef,
+  rerunReason,
+  jobs,
+  set,
+  requested,
+  rerunReasons,
+  expectedKeys,
+  completed,
+}: ReturnType<typeof runOptions> & {
+  rerunReasons?: Map<string, string>;
+  expectedKeys?: Map<string, string>;
+  completed?: (id: string, result: TaskResult) => void;
+}) {
   const capacity = hostCapacity();
   const fresh = mode === '--fresh';
   const staged = mode === '--staged';
@@ -73,9 +51,8 @@ export async function run(args: string[]) {
     return selected;
   };
   const lanes = new Lanes(selected.lanes);
-  const roster = selectTasks(selected.tasks, set);
-  for (const id of requested) if (!roster.has(id)) throw new Error(`undeclared task '${id}'`);
-  const ids = [...roster.keys()].filter((id) => !requested.length || requested.includes(id));
+  const roster = selectTasks(selected.tasks, set, requested);
+  const ids = [...roster.keys()];
   const store = await Store.open(selected.project);
   const summary: string[] = [];
   const skipped: string[] = [];
@@ -87,12 +64,13 @@ export async function run(args: string[]) {
     incomplete: 0,
     proven: 0,
     unreached: 0,
+    declined: 0,
   };
   let done = 0;
   let notRecorded = 0;
   const tally = () =>
     Object.entries(counts)
-      .filter(([outcome, count]) => outcome !== 'refused' || count > 0)
+      .filter(([outcome, count]) => !['refused', 'declined'].includes(outcome) || count > 0)
       .map(([outcome, count]) => `${outcome} ${count}`)
       .join(', ') + (notRecorded ? `, not recorded ${notRecorded}` : '');
   let failed = false;
@@ -172,7 +150,7 @@ export async function run(args: string[]) {
         inspection,
         fresh,
         since,
-        rerunReason,
+        rerunReasons?.get(id) ?? rerunReason,
       );
       preview.set(id, renderDecision(row));
       console.log(renderDecision(row));
@@ -249,7 +227,8 @@ export async function run(args: string[]) {
           fresh,
           strictInputs,
           since,
-          rerunReason,
+          rerunReason: rerunReasons?.get(id) ?? rerunReason,
+          expectedKey: expectedKeys?.get(id),
           live: jobs === 1,
           logFailed: () => {
             logFailed = true;
@@ -275,6 +254,7 @@ export async function run(args: string[]) {
           },
         }).finally(() => budget?.release(id));
         if (result) {
+          completed?.(id, result);
           if (result.gaps?.length) gaps.set(id, result.gaps);
           counts[result.outcome]++;
           if (result.outcome !== 'incomplete') done++;
@@ -343,7 +323,12 @@ export async function run(args: string[]) {
             const waiting = task.needs?.find(
               (name) => providers.lane(name) === undefined && !providers.settled(name),
             );
-            if (waiting !== undefined) {
+            const expected = expectedKeys?.get(candidate.id);
+            const matchesPosted =
+              expected === undefined ||
+              (!selected.declaration &&
+                key(candidate.id, task, selected.tree, selected.dirty).key === expected);
+            if (waiting !== undefined && matchesPosted) {
               excluded.add(candidate.id);
               if (!starting && !providers.startingUnlaned()) {
                 const provider = selected.providers.get(waiting);

@@ -1,5 +1,8 @@
 version: 1
 project: proof
+worker:
+  setup: bun install --frozen-lockfile
+  inputs: [package.json, bun.lock]
 inputs:
   code:
     - src/**
@@ -47,5 +50,21 @@ tasks:
       - package.json
       - tsconfig.json
       - docs/store.md
+    sets: [push]
+  test-linux:
+    run: bun run test-linux
+    inputs:
+      - src/**
+      - test/linux.slow.test.ts
+      - test/linux-unreaped.slow.test.ts
+      - test/task-memory.slow.test.ts
+      - test/timeout.slow.test.ts
+      - test/orphan.slow.test.ts
+      - test/jobs.slow.test.ts
+      - test/task-cores.slow.test.ts
+      - test/support/jobs.ts
+      - test/support/repo.ts
+      - scripts/test-linux
+      - package.json
     sets: [push]
 coverage: [src/**, scripts/**, test/**]

@@ -1,11 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import { flakesUsage } from './flakes';
 import { invalidateUsage } from './invalidate';
+import { postUsage } from './post';
 import { recordUsage } from './record';
 import { rekeyUsage } from './rekey';
 import { runUsage } from './run';
 import { statsUsage } from './stats';
 import { whyUsage } from './why';
+import { workUsage } from './work';
 
 export const checkUsage = 'usage: proof check <cases.yaml>';
 export const planUsage = 'usage: proof plan [--since <ref>] [--set <name>] [--json]';
@@ -20,6 +22,14 @@ const commands: Record<string, [string, string]> = {
   plan: [
     planUsage,
     'Show which tests and gates must run and why, ending with totals and estimated minutes.',
+  ],
+  post: [
+    postUsage,
+    'Post unproven platform tasks; unchanged reds require --rerun-red <reason>. --wait exits 1 for any non-green job.',
+  ],
+  work: [
+    workUsage,
+    'Run posted jobs for this project and host; --once drains eligible jobs. Run worker.setup before generated declarations when preparation changes; retry after failure on the next start.',
   ],
   status: [statusUsage, 'Show proof state at a committed ref.'],
   lint: [lintUsage, 'Check declarations and coverage against the staged tree.'],
@@ -63,6 +73,7 @@ proof.yaml root fields:
   version: 1 (required); project: nonempty project name (required).
   inputs: map of named input lists; tasks: map of task declarations.
   include: glob of declaration files (inputs, tasks, unkeyed, super-only, delivered, exempt only).
+  worker: {setup, inputs}; prepare worker checkouts from tracked patterns before generation.
   generate: {run, inputs, links?}; runs repo code in a sandbox to produce declaration YAML.
   coverage: list of globs requiring ownership; exempt: map of exact paths to reasons.
   providers: map of provider declarations; lanes: map of names to positive limits.
@@ -78,6 +89,7 @@ Task fields:
   max-gb: optional positive whole binary GB of task RSS; no default; does not enter keys.
   artifacts: sandbox-relative file globs retained beside red/incomplete logs; never enter keys.
   carry: boolean opt-in to rekey across input declaration changes; does not enter keys.
+  platforms: nonempty list of darwin/linux without repeats; scheduling only, never enters keys.
   needs: list of provider names; sets: list of task selection groups.
   lane: declared lane name, or reserved solo (no root declaration needed).
   dimensions: list of root dimension names; keyed: file patterns restoring key contribution.
@@ -118,7 +130,8 @@ Configuration environment:
 
 Supplied environment (not configuration switches):
   PROOF_TASK_ID: reserved random task-only cleanup marker; never keyed or stored.
-    When a task ends, proof kills marked processes macOS lets it see; outcomes unchanged.
+    When a task ends, proof kills marked processes macOS or Linux lets it see; outcomes unchanged.
+    Linux reads /proc; macOS uses native FFI. Other platforms refuse before execution (exit 2).
     Prints killed <n> processes left by <task>; hidden environments can escape.
     Providers are unmarked and their detached resources live until stop.
   PROOF_RUN_PID: proof process pid for provider start/stop; unavailable to tasks.
@@ -129,10 +142,10 @@ Supplied environment (not configuration switches):
 
 Exit codes:
   0: successful operation/help; plan may report RUN or REFUSED and still exit 0.
-  1: run red/incomplete/refused/provider failure, status with RUN or REFUSED, failed check/lint/doctor.
+  1: run red/incomplete/refused/provider failure, status with RUN or REFUSED, failed check/lint/doctor, post refusals or --wait with any non-green job, work with any non-green/unconfirmed outcome.
   2: usage/configuration/declaration/store/log error.
-  129: SIGHUP or lost parent during run.
-  130: SIGINT during run; 143: SIGTERM during run.
+  129: SIGHUP or lost parent during run; SIGHUP during work.
+  130: SIGINT during run/work/post --wait; 143: SIGTERM during run/work/post --wait.
 
 Installed references:
   README: ${fileURLToPath(new URL('../README.md', import.meta.url))}

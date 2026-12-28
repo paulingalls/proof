@@ -96,7 +96,7 @@ globalThis.setTimeout = (run, ms, ...args) => {
     [
       'sh',
       '-c',
-      `${quote(process.execPath)} --no-env-file --preload ./scratch/exit.ts ${quote(cli)} run & echo $! > scratch/cli-pid; sleep 2; ${termFirst ? 'kill -TERM $!; sleep 1; ' : ''}exit 0`,
+      `${quote(process.execPath)} --no-env-file --preload ./scratch/exit.ts ${quote(cli)} run & echo $! > scratch/cli-pid; while ! test -f scratch/pid; do kill -0 $! || exit 1; sleep 0.01; done; ${termFirst ? 'kill -TERM $!; sleep 1; ' : ''}exit 0`,
     ],
     {
       cwd: f.repo.path,

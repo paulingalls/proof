@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.50.0
+
+- proof runs on Linux. The process table reads `/proc` there; a process group whose only
+  members are unreaped zombies counts as gone, so a run in a container without an init
+  process finishes. `scripts/test-linux` runs proof's Linux tests in bounded containers.
+- Tasks may declare `platforms: [darwin, linux]`. The field is not part of the key.
+- `proof post [--set <name> | --tasks <ids>] [--wait] [--rerun-red <reason>]` posts one job
+  to the shared Postgres store for each selected, unproven task that declares platforms. It
+  refuses a dirty tree, a commit on no remote-tracking branch, and a missing shared store;
+  it has no local fallback. An unchanged red is posted only with a rerun reason, stored on
+  that job alone. `--wait` exits 0 only when every posted or already open job finishes green.
+- `proof work [--once]` claims the open jobs of one commit that its host's platform and
+  project can run, earliest posting first, checks the commit out in its own checkout,
+  recomputes each key and runs the tasks through the ordinary run path. A job finishes green
+  only when its result is confirmed shared; a key mismatch or an unshared result returns the
+  claim.
+- Root `worker: {setup, inputs}` names a command the worker runs after checkout, before
+  generated declarations are read, whenever the command text or the listed tracked files
+  differ from its last successful setup. A failed setup returns the claims.
+- A claim is a 90-second lease the worker renews. A lost worker's jobs are offered again
+  when the lease expires; a job whose lease lapses three times finishes `incomplete`.
+- Release step: the first `post` or `work` against a shared store adds the `jobs` table.
+  Existing results and keys are unchanged.
+
 ## 0.49.0
 
 - Removed `{names: glob}` inputs from tasks, generators and named sets. The sole consumer

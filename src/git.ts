@@ -13,6 +13,10 @@ function git(...args: string[]) {
   return gitBytes(...args).toString();
 }
 
+export function gitDirectory() {
+  return git('rev-parse', '--absolute-git-dir').trim();
+}
+
 export function resolveRef(ref: string) {
   try {
     return git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`).trim();
@@ -210,4 +214,30 @@ function workingEntry(path: string): 'regular' | 'deleted' | 'unsupported' | 're
     if (i < parts.length ? !stat.isDirectory() : !stat.isFile()) return 'unsupported';
   }
   return 'regular';
+}
+
+export function remoteContains(commit: string) {
+  return git('for-each-ref', '--contains', commit, '--format=%(refname) %(symref)', 'refs/remotes/')
+    .split('\n')
+    .some((line) => line.startsWith('refs/remotes/') && line.endsWith(' '));
+}
+
+export function checkoutJob(commit: string) {
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(`invalid job commit '${commit}'`);
+  const dirty = dirtyPaths();
+  if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
+  const remotes = git('remote').trim().split('\n').filter(Boolean);
+  const failures: string[] = [];
+  for (const remote of remotes) {
+    try {
+      git('fetch', '--no-tags', '--', remote, commit);
+    } catch (error) {
+      failures.push(`${remote}: ${error}`);
+      continue;
+    }
+    git('checkout', '--detach', commit);
+    if (resolveRef('HEAD') !== commit) throw new Error(`work checkout did not reach ${commit}`);
+    return;
+  }
+  throw new Error(`cannot fetch job commit ${commit}: ${failures.join('; ') || 'no remotes'}`);
 }

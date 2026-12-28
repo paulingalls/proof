@@ -16,6 +16,7 @@ retain the command's normal errors. An unknown command exits 2 and lists valid c
 
 ```
 proof help [<command>]       general help or one command's usage
+proof post [--set <name> | --tasks <id> ...] [--wait]  ask workers to run unproven platform tasks
 proof plan [--since <ref>] [--set <name>] [--json]  what must run, and why
 proof why <task>            current key parts and changes since the newest proof
 proof status --ref <ref> [--set <name>] [--json]  proof state at a committed ref
@@ -484,18 +485,21 @@ proof identity: slots, provider instances and limits do not change keys; changin
 whose bytes enter its key. Limits apply per `proof run`; separate invocations do not share
 capacity. Per-host locking across clones (design §4.11) remains a milestone Candidate.
 
-On macOS, after every task command ends, including completion, budget expiry and interruption,
-proof lists PIDs with `proc_listallpids`, reads their environments with
-`sysctl(KERN_PROCARGS2)`, and SIGKILLs processes carrying that command's
+On macOS and Linux, after every task command ends, including completion, budget expiry and
+interruption, proof enumerates processes and SIGKILLs those carrying that command's
 random, reserved `PROOF_TASK_ID` environment marker. It prints
 `killed <n> processes left by <task>` on stdout when the count is positive. Cleanup leaves the
 task outcome unchanged. The marker never enters keys or stored results. Providers receive no
-task marker: their detached resources live until `stop`. macOS hides other users' processes
-and some system or setuid descendants' environments; those processes can escape this cleanup.
-These native reads use Bun's built-in FFI and require macOS. There is no `ps` fallback.
-Unreadable or malformed per-PID replies are skipped because processes can exit or exec
-during a pass. Failed enumeration or failure to list and decode proof's own process
-exits 2 with a native process table diagnostic. Cleanup read failure prevents green publication.
+task marker: their detached resources live until `stop`. Both platforms can hide other users'
+and setuid descendants' environments; those processes can escape this cleanup.
+macOS uses Bun's built-in FFI: `proc_listallpids` and `sysctl(KERN_PROCARGS2)`. Unreadable or
+malformed per-PID replies are skipped for exit/exec races, preserving its native behaviour.
+Linux reads `/proc/<pid>/environ` as NUL-delimited entries and matches the entire marker entry.
+Processes that vanish mid-read and unreadable non-own environments are skipped. All other Linux
+read errors fail loudly. Neither backend runs `ps`. Failed enumeration or failure to read proof's
+own process exits 2 with a process table diagnostic; cleanup failure prevents green publication.
+Other platforms refuse before starting a command. OS and CPU do not enter keys automatically:
+a Linux green is reusable on a Mac unless the task declares a distinguishing dimension.
 A host-wide daemon a task starts and other tasks share (an `adb start-server`, say) inherits
 the marker and dies with the task that started it: start it from a provider without `stop` instead.
 
@@ -514,7 +518,8 @@ input bytes as usual.
 An optional `max-gb: 1` caps task RSS at one binary GB (2^30 bytes). It accepts positive
 whole numbers, has no default, and does not enter keys or change carry policy. A shared
 sampler runs once a second only while task commands run, reading parent, process group
-and resident bytes with one `proc_pidinfo(PROC_PIDTASKALLINFO)` call per PID. It spawns
+and resident bytes with `proc_pidinfo(PROC_PIDTASKALLINFO)` on macOS, or `/proc/<pid>/stat`
+and `VmRSS` in `/proc/<pid>/status` on Linux (kB converted to bytes). It spawns
 no subprocess. It sums process-group members and descendants and retains
 live tracked PIDs even after group changes or reparenting. Exceeding the cap takes the same
 SIGKILL, drain and marker cleanup path as timeout. The task records red, siblings continue,
@@ -526,7 +531,8 @@ Each executed task's result includes `; peak <n.n> GB; cores <n.n>` before diagn
 It describes the attempt whose log is printed, including on retries. It is the larger of
 the highest sampled total RSS and the child's `resourceUsage().maxRSS` in bytes (including
 waited grandchildren), so commands shorter than a sampling interval still report a peak.
-Proven, unreached and refused tasks have none. Use the printed peaks to choose caps.
+Peaks are printed, not stored, on every platform. Proven, unreached and refused tasks have none.
+Use the printed peaks to choose caps.
 Cores are that attempt's CPU seconds divided by its positive wall seconds, to one decimal.
 CPU covers the command and its waited descendants, excluding providers and Docker workloads
 outside that process tree. It measures CPU received, which may be below demand on a busy host.
@@ -1305,3 +1311,151 @@ tasks:
 Changing a reached `src/widget.py` selects `test-widget`; changing an unrelated module
 preserves its key. Root spellings are not separately hashed: the resulting selected
 files determine the key. Non-Python closure keys are unchanged.
+
+
+## Post
+
+```sh
+proof post --set s
+proof post --tasks a b --wait
+```
+
+Without a selector, `post` selects all declared tasks. `--set` and `--tasks` are alternatives;
+explicit IDs retain declaration order and repeats collapse. `--wait` may precede or follow
+the selector. Unknown tasks/sets and invalid options exit 2.
+
+Post requires a shared store enabled for the project, a clean tree (including untracked files),
+and HEAD contained in a remote-tracking branch. An ancestor is sufficient; no upstream is
+inferred and post does not fetch or push. A missing, excluded or unreachable shared store exits
+2 naming the cause, with no local fallback. Dirty/unpushed commits also exit 2 before posting.
+
+A task may declare `platforms: [darwin, linux]`: a nonempty, nonrepeating list drawn from those
+two names. It only controls worker eligibility. It adds nothing to the key, though selecting
+the declaration file still keys its bytes. Local `run` eligibility is unchanged. Each selected
+task without `platforms` prints `<task>: no platforms`; a proven platform task prints
+`<task>: already PROVEN`. Other tasks use the same keys as `plan --json`. An unchanged red is named as REFUSED
+and not posted without `--rerun-red <reason>`; eligible siblings still post, and the command
+exits 1 for any refusal. If any eligible task has no key, post exits 2 naming its existing decision
+reason before inserting any jobs.
+
+New requests print `posted job <id>: <task> key <key>`. An existing open job prints
+`already posted job <id>: <task> key <key>` and retains its original commit, platforms and
+poster. Open includes claimed jobs. At most one job is open per project/key; a terminal
+attempt permits another post while still unproven. Posting never executes a task.
+
+`--rerun-red <reason>` uses run's reason validation: one nonblank line, at most 200 Unicode
+code points. Invalid reasons exit 2 before inserts. For example:
+
+```sh
+proof post --rerun-red "retry after service recovery" --tasks a
+```
+
+The reason is stored on the job and supplied only to that task's ordinary eligibility and
+result metadata. Reposting with a reason updates an unclaimed open job; a claimed job prints
+`already claimed job <id>: <task>; rerun reason not applied` and exits 1 without changing it.
+
+Without `--wait`, successful posting exits 0. With it, post watches both newly posted and
+found-open jobs. Each completion prints once as
+`finished job <id>: <task> <green|red|incomplete> on <host>`. It exits 0 only when all watched
+jobs are green, 1 for any red/incomplete. An empty watched set exits 0 immediately. Every
+minute it prints `waiting: unclaimed <count> [<platforms>]; ...`, grouping by exact stored
+platform list. A both-platform job counts once; claimed and completed jobs are excluded.
+Missing watched rows or failed reads exit 2. SIGINT/SIGTERM exits 130/143 and leaves jobs
+posted, available for another waiter. The third lapsed lease finishes a job `incomplete` on
+its last claimant's host, so a waiter exits 1 even if no further worker starts. Voluntary
+returns do not count as lapses. Job outcomes do not create result or proof records.
+
+```sh
+proof status --ref HEAD
+```
+
+This remains the way to read proof state. Store write access is execution authority: whoever
+can write jobs can have workers run a repository's commands at a commit. Workers execute these requests through `proof work`.
+
+
+## Work
+
+Run in a worker-owned checkout of the project with the shared store configured:
+
+```sh
+proof work --once
+```
+
+The checkout must be clean, including staged and untracked files. Missing, excluded or
+unreachable sharing refuses startup with exit 2 before claiming. Each short atomic claim
+selects all open jobs of one eligible commit, earliest posting first, scoped to the project
+and this host's declared platform. Every grant has its own claim identity. Work renews all
+held claims every 20 seconds, including during checkout preparation, execution, provider
+teardown and reporting. After 90 seconds without renewal, a claim is open again to another
+worker. The third lapse finishes the job `incomplete`, naming the last claimant's host;
+voluntary returns do not count. Renewal uses store time. An unavailable renewal is reported
+once per outage and retried on the next tick while retaining the claim.
+
+Work fetches the posted SHA from configured remotes in Git order until one supplies it,
+checks it out detached without force, and leaves HEAD there. Fetch or checkout failure is
+an operational error. Dirt before a subsequent checkout also refuses it. It reloads the
+committed declarations and resets dimension evaluations once per batch. Unavailable or
+mismatching keys are named and returned without task/provider execution; execution checks
+the posted key again after provider startup. Returned jobs are excluded for this invocation.
+
+Before claiming, work reads only the root file for the project and worker declaration; it
+runs no generator or setup at startup. After checkout it validates that commit's project and
+prepares the checkout before reading includes or generated declarations. Configure only in
+the root `proof.yaml`:
+
+```yaml
+worker:
+  setup: bun install --frozen-lockfile
+  inputs: [package.json, bun.lock]
+```
+
+Setup runs in the checkout with the worker's environment. Its identity includes the command,
+the ordered pattern list and sorted selected tracked paths, modes and blob contents. Inputs
+must be a nonempty list of plain patterns and `!` negations. Projections and `$set` references
+are refused, as are any unmatched patterns or an empty final selection. `lint` validates the
+staged declaration through the same reader without executing setup.
+
+Only the latest successful identity is stored in the checkout's own Git directory, including
+for linked worktrees. Sharing `PROOF_STATE_DIR` never prepares a different checkout. Commits
+with the same identity skip setup; returning to an earlier identity after another preparation
+runs it again. Changes to ignored/unselected bytes do not change the identity. Setup outputs
+such as `node_modules` must stay ignored; checkout never cleans them. With no `worker`, no
+setup runs and the checkout must already supply its linked dependencies.
+
+For example, `setup: 'mkdir -p .prepared; cat dependency > .prepared/value; echo setup >> .prepared/count'`
+with `inputs: [dependency]` copies tracked dependency bytes before a generator can link
+`.prepared`. Repeated `proof work --once` invocations keep one count line until those bytes
+or the worker declaration change; ignore `.prepared/` in Git.
+
+Setup uses generator logging under `logs/<project>/generators/worker-setup` in the state
+directory. Success deletes the log. Failure retains combined stdout/stderr, exits 2 naming
+the log, returns every claimed job without a result, and runs no generator, provider or task.
+The previous success record is removed before an attempt, because a failed command may have
+partially replaced dependencies. Only successful execution and log finalization publish a
+new record atomically. The next start retries, including when returning to the old identity.
+Malformed or unreadable records fail loudly rather than skipping preparation.
+
+The ordinary run path owns sandboxes, host core budget, lanes, providers, logs and result
+publication. It executes only the posted task IDs. Ordinary eligibility applies: a newly
+PROVEN job finishes green naming its proving host; an unchanged red finishes red without
+execution unless its posted job carries a rerun reason. Each task supplies its own result; an aggregate run failure does not turn green
+siblings red. Green requires confirmation of an uncontested shared proof of the posted key.
+A stored green without a published proof, or any unshared/uncertain result, returns its job.
+Shared red and incomplete results finish with this host's name. Failed release retries on
+a reopened store within a thirty-second recovery window, then exits 2 naming held jobs if still unavailable.
+
+When another worker takes over, work prints a stderr line naming the job and saying
+`another worker took it over; its result stays an ordinary result`. It announces no finish
+or return for that claim. The late result follows ordinary publication, and only the current
+claim can finish the job. A takeover does not count toward the worker's exit status; it keeps
+working. SQL and transport failures outside the renewal retry remain operational errors.
+
+`--once` exits after no job it can take remains: 0 when all outcomes are green (including
+an empty queue, only key declines or takeovers), 1 for non-green or unconfirmed outcomes, 2 for
+operational failures. Without it, work polls for more jobs. Finished jobs print
+`finished job <id>: <task> <outcome> on <host>`; returned jobs stay open for another worker.
+
+
+SIGINT, SIGTERM and SIGHUP stop the claim loop and exit 130, 143 and 129 respectively.
+Active execution uses ordinary run cancellation and provider teardown before work releases
+unfinished claims. An idle worker prints `work: waiting for jobs` once per idle period.

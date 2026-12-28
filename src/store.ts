@@ -38,6 +38,7 @@ export class Store {
   private constructor(
     private readonly local: Backend,
     private readonly remote?: Backend,
+    private readonly requiredShared = false,
   ) {}
 
   static async diagnose(project: string) {
@@ -71,11 +72,15 @@ export class Store {
     };
   }
 
-  static async open(project: string) {
+  static async open(project: string, requiredShared = false, command = 'post') {
     const { url, excluded } = storeConfig(project);
+    if (requiredShared && (!url || excluded))
+      throw new Error(
+        `${command} requires a shared store${excluded ? `: ${excluded.split(';')[0]}` : ''}`,
+      );
     if (excluded) console.error(excluded);
     const local = sqlite();
-    const store = new Store(local, url === undefined ? undefined : postgres(url));
+    const store = new Store(local, url === undefined ? undefined : postgres(url), requiredShared);
     try {
       await initialize(local);
       if (store.remote) {
@@ -96,8 +101,13 @@ export class Store {
     }
   }
 
+  get shared() {
+    if (!this.remote || this.offline) throw new Error('shared store is unavailable');
+    return this.remote;
+  }
+
   private fallback(error: unknown) {
-    if (!(error instanceof UnreachableStore)) throw error;
+    if (this.requiredShared || !(error instanceof UnreachableStore)) throw error;
     this.offline = true;
     console.error(`store unreachable (${error.message}); using this machine's own proofs`);
   }
@@ -121,6 +131,16 @@ export class Store {
       }
     }
     return lookup(project, task, key, this.local.query, true);
+  }
+
+  async sharedProof(project: string, task: string, key: string) {
+    if (!this.remote || this.offline) return;
+    try {
+      const proof = await lookup(project, task, key, this.remote.query, false);
+      return proof && !proof.red_commit ? proof : undefined;
+    } catch (error) {
+      this.fallback(error);
+    }
   }
 
   async newestResult(project: string, task: string, key: string) {

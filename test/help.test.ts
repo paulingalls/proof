@@ -21,6 +21,8 @@ afterAll(() => {
 
 const usages: Record<string, string> = {
   check: 'usage: proof check <cases.yaml>',
+  post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--rerun-red <reason>]',
+  work: 'usage: proof work [--once]',
   plan: 'usage: proof plan [--since <ref>] [--set <name>] [--json]',
   record: 'usage: proof record <task> --outcome green|red|incomplete [--seconds N]',
   rekey: 'usage: proof rekey [--apply]',
@@ -44,6 +46,7 @@ const declared = {
     'tasks',
     'include',
     'generate',
+    'worker',
     'coverage',
     'exempt',
     'providers',
@@ -59,6 +62,7 @@ const declared = {
     'links',
     'needs',
     'sets',
+    'platforms',
     'lane',
     'dimensions',
     'keyed',
@@ -214,4 +218,11 @@ test('run help describes shared core admission at every job count', () => {
   expect(out).toContain('including --jobs 1');
   expect(out).not.toContain('Above 1, host CPU');
   expect(out).toContain('PROOF_CPUS');
+});
+
+test('work help describes preparation before generation and retry after failure', () => {
+  const help = repo.cli(['work', '--help']).out;
+  expect(help).toContain('worker.setup');
+  expect(help).toContain('before generated declarations');
+  expect(help).toContain('retry after failure');
 });

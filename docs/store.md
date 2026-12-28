@@ -71,7 +71,7 @@ uses the existing result-bound contest marker, rendered as `contested: red at <c
 a later clean local green replaces it. Offline clones cannot learn unseen deletions.
 `flakes` excludes manual history; `stats` excludes manual result rows from run counts.
 
-Nothing is queued, replayed, or uploaded on reconnect. Local proofs are never
+Local result sharing queues, replays and uploads nothing on reconnect. Local proofs are never
 copied to Postgres retroactively. A missed share costs another run. Without a
 Postgres configuration, `plan`, `run` and `record` print no replica or sharing diagnostics.
 
@@ -345,3 +345,73 @@ if retaining every shared result matters. Keep the old volume until verified.
 Starting empty is also valid: initialize a fresh volume, update clients, and run
 doctor. Lost cache history costs reruns, not correctness. Local results are never
 uploaded retroactively, including after a host move.
+
+
+## Shared job registry
+
+Opening a shared store adds `jobs` in place in the existing schema transaction. Schema
+version stays 2; schema-2 clients such as v0.14.1 can still read and record results using
+syntax they understand. Older parsers do not accept the new `platforms` declaration field.
+SQLite replicas hold no jobs. Result/proof publication remains in the existing tables;
+finishing a job alone does not publish a proof.
+
+The registry records a decimal-string identity, project, commit, task, content key, platform
+list (JSON text), poster host and ISO posted time. Nullable claim host/time, outcome,
+finishing host/time carry the worker lifecycle. Outcome is `green`, `red` or `incomplete`;
+terminal rows require finishing host and time, while open rows carry neither. Open means
+outcome is NULL, including claimed jobs. A unique partial index on project/key prevents
+concurrent posters creating a second open job. Existing rows retain their identity, commit,
+platforms and poster; terminal attempts do not prevent a later post.
+
+`post` uses the shared store directly and refuses missing/excluded configuration or failed
+initialization/proof reads instead of falling back. Its local replica still supplies the
+existing local-red veto during proof decisions. Jobs are never copied to SQLite, replayed
+or cancelled on interruption. Losing Postgres loses pending requests as well as proof history.
+
+Whoever can write to the store can have workers run a repository's commands at a commit.
+Store writers must be trusted with that authority. Workers extend this registry and
+publish proof through the existing result store.
+
+
+Workers claim a project's eligible commit batch under the existing backend's transaction
+lock, ordered by earliest posting. Nullable `claim_token` identifies each grant, including
+distinct jobs in the same batch or repeated grants on the same hostname. Finish, release
+and renewal require both the job ID and token while still open.
+Transactions end before execution starts. A release clears claim host, token, grant and renewal times;
+finishing records the per-task outcome and finishing host/time. An invocation remembers
+returned jobs so it cannot immediately reclaim them. Dimension values reset at each batch.
+
+Jobs use a required shared Store; execution opens its own ordinary Store so local fallback
+continues to retain results during an outage. A green result acknowledgement is insufficient:
+work confirms the uncontested proof in Postgres for the posted key. Unconfirmed results
+return their claims; confirmed shared incomplete results terminate as incomplete. Reused
+shared proofs name the proving host, while executed outcomes name the worker host. Release
+retries reopen the registry connection and never announce success while it is unavailable.
+
+Nullable `rerun_reason` carries the poster's explicit unchanged-red override. Its update
+and worker claims use the same project transaction lock, so an unclaimed job can gain a
+reason but a claimed job cannot silently lose or replace its worker's reason. Plain posting
+keeps the existing unique-index deduplication path. Migration checks columns before ALTER,
+so reopening an already migrated registry needs no table-exclusive migration lock.
+
+Nullable `renewed_at` (TIMESTAMPTZ) and nonnegative `lease_lapses` (INTEGER, default 0) are
+added idempotently without a schema-version change or timestamp backfill. `claimed_at`
+remains the grant time. Grant, renewal and expiry use Postgres time; a missing renewal time
+ages from `claimed_at::timestamptz`. Claims expire at age >= 90 seconds. The same conditional
+UPDATE runs before claiming a project batch and before reading watched jobs. It counts each
+lapse once, clears recoverable claims, and finishes the third lapse `incomplete` with the
+last claimant's host and a terminal timestamp. Exhaustion creates no result or proof.
+Voluntary returns do not increment the lapse count.
+
+The worker renews every held (ID, token) pair in one conditional UPDATE every 20 seconds.
+Renewal and finish share the ownership predicate: until expiry actually revokes its token,
+a holder can still renew or finish. Concurrent expiry rechecks the committed row, so it
+cannot reopen a renewed or replacement claim. Renewal shutdown awaits the in-flight query
+before closing or replacing the registry connection. Renewal outages are reported and
+retried; an unavailable store is not evidence that another worker owns the claim.
+
+Clean worker exit and handled SIGINT/SIGTERM/SIGHUP release unfinished owned claims after
+ordinary run teardown. Ownership loss from renewal, finish or release reports a takeover
+and removes that held identity without announcing a finish or return. It does not fail the
+worker or count toward its exit status. A late result is still published through the ordinary
+result store; the replacement alone can finish the job, once. SQL failures remain errors.

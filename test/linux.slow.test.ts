@@ -1,0 +1,91 @@
+import { expect, test } from 'bun:test';
+import { fixture, preloaded, task } from './support/jobs';
+
+for (const args of [[], ['--jobs', '1']])
+  test.skipIf(process.platform !== 'linux')(
+    `Linux summaries and reuse: ${args.join(' ') || 'default jobs'}`,
+    () => {
+      const f = fixture({ a: task('sleep 0.1'), b: task('sleep 0.1') });
+      const first = f.run(...args);
+      expect(first.code, first.err + first.out).toBe(0);
+      for (const id of ['a', 'b'])
+        expect(first.out).toMatch(
+          new RegExp(`green ${id}; proof published; peak \\d+\\.\\d GB; cores \\d+\\.\\d`),
+        );
+      expect(f.rows().map((row) => row.outcome)).toEqual(['green', 'green']);
+      const stats = f.repo.cli(['stats'], f.env);
+      expect(stats.code, stats.err).toBe(0);
+      for (const id of ['a', 'b'])
+        expect(stats.out).toMatch(new RegExp(`${id}: .*; cores \\d+\\.\\d`));
+      const second = f.run(...args);
+      expect(second.code, second.err).toBe(0);
+      for (const id of ['a', 'b']) expect(second.out).toContain(`PROVEN ${id}:`);
+      expect(f.rows()).toHaveLength(2);
+    },
+  );
+
+test.skipIf(process.platform !== 'linux')(
+  'unreadable own environment aborts after task without green',
+  async () => {
+    const f = fixture({ a: task('echo yes > scratch/started') });
+    const { child, output } = preloaded(
+      f,
+      `
+    import { mock } from 'bun:test';
+    const real = { ...(await import('node:fs')) };
+    mock.module('node:fs', () => ({ ...real, readFileSync(path, ...args) {
+      if (path === '/proc/' + process.pid + '/environ')
+        throw Object.assign(new Error('own environment denied'), { code: 'EACCES' });
+      return real.readFileSync(path, ...args);
+    } }));
+  `,
+    );
+    const code = await child.exited;
+    const [out, err] = await output;
+    expect(out).not.toContain('green a;');
+    expect(code).toBe(2);
+    expect(f.has('started')).toBe(true);
+    expect(err).toContain('process table');
+    expect(err).toContain('own process environment');
+    expect(f.rows().some((row) => row.outcome === 'green')).toBe(false);
+    expect(f.rows('proofs')).toHaveLength(0);
+  },
+);
+
+test.skipIf(process.platform !== 'linux')(
+  'proc exit races, protected environments and command delimiters allow execution',
+  async () => {
+    const f = fixture({ a: task('echo yes > scratch/started; sleep 1.2') });
+    const { child, output } = preloaded(
+      f,
+      `
+    import { mock } from 'bun:test';
+    const real = { ...(await import('node:fs')) };
+    mock.module('node:fs', () => ({ ...real,
+      readdirSync(path, ...args) {
+        const entries = real.readdirSync(path, ...args);
+        return path === '/proc' ? [...entries, '2147483646', '2147483647'] : entries;
+      },
+      readFileSync(path, ...args) {
+        if (path === '/proc/2147483646/environ')
+          throw Object.assign(new Error('protected'), { code: 'EACCES' });
+        if (path.startsWith('/proc/2147483647/'))
+          throw Object.assign(new Error('exited'), { code: 'ENOENT' });
+        if (path === '/proc/2147483646/stat') return '2147483646 (kernel) Z 0 1';
+        if (path === '/proc/2147483646/status') return 'Name: kernel\\n';
+        const value = real.readFileSync(path, ...args);
+        if (/^\\/proc\\/\\d+\\/stat$/.test(path))
+          return value.replace(/\\(.*\\)/, '(a command ) with ( spaces)');
+        return value;
+      },
+    }));
+  `,
+    );
+    expect(await child.exited).toBe(0);
+    const [out, err] = await output;
+    expect(err).toBe('');
+    expect(f.has('started')).toBe(true);
+    expect(out).toContain('green a; proof published; peak');
+    expect(f.rows()).toMatchObject([{ outcome: 'green' }]);
+  },
+);

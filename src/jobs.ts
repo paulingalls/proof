@@ -1,0 +1,199 @@
+import type { Backend, Outcome, Query } from './store';
+
+const leaseSeconds = 90;
+export const renewalMilliseconds = 20_000;
+
+export class LostClaim extends Error {
+  constructor(readonly id: string) {
+    super(`claim ownership lost for job ${id}`);
+  }
+}
+
+export type Job = {
+  id: string;
+  project: string;
+  commit: string;
+  task: string;
+  key: string;
+  platforms: string;
+  poster_host: string;
+  posted_at: string;
+  claim_host: string | null;
+  claimed_at: string | null;
+  claim_token: string | null;
+  renewed_at: string | null;
+  lease_lapses: number;
+  rerun_reason: string | null;
+  outcome: Outcome | null;
+  finishing_host: string | null;
+  finished_at: string | null;
+};
+
+export async function initializeJobs(query: Query) {
+  await query(`CREATE TABLE IF NOT EXISTS jobs (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project TEXT NOT NULL, "commit" TEXT NOT NULL, task TEXT NOT NULL, key TEXT NOT NULL,
+    platforms TEXT NOT NULL, poster_host TEXT NOT NULL, posted_at TEXT NOT NULL,
+    claim_host TEXT, claimed_at TEXT,
+    outcome TEXT CHECK (outcome IN ('green', 'red', 'incomplete')),
+    finishing_host TEXT, finished_at TEXT,
+    CHECK ((outcome IS NULL AND finishing_host IS NULL AND finished_at IS NULL) OR
+      (outcome IS NOT NULL AND finishing_host IS NOT NULL AND finished_at IS NOT NULL))
+  )`);
+  const existing = await query<{ column_name: string }>(
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'jobs'",
+  );
+  const additions = {
+    claim_token: 'TEXT',
+    rerun_reason: 'TEXT',
+    renewed_at: 'TIMESTAMPTZ',
+    lease_lapses: 'INTEGER NOT NULL DEFAULT 0 CHECK (lease_lapses >= 0)',
+  };
+  for (const [column, definition] of Object.entries(additions))
+    if (!existing.some((row) => row.column_name === column))
+      await query(`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS ${column} ${definition}`);
+  const index = await query(
+    "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'jobs_open_key'",
+  );
+  if (!index.length)
+    await query('CREATE UNIQUE INDEX jobs_open_key ON jobs (project, key) WHERE outcome IS NULL');
+}
+
+const columns =
+  'id::text AS id, project, "commit", task, key, platforms, poster_host, posted_at, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
+
+export class Jobs {
+  private readonly query: Query;
+  constructor(private readonly backend: Backend) {
+    this.query = backend.query;
+  }
+
+  async post(
+    project: string,
+    commit: string,
+    task: string,
+    key: string,
+    platforms: string[],
+    host: string,
+    rerunReason?: string,
+  ) {
+    const write = async (query: Query) => {
+      const [created] = await query<Job>(
+        `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (project, key) WHERE outcome IS NULL DO NOTHING RETURNING ${columns}`,
+        project,
+        commit,
+        task,
+        key,
+        JSON.stringify([...platforms].sort()),
+        host,
+        new Date().toISOString(),
+        rerunReason ?? null,
+      );
+      if (created) return { job: created, created: true, reasonApplied: true };
+      let [job] = await query<Job>(
+        `SELECT ${columns} FROM jobs WHERE project = ? AND key = ? AND outcome IS NULL`,
+        project,
+        key,
+      );
+      if (!job) throw new Error(`open job disappeared for task '${task}'`);
+      if (rerunReason !== undefined) {
+        if (job.claim_host || job.claim_token) return { job, created: false, reasonApplied: false };
+        [job] = await query<Job>(
+          `UPDATE jobs SET rerun_reason = ? WHERE id = ? AND outcome IS NULL
+         AND claim_host IS NULL AND claim_token IS NULL RETURNING ${columns}`,
+          rerunReason,
+          job.id,
+        );
+        if (!job) throw new Error(`open job changed for task '${task}'`);
+      }
+      return { job, created: false, reasonApplied: true };
+    };
+    return rerunReason === undefined
+      ? write(this.query)
+      : this.backend.transaction(JSON.stringify(['jobs', project]), write);
+  }
+
+  async claim(project: string, platform: string, host: string, declined: string[]) {
+    return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
+      await this.expire(query, 'project = ?', [project]);
+      // Bun encodes a jsonb-bound string as a JSON string; bind the serialized list as text.
+      const eligible = `project = ? AND outcome IS NULL AND claim_host IS NULL
+        AND claim_token IS NULL AND platforms::jsonb @> ?::text::jsonb
+        ${declined.length ? `AND id NOT IN (${declined.map(() => '?').join(', ')})` : ''}`;
+      const values = [project, JSON.stringify([platform]), ...declined];
+      const [oldest] = await query<{ commit: string }>(
+        `SELECT "commit" FROM jobs WHERE ${eligible}
+         GROUP BY "commit" ORDER BY MIN(posted_at), MIN(id) LIMIT 1`,
+        ...values,
+      );
+      if (!oldest) return [];
+      return query<Job>(
+        `UPDATE jobs SET claim_host = ?, claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = NULL
+         WHERE ${eligible} AND "commit" = ? RETURNING ${columns}`,
+        host,
+        ...values,
+        oldest.commit,
+      );
+    });
+  }
+
+  private async expire(query: Query, scope: string, values: string[]) {
+    await query(
+      `UPDATE jobs SET lease_lapses = lease_lapses + 1,
+       outcome = CASE WHEN lease_lapses >= 2 THEN 'incomplete' ELSE NULL END,
+       finishing_host = CASE WHEN lease_lapses >= 2 THEN claim_host ELSE NULL END,
+       finished_at = CASE WHEN lease_lapses >= 2 THEN clock_timestamp()::text ELSE NULL END,
+       claim_host = NULL, claim_token = NULL, claimed_at = NULL, renewed_at = NULL
+       WHERE ${scope} AND outcome IS NULL AND claim_token IS NOT NULL
+       AND coalesce(renewed_at, claimed_at::timestamptz)
+         <= clock_timestamp() - interval '${leaseSeconds} seconds'`,
+      ...values,
+    );
+  }
+
+  async renew(claims: [string, string][]) {
+    const rows = await this.query<{ id: string }>(
+      `UPDATE jobs SET renewed_at = clock_timestamp() WHERE outcome IS NULL
+       AND (${claims.map(() => '(id = ? AND claim_token = ?)').join(' OR ')})
+       RETURNING id::text AS id`,
+      ...claims.flat(),
+    );
+    return new Set(rows.map((row) => row.id));
+  }
+
+  async finish(id: string, token: string, outcome: Outcome, host: string) {
+    const rows = await this.query(
+      `UPDATE jobs SET outcome = ?, finishing_host = ?, finished_at = ?
+       WHERE id = ? AND claim_token = ? AND outcome IS NULL RETURNING id`,
+      outcome,
+      host,
+      new Date().toISOString(),
+      id,
+      token,
+    );
+    if (!rows.length) throw new LostClaim(id);
+  }
+
+  async release(id: string, token: string) {
+    const rows = await this.query(
+      `UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL, renewed_at = NULL
+       WHERE id = ? AND claim_token = ? AND outcome IS NULL RETURNING id`,
+      id,
+      token,
+    );
+    if (!rows.length) throw new LostClaim(id);
+  }
+
+  async read(ids: string[]) {
+    await this.expire(this.query, `id IN (${ids.map(() => '?').join(', ')})`, ids);
+    const rows = await this.query<Job>(
+      `SELECT ${columns} FROM jobs WHERE id IN (${ids.map(() => '?').join(', ')})`,
+      ...ids,
+    );
+    for (const id of ids)
+      if (!rows.some((job) => job.id === id)) throw new Error(`watched job ${id} is missing`);
+    return rows;
+  }
+}

@@ -1,11 +1,11 @@
 import { Capture, type LogIdentity } from './logs';
 import { signalProcess } from './process-signal';
-import { assertProcessTablePlatform, markedProcesses } from './process-table';
+import { assertProcessTablePlatform, groupAlive, markedProcesses } from './process-table';
 import { TaskMemories } from './task-memory';
 
 const originalParent = process.ppid;
 
-const signalGroup = (pid: number, signal: NodeJS.Signals | 0) => signalProcess(-pid, signal);
+const signalGroup = (pid: number, signal: NodeJS.Signals) => signalProcess(-pid, signal);
 
 function killMarkedProcesses(marker: string) {
   const killed: number[] = [];
@@ -132,13 +132,13 @@ export class RunProcesses {
       finishMemory = undefined;
       // A shell may exit before its foreground child has finished handling the signal.
       if (budgetKilled || (this.cancelled && (!stopping || this.hangupAt !== undefined)))
-        while (signalGroup(child.pid, 0)) await Bun.sleep(10);
+        while (groupAlive(child.pid)) await Bun.sleep(10);
       if (marker) {
         const count = killMarkedProcesses(marker);
         if (count) console.log(`killed ${count} processes left by ${identity?.task}`);
         // A member that dropped the marker would otherwise hold the run until it exits by itself.
         signalGroup(child.pid, 'SIGKILL');
-        while (signalGroup(child.pid, 0)) await Bun.sleep(10);
+        while (groupAlive(child.pid)) await Bun.sleep(10);
       }
       if (!usage) throw new Error(`resource usage unavailable for ${identity?.task ?? command}`);
       const cpuSeconds = Number(usage.cpuTime.total) / 1_000_000;
@@ -150,7 +150,7 @@ export class RunProcesses {
           signalGroup(child.pid, 'SIGKILL');
           await child.exited;
           if (marker) killMarkedProcesses(marker);
-          while (signalGroup(child.pid, 0)) await Bun.sleep(10);
+          while (groupAlive(child.pid)) await Bun.sleep(10);
         }
       } finally {
         finishMemory?.();

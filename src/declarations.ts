@@ -4,6 +4,7 @@ import pkg from '../package.json';
 import { type Generator, generate } from './generate';
 import { dirtyPaths, type RefTree } from './git';
 import { filePatterns, resolveDelivered, resolveUnkeyed } from './unkeyed';
+import { workerDeclaration } from './worker-setup';
 import { refuseDuplicateKeys } from './yaml-keys';
 
 export type Input =
@@ -28,6 +29,7 @@ export type Task = {
   links?: string[];
   needs?: string[];
   sets?: string[];
+  platforms?: ('darwin' | 'linux')[];
   lane?: string;
   carry?: boolean;
   timeout?: number;
@@ -149,6 +151,50 @@ function linkList(value: unknown, label: string): string[] {
   ].sort();
 }
 
+export function declarationDocument(source: string, context: string, root: boolean) {
+  let parsed: unknown;
+  try {
+    parsed = Bun.YAML.parse(source);
+    refuseDuplicateKeys(source);
+  } catch (error) {
+    throw new Error(`${context}: ${error}`);
+  }
+  const doc = mapping(parsed, context);
+  fields(
+    doc,
+    root
+      ? [
+          'worker',
+          'generate',
+          'version',
+          'project',
+          'inputs',
+          'tasks',
+          'include',
+          'coverage',
+          'exempt',
+          'providers',
+          'lanes',
+          'dimensions',
+          'unkeyed',
+          'super-only',
+          'delivered',
+        ]
+      : ['inputs', 'tasks', 'unkeyed', 'super-only', 'delivered', 'exempt'],
+    context,
+  );
+  return doc;
+}
+
+export function workerRoot(tree: RefTree) {
+  const context = `ref '${tree.ref}' proof.yaml`;
+  const doc = declarationDocument(tree.read('proof.yaml'), context, true);
+  if (doc.version !== 1) throw new Error(`${context}: version must be 1`);
+  const project = text(doc.project, `${context} project`);
+  const worker = 'worker' in doc ? workerDeclaration(doc.worker, tree, context) : undefined;
+  return { project, worker };
+}
+
 export function declarations(tree: RefTree, working = false) {
   const sets = new Map<string, Input[]>();
   const tasks = new Map<string, Task>();
@@ -163,36 +209,7 @@ export function declarations(tree: RefTree, working = false) {
     return load(working ? readFileSync(path, 'utf8') : tree.read(path), context, root);
   }
   function load(source: string, context: string, root: boolean) {
-    let parsed: unknown;
-    try {
-      parsed = Bun.YAML.parse(source);
-      refuseDuplicateKeys(source);
-    } catch (error) {
-      throw new Error(`${context}: ${error}`);
-    }
-    const doc = mapping(parsed, context);
-    fields(
-      doc,
-      root
-        ? [
-            'generate',
-            'version',
-            'project',
-            'inputs',
-            'tasks',
-            'include',
-            'coverage',
-            'exempt',
-            'providers',
-            'lanes',
-            'dimensions',
-            'unkeyed',
-            'super-only',
-            'delivered',
-          ]
-        : ['inputs', 'tasks', 'unkeyed', 'super-only', 'delivered', 'exempt'],
-      context,
-    );
+    const doc = declarationDocument(source, context, root);
     for (const [path, value] of Object.entries(
       mapping('exempt' in doc ? doc.exempt : {}, `${context} exempt`),
     )) {
@@ -210,6 +227,7 @@ export function declarations(tree: RefTree, working = false) {
     if (root) {
       if (doc.version !== 1) throw new Error(`${context}: version must be 1`);
       text(doc.project, `${context} project`);
+      if ('worker' in doc) workerDeclaration(doc.worker, tree, context);
     }
     for (const [name, value] of Object.entries(
       mapping('inputs' in doc ? doc.inputs : {}, `${context} inputs`),
@@ -235,6 +253,7 @@ export function declarations(tree: RefTree, working = false) {
           'links',
           'needs',
           'sets',
+          'platforms',
           'lane',
           'dimensions',
           'keyed',
@@ -263,6 +282,16 @@ export function declarations(tree: RefTree, working = false) {
           [...new Set(task.dimensions.map((name) => text(name, `${label} dimension name`)))].sort(),
         );
       }
+      if (
+        'platforms' in task &&
+        (!Array.isArray(task.platforms) ||
+          !task.platforms.length ||
+          task.platforms.some((name) => name !== 'darwin' && name !== 'linux') ||
+          new Set(task.platforms).size !== task.platforms.length)
+      )
+        throw new Error(
+          `${label}: platforms must be a nonempty list of darwin or linux without repeats`,
+        );
       let membership: string[] | undefined;
       if ('sets' in task) {
         if (!Array.isArray(task.sets)) throw new Error(`${label}: sets must be a list`);
@@ -308,6 +337,7 @@ export function declarations(tree: RefTree, working = false) {
         links,
         needs,
         sets: membership,
+        platforms: task.platforms as Task['platforms'],
         lane: 'lane' in task ? text(task.lane, `${label} lane`) : undefined,
       });
     }
@@ -458,8 +488,10 @@ export function dirtyDeclaration(dirty: string[], include: string | undefined) {
   );
 }
 
-export function selectTasks(tasks: Map<string, Task>, set?: string) {
-  if (set === undefined) return tasks;
+export function selectTasks(tasks: Map<string, Task>, set?: string, requested: string[] = []) {
+  for (const id of requested) if (!tasks.has(id)) throw new Error(`undeclared task '${id}'`);
+  if (set === undefined)
+    return requested.length ? new Map([...tasks].filter(([id]) => requested.includes(id))) : tasks;
   const known = [...new Set([...tasks.values()].flatMap((task) => task.sets ?? []))].sort();
   if (!known.includes(set))
     throw new Error(`unknown task set '${set}'; known sets: ${known.join(', ') || 'none'}`);

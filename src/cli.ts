@@ -17,18 +17,22 @@ import {
 import { invalidate } from './invalidate';
 import { lint } from './lint';
 import { plan, renderDecision } from './plan';
+import { post } from './post';
 import { record } from './record';
 import { rekey } from './rekey';
 import { run } from './run';
 import { stats } from './stats';
 import { status } from './status';
 import { why } from './why';
+import { work } from './work';
 
 const [command, ...args] = Bun.argv.slice(2);
 
 const commands = [
   'check',
   'plan',
+  'post',
+  'work',
   'record',
   'rekey',
   'lint',
@@ -65,7 +69,11 @@ if (command === '--version') {
     const top = Bun.spawnSync(['git', 'rev-parse', '--show-toplevel']);
     if (top.exitCode !== 0) throw new Error(top.stderr.toString().trim());
     process.chdir(top.stdout.toString().trim());
-    if (command === 'rekey') {
+    if (command === 'work') {
+      process.exitCode = await work(args);
+    } else if (command === 'post') {
+      process.exitCode = await post(args);
+    } else if (command === 'rekey') {
       await rekey(args);
     } else if (command === 'invalidate') {
       console.log(await invalidate(args));

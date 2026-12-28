@@ -1,0 +1,152 @@
+import { hostname } from 'node:os';
+import { declarations, selectTasks } from './declarations';
+import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
+import { Jobs } from './jobs';
+import { decide } from './plan';
+import { validateRerunReason } from './run-options';
+import { Store } from './store';
+
+export const postUsage =
+  'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--rerun-red <reason>]';
+
+export async function post(args: string[]) {
+  const wait = args.includes('--wait');
+  if (args.filter((arg) => arg === '--wait').length > 1) throw new Error(postUsage);
+  args = args.filter((arg) => arg !== '--wait');
+  let rerunReason: string | undefined;
+  const reasonAt = args.indexOf('--rerun-red');
+  if (reasonAt >= 0) {
+    const value = args[reasonAt + 1];
+    if (args.lastIndexOf('--rerun-red') !== reasonAt || !value || value.startsWith('-'))
+      throw new Error(postUsage);
+    validateRerunReason(value, postUsage);
+    rerunReason = value;
+    args.splice(reasonAt, 2);
+  }
+  let set: string | undefined;
+  let requested: string[] = [];
+  if (args[0] === '--set' && args.length === 2 && !args[1]?.startsWith('-')) set = args[1];
+  else if (
+    args[0] === '--tasks' &&
+    args.length > 1 &&
+    !args.slice(1).some((id) => id.startsWith('-'))
+  )
+    requested = args.slice(1);
+  else if (args.length) throw new Error(postUsage);
+  const dirty = dirtyPaths();
+  if (dirty.length) throw new Error(`post requires a clean tree: ${dirty.join(', ')}`);
+  const commit = resolveRef('HEAD');
+  if (!remoteContains(commit))
+    throw new Error(`post requires HEAD ${commit} contained in a remote-tracking branch`);
+  const tree = new RefTree(commit);
+  const document = declarations(tree);
+  const selected = selectTasks(document.tasks, set, requested);
+  const store = await Store.open(document.project, true);
+  try {
+    const jobs = new Jobs(store.shared);
+    let failed = false;
+    const eligible: { task: string; key: string; platforms: string[]; reason?: string }[] = [];
+    for (const [task, decl] of selected) {
+      if (!decl.platforms) {
+        console.log(`${task}: no platforms`);
+        continue;
+      }
+      const decision = await decide(
+        task,
+        decl,
+        tree,
+        [],
+        undefined,
+        document.project,
+        store,
+        undefined,
+        false,
+        undefined,
+        rerunReason,
+      );
+      if (decision.state === 'PROVEN') {
+        console.log(`${task}: already PROVEN`);
+        continue;
+      }
+      if (decision.state === 'REFUSED') {
+        console.log(`REFUSED ${task}: ${decision.reason}`);
+        failed = true;
+        continue;
+      }
+      if (!('key' in decision)) throw new Error(`${task}: ${decision.reason}`);
+      eligible.push({
+        task,
+        key: decision.key,
+        platforms: decl.platforms,
+        reason: 'rerunReason' in decision ? decision.rerunReason : undefined,
+      });
+    }
+    const ids: string[] = [];
+    for (const { task, key, platforms, reason } of eligible) {
+      const { job, created, reasonApplied } = await jobs.post(
+        document.project,
+        commit,
+        task,
+        key,
+        platforms,
+        hostname(),
+        reason,
+      );
+      if (!reasonApplied) {
+        console.log(`already claimed job ${job.id}: ${task}; rerun reason not applied`);
+        failed = true;
+        continue;
+      }
+      ids.push(job.id);
+      console.log(`${created ? 'posted' : 'already posted'} job ${job.id}: ${task} key ${job.key}`);
+    }
+    const status = wait && ids.length ? await waitForJobs(jobs, ids) : 0;
+    return status || (failed ? 1 : 0);
+  } finally {
+    await store.close();
+  }
+}
+
+async function waitForJobs(jobs: Jobs, ids: string[]) {
+  const reported = new Set<string>();
+  let failed = false;
+  let interrupted = 0;
+  const onInt = () => {
+    interrupted = 130;
+  };
+  const onTerm = () => {
+    interrupted = 143;
+  };
+  process.on('SIGINT', onInt);
+  process.on('SIGTERM', onTerm);
+  let progress = Date.now() + 60_000;
+  try {
+    while (!interrupted) {
+      const rows = await jobs.read(ids);
+      for (const job of rows) {
+        if (!job.outcome || reported.has(job.id)) continue;
+        console.log(`finished job ${job.id}: ${job.task} ${job.outcome} on ${job.finishing_host}`);
+        reported.add(job.id);
+        if (job.outcome !== 'green') failed = true;
+      }
+      if (reported.size === ids.length) return failed ? 1 : 0;
+      if (Date.now() >= progress) {
+        const groups = new Map<string, number>();
+        for (const job of rows) {
+          if (job.outcome || job.claim_host) continue;
+          const platforms = JSON.parse(job.platforms).join(', ');
+          groups.set(platforms, (groups.get(platforms) ?? 0) + 1);
+        }
+        console.log(
+          `waiting: unclaimed ${[...groups].map(([platforms, count]) => `${count} [${platforms}]`).join('; ') || '0'}`,
+        );
+        progress = Date.now() + 60_000;
+      }
+      await Bun.sleep(250);
+    }
+    return interrupted;
+  } finally {
+    process.off('SIGINT', onInt);
+    process.off('SIGTERM', onTerm);
+  }
+}

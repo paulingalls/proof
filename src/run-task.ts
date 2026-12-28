@@ -15,11 +15,14 @@ import type { Providers } from './providers';
 import { runAttempt } from './run-attempt';
 import type { RunProcesses } from './run-process';
 import { Sandbox } from './sandbox';
-import type { Store } from './store';
+import type { Sharing, Store } from './store';
 
 export type TaskResult = {
-  outcome: 'green' | 'red' | 'incomplete' | 'proven' | 'unreached' | 'refused';
+  outcome: 'green' | 'red' | 'incomplete' | 'proven' | 'unreached' | 'refused' | 'declined';
   notRecorded: boolean;
+  key?: string;
+  sharing?: Sharing;
+  proofHost?: string;
   quiet?: boolean;
   gaps?: string[];
 };
@@ -34,6 +37,7 @@ type Context = {
   strictInputs: boolean;
   since?: Since;
   rerunReason?: string;
+  expectedKey?: string;
   live: boolean;
   logFailed: () => void;
   staged: boolean;
@@ -63,6 +67,7 @@ export async function runTask(
     strictInputs,
     since,
     rerunReason,
+    expectedKey,
     live,
     logFailed,
     staged,
@@ -102,6 +107,13 @@ export async function runTask(
     since,
     rerunReason,
   );
+  const declined = () =>
+    expectedKey !== undefined && (!('key' in decision) || decision.key !== expectedKey);
+  const decline = (): TaskResult => {
+    console.log(`${id}: key differs from posted key; returning job`);
+    return { outcome: 'declined', notRecorded: true };
+  };
+  if (declined()) return decline();
   if (processes.cancelled && !providers.attempted(task.needs ?? [])) return;
   const printRevision = () => {
     const rendered = renderDecision(decision);
@@ -146,13 +158,15 @@ export async function runTask(
         since,
         rerunReason,
       );
+      if (declined()) return decline();
       printRevision();
     }
     const { tree, project, dirty, declaration } = view;
+    const decisionKey = 'key' in decision ? decision.key : undefined;
     if (decision.state === 'REFUSED') {
       summary.push(renderDecision(decision));
       fail();
-      return { outcome: 'refused', notRecorded: false };
+      return { outcome: 'refused', notRecorded: false, key: decisionKey };
     }
     if (decision.state === 'UNREACHED') {
       summary.push(renderDecision(decision));
@@ -162,7 +176,15 @@ export async function runTask(
       skipped(id);
       const quiet = renderDecision(decision) === initialPreview;
       if (!quiet) summary.push(`PROVEN ${id}: ${decision.reason}`);
-      return { outcome: 'proven', notRecorded: false, quiet };
+      const proof =
+        decisionKey === undefined ? undefined : await store.sharedProof(project, id, decisionKey);
+      return {
+        outcome: 'proven',
+        notRecorded: false,
+        quiet,
+        key: decisionKey,
+        proofHost: proof?.host,
+      };
     }
     let blocked =
       processes.cancelled ||
@@ -262,8 +284,9 @@ export async function runTask(
         ]),
       ];
       if (escapes.length) unpublished = [unpublished, ...escapes].filter(Boolean).join('; ');
+      let sharing: Sharing = 'local';
+      let proofHost: string | undefined;
       if (current.key !== undefined) {
-        let sharing = 'local';
         for (const recorded of flake ? [flake, result] : [result]) {
           const stored = await store.record(
             project,
@@ -287,6 +310,8 @@ export async function runTask(
           if (stored.deletedLocal) summary.push(`deleted proof local ${id} ${current.key}`);
           if (stored.deletedShared) summary.push(`deleted proof shared ${id} ${current.key}`);
         }
+        if (outcome === 'green' && !unpublished && sharing === 'shared')
+          proofHost = (await store.sharedProof(project, id, current.key))?.host;
         summary.push(
           `${outcome} ${id}${exhausted ? `; ${exhausted}` : unbuilt ? `; sandbox failed: ${unbuilt}` : unpublished ? `; no proof published: ${unpublished}` : outcome === 'green' ? '; proof published' : ''}${providerReason}${sharing === 'local' ? '' : `; ${sharing}`}${log}${decision.rerunReason === undefined ? '' : `; rerun of red: ${decision.rerunReason}`}`,
         );
@@ -294,7 +319,14 @@ export async function runTask(
         summary.push(
           `${outcome} ${id}; not recorded: ${current.reason}${exhausted ? `; ${exhausted}` : ''}${providerReason}${escapes.length ? `; ${escapes.join('; ')}` : ''}${log}${decision.rerunReason === undefined ? '' : `; rerun of red: ${decision.rerunReason}`}`,
         );
-      return { outcome, notRecorded: current.key === undefined, gaps };
+      return {
+        outcome,
+        notRecorded: current.key === undefined,
+        gaps,
+        key: current.key,
+        sharing,
+        proofHost,
+      };
     } finally {
       for (const sandbox of sandboxes) {
         try {
