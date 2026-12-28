@@ -117,6 +117,8 @@ export async function post(args: string[]) {
         identity: document.generatedIdentity,
         files: document.generated,
       });
+    // Taken before the jobs are visible: a minute counted from a later line could be signalled early.
+    const firstReport = Date.now() + 60_000;
     const posted = await jobs.post(
       document.project,
       commit,
@@ -145,14 +147,21 @@ export async function post(args: string[]) {
           console.log(`no live ${fresh ? 'fresh ' : ''}worker takes [${platforms.join(', ')}]`);
       }
     }
-    const status = wait && ids.length ? await waitForJobs(jobs, ids, document.project, kind) : 0;
+    const status =
+      wait && ids.length ? await waitForJobs(jobs, ids, document.project, kind, firstReport) : 0;
     return status || (failed ? 1 : 0);
   } finally {
     await store.close();
   }
 }
 
-async function waitForJobs(jobs: Jobs, ids: string[], project: string, kind: JobKind) {
+async function waitForJobs(
+  jobs: Jobs,
+  ids: string[],
+  project: string,
+  kind: JobKind,
+  firstReport: number,
+) {
   const reported = new Set<string>();
   let failed = false;
   let interrupted = 0;
@@ -164,7 +173,7 @@ async function waitForJobs(jobs: Jobs, ids: string[], project: string, kind: Job
   };
   process.on('SIGINT', onInt);
   process.on('SIGTERM', onTerm);
-  let progress = Date.now() + 60_000;
+  let progress = firstReport;
   try {
     while (!interrupted) {
       const rows = await jobs.read(ids);

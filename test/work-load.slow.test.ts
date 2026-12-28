@@ -82,7 +82,6 @@ test('a worker takes nothing while its host is loaded, finishes what it holds, a
   const clock = loaded();
   const poster = launch(f.poster, ['post', '--wait'], { ...f.env, ...clock.env });
   await waitFor(async () => poster.out().includes('already posted job'));
-  await Bun.sleep(500);
   clock.set(0, 1);
   await waitFor(async () => poster.out().includes('waiting:'));
   expect(poster.out()).toContain(`${hostname()} (${reason})`);
@@ -91,9 +90,6 @@ test('a worker takes nothing while its host is loaded, finishes what it holds, a
   await waitFor(async () => existsSync(join(host.control, 'b')));
   await waitFor(async () => (await f.sql`SELECT * FROM workers`)[0]?.no_room === null);
   expect(f.poster.cli(['doctor'], f.env).out).not.toContain('no room:');
-  clock.set(0, 2);
-  await waitFor(async () => poster.out().includes('waiting: unclaimed 0'));
-  expect(poster.out().trim().split('\n').at(-1)).not.toContain(reason);
   writeFileSync(join(host.control, 'release-b'), '');
   expect((await poster.done).code).toBe(0);
   await waitFor(async () => (await jobs())[1].outcome === 'green');

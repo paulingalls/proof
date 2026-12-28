@@ -319,6 +319,7 @@ test('waiting ordinary and fresh jobs report only their own live worker kind', a
   expect(f.poster.cli(['plan'], f.env).code).toBe(0);
   await f.sql`INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at, no_room)
     VALUES ('work', 'remote-host', ${process.platform}, 2, 0, 'test', clock_timestamp(), 'host is full'),
+    ('work', ${hostname()}, ${process.platform}, 2, 0, 'test', clock_timestamp(), 'own host full'),
     ('work', 'fresh:remote-host', ${`fresh:${process.platform}`}, 2, 0, 'test', clock_timestamp(), NULL)`;
   f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
   const minute = join(f.poster.path, '.git/minute');
@@ -328,13 +329,13 @@ test('waiting ordinary and fresh jobs report only their own live worker kind', a
   await waitFor(
     async () => ordinary.out().includes('posted job') && fresh.out().includes('posted job'),
   );
-  await Bun.sleep(500);
   writeFileSync(minute, '');
   await waitFor(
     async () => ordinary.out().includes('waiting:') && fresh.out().includes('waiting:'),
   );
   const line = (text: string) => text.split('\n').find((line) => line.startsWith('waiting:'));
   expect(line(ordinary.out())).toContain('remote-host (host is full)');
+  expect(line(ordinary.out())).not.toContain('own host full');
   expect(line(fresh.out())).not.toContain('remote-host');
   expect(line(fresh.out())).not.toContain('no live');
 });
