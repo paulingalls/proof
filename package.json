@@ -11,7 +11,7 @@
     "src"
   ],
   "engines": {
-    "bun": ">=1.4.4"
+    "bun": ">=1.5.0"
   },
   "scripts": {
     "lint": "biome check",
@@ -24,7 +24,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.15",
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.5.0",
     "lefthook": "2.2.2",
     "typescript": "^5.7.0",
     "proof-last": "git+https://github.com/paulingalls/proof.git#v0.14.1"

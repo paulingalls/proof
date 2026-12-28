@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   alive,
   fixture,
@@ -24,8 +26,9 @@ test('memory cap kills the leader and escaped child while a sibling finishes', a
     {},
     {
       'hold.ts': `
-      const b = Buffer.alloc(700 * 1024 * 1024, 1);
+      // Report first: the cap can kill both as soon as the second allocates.
       await Bun.write('scratch/' + (process.argv[2] || 'leader'), String(process.pid));
+      const b = Buffer.alloc(700 * 1024 * 1024, 1);
       if (!process.argv[2]) Bun.spawn([process.execPath, 'hold.ts', 'escaped'], {
         detached: true, stdio: ['ignore', 'ignore', 'ignore'],
       });
@@ -148,19 +151,24 @@ test('unsupported platform refuses before any task starts', async () => {
   }
 }, 20000);
 
-test('native resident bytes agree with ps for a stable task tree', async () => {
+test('native memory agrees with ps and footprint for a stable task tree', async () => {
   const f = fixture(
     { a: { ...task(`'${process.execPath}' hold.ts`), inputs: ['input', '*.ts'] } },
     {},
     {
       'hold.ts': `
       const allocation = Buffer.alloc(16 * 1024 * 1024, 1);
+      // Resident, but not this process's own memory: only resident size counts these pages.
+      const mapped = Bun.mmap('scratch/pages');
+      let sum = 0;
+      for (let i = 0; i < mapped.length; i += 4096) sum += mapped[i];
       if (!process.argv[2]) Bun.spawn([process.execPath, 'hold.ts', 'child']);
       await Bun.write('scratch/' + (process.argv[2] || 'leader'), String(process.pid));
-      setInterval(() => { if (allocation[0] !== 1) process.exit(3); }, 1000);
+      setInterval(() => { if (allocation[0] !== 1 || mapped[0] !== 1 || !sum) process.exit(3); }, 1000);
     `,
     },
   );
+  writeFileSync(join(f.repo.path, 'scratch/pages'), Buffer.alloc(64 * 1024 * 1024, 1));
   const { child } = spawn(f);
   try {
     await until(() => f.has('leader') && f.has('child'));
@@ -176,18 +184,22 @@ test('native resident bytes agree with ps for a stable task tree', async () => {
       .map((line) => line.trim().split(/\s+/).map(Number));
     expect(native).toHaveLength(2);
     expect(rows).toHaveLength(2);
+    const footprint = (pid: number) => {
+      const result = Bun.spawnSync(['/usr/bin/footprint', '-f', 'bytes', '-p', String(pid)]);
+      const bytes = result.stdout.toString().match(/phys_footprint: (\d+) B/)?.[1];
+      if (!bytes) throw new Error(`footprint: ${result.stdout}${result.stderr}`);
+      return Number(bytes);
+    };
     for (const [pid, parent, group, rss] of rows) {
       const row = native.find((row) => row.pid === pid);
       expect(row).toMatchObject({ pid, parent, group });
       if (!row) throw new Error(`native process table omitted task pid ${pid}`);
       expect(row.bytes).toBeGreaterThan(0);
-      // A steady Bun runtime can still move RSS between the native and ps snapshots.
-      expect(Math.abs(row.bytes - (rss as number) * 1024)).toBeLessThan(8 * 1024 * 1024);
+      const expected =
+        process.platform === 'darwin' ? footprint(pid as number) : (rss as number) * 1024;
+      // A steady Bun runtime can still move its memory between the two snapshots.
+      expect(Math.abs(row.bytes - expected)).toBeLessThan(8 * 1024 * 1024);
     }
-    const total = native.reduce((sum, row) => sum + row.bytes, 0);
-    expect(
-      Math.abs(total - rows.reduce((sum, row) => sum + (row[3] as number) * 1024, 0)),
-    ).toBeLessThan(16 * 1024 * 1024);
   } finally {
     await stop(child);
   }

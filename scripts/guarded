@@ -11,10 +11,11 @@ binaries (/bin/sh, /bin/sleep), so those are found only through a tracked
 ancestor; one whose parent exits within a poll can still escape. A pid is tracked
 only with its start time and forgotten once gone: macOS reuses pids within minutes
 here, and a remembered one would name, and kill, another project's process. On exit,
-timeout or when the tracked set's total RSS passes the cap, SIGKILLs every tracked
-process still alive. Exit: cmd's code; 124 timeout; 125 memory cap; 126 strays.
+timeout or when the tracked set's total memory passes the cap, SIGKILLs every tracked
+process still alive. cmd gets a temporary folder of its own, removed afterwards: `bun
+test` fires no exit event, and a killed test cleans up nothing. Exit: cmd's code; 124 timeout; 125 memory cap; 126 strays.
 """
-import os, secrets, signal, subprocess, sys, time
+import ctypes, os, re, secrets, shutil, signal, subprocess, sys, tempfile, time
 
 args = sys.argv[1:]
 timeout, max_gb = 300.0, 8.0
@@ -64,8 +65,36 @@ def follow(tracked, rows, marked):
     return {p: rows[p][2] for p in found}
 
 
+def memory(pid, rss):
+    """Bytes a process owns. On macOS resident size drops as its pages are compressed."""
+    if sys.platform != "darwin":
+        return rss * 1024
+    usage = (ctypes.c_uint64 * 12)()
+    return usage[9] if libproc.proc_pid_rusage(pid, 0, usage) == 0 else 0
+
+
+def remove(path):
+    try:
+        shutil.rmtree(path)
+    except OSError as error:
+        print(f"guarded: cannot remove {path}: {error}", file=sys.stderr)
+
+
+libproc = ctypes.CDLL("/usr/lib/libproc.dylib") if sys.platform == "darwin" else None
+# A guard that was itself killed left its folder; its pid is in the name.
+for entry in os.scandir(tempfile.gettempdir()):
+    if owner := re.fullmatch(r"proof-tests-(\d+)-\w+", entry.name):
+        try:
+            os.kill(int(owner[1]), 0)
+        except ProcessLookupError:
+            remove(entry.path)
+        except PermissionError:
+            pass
+scratch = tempfile.mkdtemp(prefix=f"proof-tests-{os.getpid()}-")
 child = subprocess.Popen(
-    cmd, start_new_session=True, env={**os.environ, marker.split("=")[0]: marker.split("=")[1]}
+    cmd,
+    start_new_session=True,
+    env={**os.environ, marker.split("=")[0]: marker.split("=")[1], "TMPDIR": scratch},
 )
 # Unreaped until poll() below, so its pid cannot be reused before the first table.
 tracked = {child.pid: table()[0][child.pid][2]}
@@ -73,7 +102,7 @@ start, code = time.monotonic(), None
 while True:
     rows, marked = table()
     tracked = follow(tracked, rows, marked)
-    rss_gb = sum(rows[p][1] for p in tracked) / 1024 / 1024
+    used_gb = sum(memory(p, rows[p][1]) for p in tracked) / 1024**3
     if (rc := child.poll()) is not None:
         code = rc
         break
@@ -81,8 +110,8 @@ while True:
         print(f"guarded: timeout after {timeout:.0f}s", file=sys.stderr)
         code = 124
         break
-    if rss_gb > max_gb:
-        print(f"guarded: tracked RSS {rss_gb:.1f} GB over {max_gb} GB", file=sys.stderr)
+    if used_gb > max_gb:
+        print(f"guarded: tracked memory {used_gb:.1f} GB over {max_gb} GB", file=sys.stderr)
         code = 125
         break
     time.sleep(0.25)
@@ -105,4 +134,5 @@ if strays and code == 0:
     code = 126
 elif strays:
     print(f"guarded: killed {len(strays)} tracked processes:\n{named}", file=sys.stderr)
+remove(scratch)
 sys.exit(code)

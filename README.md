@@ -81,7 +81,7 @@ of all test time.
 
 ## Install
 
-`proof` needs [Bun](https://bun.sh) 1.4.4 or later and git. It isn't published to npm; depend on the
+`proof` needs [Bun](https://bun.sh) 1.5.0 or later and git. It isn't published to npm; depend on the
 latest tagged release from GitHub:
 
 ```sh
@@ -153,6 +153,36 @@ at push or in CI.
 - **Check the setup**: `proof plan`, `proof why <task>`, `proof lint` (uncovered files, traced
   paths a negation drops), `proof check` (state what an edit should run; compare with proof's
   selection), and `proof run --fresh --strict-inputs` (reads the declarations miss).
+
+### Keeping a small change small
+
+If editing one file reruns most of your slow tests, the declarations are costing you what proof
+should save. This repository had that problem: every slow test runs the CLI, the CLI loads all of
+`src/`, so any edit reran all 76. What fixed it, and what did not:
+
+1. **Measure first.** For your last 30 or so merges, count the tasks each change selects. The files
+   that change often and are read by nearly every task are the ones to work on.
+2. **Give shared code representatives.** Put it in root `unkeyed` and list each file in `keyed` on
+   the few tests that check what that file does ([details](#declaring-tasks)). Here one changed
+   source file now reruns three slow tests on average and seven at most. Replayed over 35
+   merges, slow-test time fell from 824 to 253 minutes.
+3. **Choose by behavior, not by imports.** Good evidence is history: when a file changed, which
+   tests had to change or went red with it? Give the code everything passes through more
+   representatives than a leaf.
+4. **Keep the fast checks keyed on everything.** Unit tests, lint and typecheck keep the shared
+   files in `keyed`, so every edit still runs something at once.
+5. **Make a new file choose.** Generate the declarations from one map and fail on a file it does
+   not list, as [`scripts/generate-tasks.ts`](scripts/generate-tasks.ts) does.
+6. **Run everything fresh on a schedule.** Between fresh runs, a test that is not a representative
+   keeps an old green after a shared edit. That is the trade. `proof post --fresh` runs them all;
+   when it finds a miss, add that test as a representative.
+7. **One task per test file.** A red or an edited helper then reruns one file, and workers can
+   share the rest.
+8. **Do not wait for real time.** A run is never shorter than its longest test. Two of our longest
+   waited out a 90-second lease and a one-minute timer; they now move the clock instead.
+
+Narrowing inputs alone did little here: listing only the source each command loads would have
+saved 4%, because most changes touch code that most tests really load.
 
 ## Declaring tasks
 
@@ -641,7 +671,7 @@ folder until the reused pid exits.
 On macOS and Linux, proof also kills processes a task command left behind that escaped its
 process group (Playwright's `webServer`, for one); see [run output](docs/commands.md#provider-environment).
 macOS uses native process reads through Bun's built-in FFI. Linux reads parent and group from
-`/proc/<pid>/stat`, resident bytes from `status`, and task markers from `environ`; neither uses `ps`.
+`/proc/<pid>/stat`, resident and swapped bytes from `status`, and task markers from `environ`; neither uses `ps`.
 Processes that exit mid-read and unreadable non-own environments are skipped. Other users' and
 setuid descendants' environments may be hidden, letting those descendants escape marker cleanup.
 Failed enumeration, unreadable proof process data, and other Linux read errors fail loudly with
@@ -1049,7 +1079,7 @@ descendant on exit, timeout or memory cap. It is a repository script, not part o
 package: proof's own suite spawns many `proof run` processes against synthetic
 repositories, and one runaway sweep is enough to exhaust a shared machine.
 
-The Linux gate requires Docker and builds a local image from `oven/bun:1.4.4` with git and procps
+The Linux gate requires Docker and builds a local image from `oven/bun:1.5.0` with git and procps
 once, then runs as the image's non-root user with no network. Run it from the repository root:
 
 ```sh

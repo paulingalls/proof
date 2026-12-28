@@ -70,7 +70,10 @@ export function linuxMemoryRows(): MemoryRow[] {
       if (!/^VmRSS:/m.test(status) && pid !== process.pid) continue;
       failure(`/proc/${pid}/status`, 'cannot read resident bytes');
     }
-    const bytes = integer(rss[1], `/proc/${pid}/status`) * 1024;
+    // Swapped pages leave VmRSS but still belong to the task. Kernels without swap omit the line.
+    const swap = status.match(/^VmSwap:\s+(\d+) kB$/m)?.[1] ?? '0';
+    const bytes =
+      (integer(rss[1], `/proc/${pid}/status`) + integer(swap, `/proc/${pid}/status`)) * 1024;
     if (!Number.isSafeInteger(bytes)) failure(`/proc/${pid}/status`, 'invalid resident bytes');
     rows.push({ pid, parent: row.parent, group: row.group, bytes });
   }

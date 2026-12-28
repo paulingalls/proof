@@ -5,7 +5,12 @@ const out = process.env.PROOF_DECLARATIONS;
 if (!out) throw new Error('PROOF_DECLARATIONS is unset: run through proof');
 
 // Files a test reads without importing them.
-const reads: Record<string, string[]> = { doctor: ['docs/store.md'] };
+const clock = 'test/support/fast-clock.ts';
+const reads: Record<string, string[]> = {
+  doctor: ['docs/store.md'],
+  post: [clock],
+  'work-recovery': [clock],
+};
 
 // These start their own Postgres container on a port Docker picks, so any Mac with Docker can
 // run them. Not Linux: they have not run there.
@@ -16,6 +21,85 @@ const services = /support\/(postgres|work)'|\bdocker\b/i;
 const macCases = /process\.platform [!=]== 'darwin'/;
 const bothPlatforms = ['jobs', 'linux-unreaped', 'orphan', 'task-cores', 'task-memory', 'timeout'];
 
+// The slow tests that rerun when a source file changes: those that check what it does. Every
+// slow test runs the CLI, which loads all of src, so keying them on what they load reran all of
+// them for any edit. test-fast, lint and typecheck still rerun for every file, and the fresh run
+// executes everything. When a slow test catches what a file's tests here missed, add it.
+const represents: Record<string, string> = {
+  admission: 'admission task-cores',
+  'blob-pool': 'sandbox-pool sandbox-memory',
+  check: 'declarations',
+  cli: 'sets jobs',
+  config: 'postgres host-workers',
+  'core-budget': 'core-budget-lock core-budget-turns host-core-budget provider-cores work-room',
+  declarations: 'declarations generate lanes providers sets unkeyed',
+  dimensions: 'dimensions',
+  doctor: 'doctor workers',
+  dotenv: 'stack-identity',
+  flakes: 'flakes',
+  generate: 'generate generate-refusals generated-input',
+  git: 'staged since run-overhead why',
+  help: '',
+  host: 'host-workers workers',
+  imports: 'imports import-types workspaces closure-manifests',
+  invalidate: 'flakes',
+  'job-logs': 'job-logs',
+  jobs: 'work post work-recovery work-fresh work-room',
+  'key-parts': 'version-key closure-manifests why unkeyed',
+  key: 'carry generated-input version-key imports',
+  lanes: 'lanes lane-providers',
+  lint: 'generate',
+  logs: 'red-logs artifacts not-delivered provider-logs',
+  maestro: 'maestro',
+  memory: 'sandbox-memory',
+  plan: 'since contested plan-links sets',
+  post: 'post work-fresh',
+  postgres: 'postgres doctor replica',
+  'process-signal': 'orphan interrupt host-workers',
+  'process-table-linux': 'linux linux-unreaped',
+  'process-table': 'task-memory orphan reap',
+  'provider-inputs': 'providers build-wait',
+  'provider-records': 'provider-records',
+  providers:
+    'providers provider-records provider-wait provider-logs provider-env provider-times lane-providers build-wait',
+  python: 'python-imports',
+  record: 'contested',
+  rekey: 'rekey',
+  'run-admission': 'admission core-budget-lock core-budget-turns lanes provider-wait work-room',
+  'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
+  'run-options': 'jobs sets',
+  'run-process': 'interrupt jobs-interrupt orphan reap task-memory timeout',
+  'run-task': 'contested delivered fresh-run provider-wait strict-inputs',
+  run: 'contested fresh-run jobs provider-records providers rerun-red since strict-inputs',
+  sandbox: 'sandbox sandbox-cleanup sandbox-pool workspace-sandbox symlinked-links delivered',
+  scan: 'imports import-types',
+  scratch: 'provider-records reap sandbox-cleanup',
+  sqlite: 'core-budget-lock contested',
+  stats: 'stats',
+  status: '',
+  'store-proof': 'contested carry replica',
+  'store-schema': 'replica rerun-red stats why-postgres',
+  store: 'contested replica carry fresh-run stats store-list',
+  'task-memory': 'task-memory',
+  'task-options': 'declarations jobs',
+  timing: 'provider-times task-cores',
+  unkeyed: 'unkeyed super-only',
+  why: 'why why-postgres',
+  'worker-setup': 'work-setup',
+  work: 'work work-setup work-recovery work-fresh work-room workers',
+  workspaces: 'workspaces workspace-sandbox',
+  'yaml-keys': 'declarations host-workers',
+};
+const keyed = new Map<string, string[]>();
+for (const [name, tests] of Object.entries(represents))
+  for (const test of tests.split(' ').filter(Boolean))
+    keyed.set(test, [...(keyed.get(test) ?? []), `src/${name}.ts`]);
+for (const file of new Bun.Glob('src/**').scanSync('.')) {
+  const name = file.slice('src/'.length, -'.ts'.length);
+  if (represents[name] === undefined)
+    throw new Error(`${file}: name the slow tests that check it in scripts/generate-tasks.ts`);
+}
+
 const tasks: Record<string, unknown> = {};
 for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()) {
   const name = file.slice('test/'.length, -'.slow.test.ts'.length);
@@ -24,6 +108,7 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
   tasks[`slow:${name}`] = {
     run: `scripts/guarded --timeout 600 --max-gb 8 -- bun test --timeout=60000 ${file}`,
     links: ['node_modules'],
+    keyed: keyed.get(name) ?? [],
     inputs: [
       { 'imports-of': file },
       // Tests run the CLI as a child process, which no import shows.
@@ -37,6 +122,6 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
     platforms: mac || services.test(text) ? ['darwin'] : ['darwin', 'linux'],
   };
 }
-for (const name of [...Object.keys(reads), ...bothPlatforms])
+for (const name of [...Object.keys(reads), ...bothPlatforms, ...keyed.keys()])
   if (!tasks[`slow:${name}`]) throw new Error(`no slow test file for '${name}'`);
-await Bun.write(join(out, 'slow.yaml'), JSON.stringify({ tasks }, null, 2));
+await Bun.write(join(out, 'slow.yaml'), JSON.stringify({ unkeyed: ['src/**'], tasks }, null, 2));

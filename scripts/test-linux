@@ -4,7 +4,7 @@ import { realpathSync } from 'node:fs';
 // The Postgres fixture owns its lifecycle separately; this runner also reaps dead host owners.
 const runnerLabel = 'dev.proof.test-linux';
 const ownerLabel = 'dev.proof.owner-pid';
-const version = '1.4.4';
+const version = '1.5.0';
 const image = `proof-test-linux:${version}`;
 const name = `proof-linux-${process.pid}-${crypto.randomUUID()}`;
 // Without an init, PID 1 never reaps reparented task children: the ordinary Linux worker.
@@ -117,6 +117,13 @@ try {
   for (const id of await inventory()) {
     const found = await identity(id);
     if (!alive(found.owner)) await remove(id, found.owner);
+  }
+  // Moving to a new Bun leaves the image built for the last one.
+  const tags = await checked(['image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', 'proof-test-linux']);
+  for (const old of tags.split('\n').filter((tag) => tag && tag !== image)) {
+    // Refused while another checkout's container uses it; that image goes on a later run.
+    const removed = await docker(['image', 'rm', old]);
+    console.log(`test-linux: ${removed.code === 0 ? 'removed' : 'kept'} old image ${old}`);
   }
   const images = await checked(['image', 'ls', '-q', image]);
   if (!images)
