@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Postgres, waitFor } from './support/postgres';
-import { directory, gated, launch, setup, task, workProbe } from './support/work';
+import { directory, gated, launch, setup, task } from './support/work';
 
 const postgres = new Postgres();
 beforeAll(async () => {
@@ -191,39 +191,68 @@ test('a taken candidate costs no reservation and the next open job keeps the wor
   const f = await setup(
     postgres,
     {
-      a: task(gated(control, 'a'), { needs: ['p'] }),
-      b: task(gated(control, 'b')),
-      c: task(gated(control, 'c')),
-      holder: task(gated(control, 'holder'), { platforms: undefined }),
+      a: task(gated(control, 'a'), { needs: ['p'], 'container-gb': 3 }),
+      b: task(gated(control, 'b'), { 'container-gb': 2 }),
+      c: task(gated(control, 'c'), { 'container-gb': 1 }),
+      holder: task(gated(control, 'holder'), { platforms: undefined, 'container-gb': 1 }),
       competitor: task(gated(control, 'competitor'), { platforms: undefined }),
     },
-    { providers: { p: { start: `touch '${control}/provider'`, stop: 'true' } } },
+    {
+      worker: { setup: gated(control, 'prepare'), inputs: ['input'] },
+      providers: { p: { start: `touch '${control}/provider'`, stop: 'true' } },
+    },
   );
-  expect(f.post().code).toBe(0);
-  const env = { ...f.workerEnv, PROOF_CPUS: '1' };
+  expect(f.post('--tasks', 'a', 'b', 'c').code).toBe(0);
+  const env = { ...f.workerEnv, PROOF_CPUS: '1', PROOF_CONTAINER_GB: '10' };
   const has = (id: string) => existsSync(join(control, id));
   const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
   const holder = launch(f.poster, ['run', '--tasks', 'holder'], env);
   await waitFor(async () => has('holder'));
-  const probe = workProbe();
-  const worker = launch(f.worker, ['work', '--once'], { ...env, ...probe.env });
-  await waitFor(async () => probe.listed());
+  using cores = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
+  using containers = new Database(join(env.PROOF_STATE_DIR, 'container-memory.db'));
+  for (const db of [cores, containers]) db.exec('PRAGMA busy_timeout = 5000');
+  cores.exec(`CREATE TABLE audit (task TEXT, owner INTEGER);
+    CREATE TRIGGER audit_claim AFTER INSERT ON claims BEGIN
+      INSERT INTO audit VALUES (NEW.task, NEW.owner); END`);
+  containers.exec(`CREATE TABLE audit (gb REAL, owner INTEGER);
+    CREATE TRIGGER audit_insert AFTER INSERT ON reservations WHEN NEW.held = 1 BEGIN
+      INSERT INTO audit VALUES (NEW.gb, NEW.owner); END;
+    CREATE TRIGGER audit_update AFTER UPDATE ON reservations WHEN NEW.held = 1 BEGIN
+      INSERT INTO audit VALUES (NEW.gb, NEW.owner); END`);
+  const worker = launch(f.worker, ['work', '--once'], env);
+  const claims = () => cores.query('SELECT task FROM audit WHERE owner = ?').all(worker.child.pid);
+  const reservations = () =>
+    containers.query('SELECT gb FROM audit WHERE owner = ?').all(worker.child.pid);
+  await waitFor(async () => has('prepare'));
   await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = clock_timestamp() WHERE task = 'a'`;
-  probe.resume();
-  await waitFor(async () => worker.out().includes('holding'));
-  expect(probe.attempts()).not.toMatch(/(?:admit|claim) a\n/);
-  await waitFor(async () => probe.rechecking());
+  release('prepare');
+  await waitFor(async () => worker.out().includes('holding b'));
+  expect(claims()).toEqual([]);
+  expect(reservations()).not.toContainEqual({ gb: 3 });
   const competitor = launch(f.poster, ['run', '--tasks', 'competitor'], env);
   await waitFor(async () => competitor.out().includes('holding competitor'));
-  await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = clock_timestamp() WHERE task = 'b'`;
-  probe.clearAttempts();
-  probe.resumeRefresh();
-  await waitFor(async () => probe.attempts().includes('claim c'));
-  expect(probe.attempts()).not.toMatch(/(?:admit|claim) [ab]\n/);
-  expect(has('a') || has('provider')).toBe(false);
+  const observer = postgres.connect(f.env.PROOF_STORE);
+  await f.sql.begin(async (tx) => {
+    // Hold the registry transaction while the worker refreshes its eligibility snapshot.
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('["jobs","work"]', 0))`;
+    const [{ pid }] = await tx`SELECT pg_backend_pid() AS pid`;
+    await waitFor(async () => {
+      const [{ blocked }] = await observer`SELECT EXISTS (
+        SELECT 1 FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))
+      ) AS blocked`;
+      return blocked;
+    });
+    await tx`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = clock_timestamp() WHERE task = 'b'`;
+    containers.exec('DELETE FROM audit');
+  });
   release('holder');
   await waitFor(async () => has('c'));
   expect(has('competitor')).toBe(false);
+  expect(has('a') || has('b') || has('provider')).toBe(false);
+  expect(claims()).toEqual([{ task: 'c' }]);
+  expect(reservations()).toContainEqual({ gb: 1 });
+  expect(reservations()).not.toContainEqual({ gb: 2 });
+  expect(reservations()).not.toContainEqual({ gb: 3 });
   release('c');
   release('competitor');
   expect((await holder.done).code).toBe(0);
@@ -277,11 +306,21 @@ test('a run that loses its aged job at the claim goes on to its next open job', 
   const f = await setup(postgres, { a: task(gated(control, 'a')), b: task(gated(control, 'b')) });
   expect(f.post().code).toBe(0);
   await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()} WHERE task = 'a'`;
-  const probe = workProbe('claim');
-  const worker = launch(f.worker, ['work', '--once'], { ...f.workerEnv, ...probe.env });
-  await waitFor(async () => probe.claiming());
-  await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = clock_timestamp() WHERE task = 'a'`;
-  probe.resume();
+  const observer = postgres.connect(f.env.PROOF_STORE);
+  const worker = await f.sql.begin(async (tx) => {
+    await tx`SELECT id FROM jobs WHERE task = 'a' FOR UPDATE`;
+    const [{ pid }] = await tx`SELECT pg_backend_pid() AS pid`;
+    const worker = launch(f.worker, ['work', '--once'], f.workerEnv);
+    await waitFor(async () => {
+      const [{ blocked }] = await observer`SELECT EXISTS (
+        SELECT 1 FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))
+          AND query LIKE 'UPDATE jobs SET claim_host%'
+      ) AS blocked`;
+      return blocked;
+    });
+    await tx`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = clock_timestamp() WHERE task = 'a'`;
+    return worker;
+  });
   await waitFor(async () => existsSync(join(control, 'b')));
   writeFileSync(join(control, 'release-b'), '');
   expect((await worker.done).code).toBe(0);
