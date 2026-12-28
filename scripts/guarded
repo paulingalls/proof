@@ -36,9 +36,11 @@ marker = f"GUARDED_ID={secrets.token_hex(8)}"
 
 
 def table():
-    # -E appends each process's environment (visible for this user's processes only).
+    # Appends each process's environment (visible for this user's processes only):
+    # -E on macOS, a bare e on Linux, where -E is an error.
+    form = "-axEww" if sys.platform == "darwin" else "axeww"
     out = subprocess.run(
-        ["ps", "-axEww", "-o", "pid=,ppid=,rss=,lstart=,command="], capture_output=True, text=True
+        ["ps", form, "-o", "pid=,ppid=,rss=,lstart=,command="], stdout=subprocess.PIPE, text=True, check=True
     ).stdout
     rows, marked = {}, set()
     for line in out.splitlines():
