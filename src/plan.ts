@@ -61,10 +61,10 @@ export async function planTree(
     });
   const store = await Store.open(project);
   try {
-    const rows = [];
-    for (const [task, decl] of tasks)
-      rows.push(
-        await decide(
+    // Together: one waiting on the store after another takes minutes when it is far away.
+    const rows = await Promise.all(
+      [...tasks].map(([task, decl]) =>
+        decide(
           task,
           decl,
           tree,
@@ -76,7 +76,8 @@ export async function planTree(
           false,
           since,
         ),
-      );
+      ),
+    );
     if (summarize) {
       const today = localDay(new Date());
       const history = await store.history(project, today, today);

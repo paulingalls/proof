@@ -78,6 +78,8 @@ export class Store {
 
   private fallback(error: unknown) {
     if (this.requiredShared || !(error instanceof UnreachableStore)) throw error;
+    // Queries sent together fail together; one of them says so.
+    if (this.offline) return;
     this.offline = true;
     console.error(`store unreachable (${error.message}); using this machine's own proofs`);
   }
