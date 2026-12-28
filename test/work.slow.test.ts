@@ -414,7 +414,7 @@ for (const active of [false, true])
           active ? existsSync(join(control, 'ready')) : text.includes('waiting for jobs'),
         );
         child.kill(signal);
-        await exited(child);
+        await exited(child, done);
         expect((await done).code).toBe(code);
         expect(
           await f.sql`SELECT * FROM jobs WHERE outcome IS NULL AND claim_host IS NOT NULL`,

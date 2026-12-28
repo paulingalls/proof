@@ -193,7 +193,7 @@ YAML
     try {
       await waitFor(async () => existsSync(join(control, 'setup-ready')));
       child.kill('SIGTERM');
-      await exited(child);
+      await exited(child, done);
       const result = await done;
       expect(result.code, result.err + result.out).toBe(143);
       expect(await f.sql`SELECT claim_host, claim_token, outcome FROM jobs`).toEqual([

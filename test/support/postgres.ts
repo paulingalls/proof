@@ -274,11 +274,24 @@ export function watchOutput(
   ]).then(([code, out, err]) => ({ code, out, err }));
 }
 
-// A worker that outlives its signal is waiting on something; say what was still alive.
-export async function exited(child: { pid: number; exitCode: number | null }) {
+// A worker that outlives its signal is waiting on something; say what was still alive and
+// what it had printed. Its dead task's group can linger as zombies under launchd.
+export async function exited(
+  child: { pid: number; exitCode: number | null; kill(signal: 'SIGKILL'): void },
+  done: Promise<{ out: string; err: string }>,
+) {
   try {
     await waitFor(async () => child.exitCode !== null);
   } catch (error) {
-    throw new Error(`${(error as Error).message}; ${family(child.pid)}`);
+    const alive = family(child.pid);
+    const zombies = Bun.spawnSync(['/bin/ps', '-axo', 'pid=,ppid=,pgid=,stat=,etime=,command='])
+      .stdout.toString()
+      .split('\n')
+      .filter((line) => /^\s*\d+\s+1\s+\d+\s+\S*Z/.test(line));
+    child.kill('SIGKILL');
+    const { out, err } = await done;
+    throw new Error(
+      `${(error as Error).message}; ${alive}\nzombies under launchd:\n${zombies.join('\n')}\nstdout:\n${out}\nstderr:\n${err}`,
+    );
   }
 }
