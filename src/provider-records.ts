@@ -52,7 +52,8 @@ export function recordProvider(name: string, stop: string, slot?: number) {
 }
 
 export function removeProviderRecord(path: string | undefined) {
-  if (path) rmSync(path);
+  // A record may already be gone: recovery discards one whose checkout was removed.
+  if (path) rmSync(path, { force: true });
 }
 
 function readRecord(path: string): ProviderRecord | undefined {
@@ -98,8 +99,9 @@ export async function recoverProviders(processes: RunProcesses, project: string,
     const path = join(root, name);
     const record = readRecord(path);
     if (!record) continue;
+    if (signalProcess(record.pid, 0)) continue;
     const missing = missingCheckout(record.cwd);
-    if (!missing && (record.cwd !== cwd || signalProcess(record.pid, 0))) continue;
+    if (!missing && record.cwd !== cwd) continue;
     const claimed = join(root, `${match[1]}.claim-${process.pid}-${crypto.randomUUID()}.json`);
     try {
       renameSync(path, claimed);

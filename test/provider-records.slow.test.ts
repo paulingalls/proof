@@ -138,6 +138,7 @@ test('dead run is stopped before this run starts providers; normal and SIGTERM l
   const old = f.events().indexOf(`stop:${pid}:none`);
   expect(f.events()[old + 1]).toStartWith('start:');
   expect(recovered(next.out, pid)).toHaveLength(1);
+  expect(recovered(next.out, pid)[0]).toContain("provider 'stack'");
   expect(saved).toHaveLength(1);
   expect(JSON.parse(saved[0] ?? '{}')).toMatchObject({
     cwd: realpathSync(f.repo.path),
@@ -174,6 +175,11 @@ test('each killed lane instance is stopped with its own slot', async () => {
       .sort(),
   ).toEqual([`stop:${pid}:0`, `stop:${pid}:1`]);
   expect(recovered(next.out, pid)).toHaveLength(2);
+  expect(
+    recovered(next.out, pid)
+      .sort()
+      .map((line) => line.split(' dead run')[0]),
+  ).toEqual(["provider 'stack[0]'", "provider 'stack[1]'"]);
   expect(f.records()).toEqual([]);
 });
 
