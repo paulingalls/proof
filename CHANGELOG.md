@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.64.0
+
+- A worker in `host.yaml` can name daily quiet hours, `quiet: ['06:15-08:15']`. The host stops it
+  when they start and brings it back when they end, so a nightly that needs the machine to itself
+  no longer needs someone to take the worker down.
+
 ## 0.63.1
 
 - `run`, `plan`, `post` and `stats` read a long history once instead of once per task. With 102,000

@@ -151,6 +151,9 @@ test('validates the entire file before starting any worker', () => {
     [{ workers: { good: valid, bad: { path: b.path, env: [] } } }, 'mapping'],
     [{ workers: { good: valid, bad: { path: b.path, fresh: 'yes' } } }, 'fresh'],
     [{ workers: { good: valid, bad: { path: b.path, env: { 'BAD=KEY': '' } } } }, 'name'],
+    [{ workers: { good: valid, bad: { path: b.path, quiet: '06:15-08:15' } } }, 'quiet'],
+    [{ workers: { good: valid, bad: { path: b.path, quiet: ['6:15-24:00'] } } }, 'quiet'],
+    [{ workers: { good: valid, bad: { path: b.path, quiet: ['06:15-06:15'] } } }, 'quiet'],
   ];
   for (const [value, reason] of bad) {
     a.write(path, JSON.stringify(value));
@@ -275,6 +278,59 @@ test('restarts independently with capped backoff, runs a replaced install, reset
   await f.done;
   expect(f.text.out).toContain('[a] replacement');
   expect(f.text.err).toContain('[a] exit 0; restart in 1 seconds');
+});
+
+test('keeps a worker stopped in its quiet hours, signalling it once', async () => {
+  const a = repo();
+  const b = repo();
+  const time = join(a.path, '.git/time');
+  const runtime = clocked(`
+    const { readFileSync } = require('node:fs');
+    let last = '';
+    const at = (i) => Number((last = readFileSync(${JSON.stringify(time)}, 'utf8') || last).split(':')[i]);
+    Date.prototype.getHours = () => at(0);
+    Date.prototype.getMinutes = () => at(1);
+    const timeout = globalThis.setTimeout;
+    const interval = globalThis.setInterval;
+    globalThis.setTimeout = ((fn, ms, ...args) => timeout(fn, Number(ms) / 100, ...args));
+    globalThis.setInterval = ((fn, ms, ...args) => interval(fn, Number(ms) / 100, ...args));
+  `);
+  const stoppable = `${idle}
+    process.on('SIGTERM', () => {
+      console.log('stopping'); setTimeout(() => { console.log('clean'); process.exit(0); }, 400);
+    });`;
+  worker(a, stoppable);
+  worker(b, stoppable);
+  a.write('.git/time', '00:10');
+  const f = start(
+    a,
+    config(a, {
+      a: { path: a.path, quiet: ['23:30-00:15', '06:15-08:15'] },
+      b: { path: b.path },
+    }),
+    join(runtime.path, 'src/cli.ts'),
+    join(runtime.path, 'clock.ts'),
+  );
+  const count = (text: string) => f.text.out.split(text).length - 1;
+  const seen = (check: () => boolean) => until(check, () => JSON.stringify(f.text));
+  await seen(() => f.text.err.includes('[a] quiet until 00:15') && count('[b] ready') === 1);
+  expect(count('[a] ready')).toBe(0);
+  a.write('.git/time', '00:15');
+  await seen(() => count('[a] ready') === 1);
+  a.write('.git/time', '06:15');
+  await seen(() => f.text.err.includes('[a] exit 0; quiet until 08:15'));
+  expect(count('[a] stopping')).toBe(1);
+  await Bun.sleep(300);
+  expect(count('[a] ready')).toBe(1);
+  a.write('.git/time', '08:15');
+  await seen(() => count('[a] ready') === 2);
+  a.write('.git/time', '23:30');
+  await seen(() => count('[a] stopping') === 2);
+  f.child.kill('SIGTERM');
+  await f.done;
+  expect(count('[a] stopping')).toBe(2);
+  expect(count('[a] clean')).toBe(2);
+  expect(count('[b] ready')).toBe(1);
 });
 
 test('uses proof source before a decoy installed bin, with HOME fallback and XDG precedence', async () => {
