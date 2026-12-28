@@ -5,10 +5,16 @@ import type { Lanes } from './lanes';
 import type { currentTree } from './plan';
 import type { Providers } from './providers';
 import type { RunProcesses } from './run-process';
+import type { TaskResult } from './run-task';
 
 type Candidate = { index: number; id: string; lane?: string };
 
+export type Observation =
+  | { id: string; state: 'ready' | 'remote' }
+  | { id: string; state: 'done'; result: TaskResult };
+
 export interface ClaimSource {
+  observe?: () => Promise<Observation[]>;
   worker?: boolean;
   posted?: (id: string) => boolean;
   claim(
@@ -40,6 +46,8 @@ export async function dispatch({
   source,
   offline,
   dropped,
+  remoteCompleted,
+  demandChanged,
 }: {
   pending: Candidate[];
   admissions: Admissions;
@@ -57,17 +65,39 @@ export async function dispatch({
   source?: ClaimSource;
   offline: () => boolean;
   dropped: (id: string) => void;
+  remoteCompleted?: (id: string, result: TaskResult) => Promise<void>;
+  demandChanged?: (remote: Set<string>) => Promise<void>;
   fail: (error: unknown) => void;
   failed: () => boolean;
 }) {
   const { active, jobs, notify } = admissions;
   const jobCount = () => admissions.count();
   let starting: Promise<void> | undefined;
-  while (pending.length || active.size || starting) {
+  const watched = new Map<string, Candidate>();
+  while (pending.length || active.size || starting || watched.size) {
     admissions.listen();
     budget.pass();
     let held = false;
     try {
+      if (processes.cancelled) watched.clear();
+      else if (source?.observe) {
+        for (const event of await source.observe()) {
+          const at = pending.findIndex(({ id }) => id === event.id);
+          const candidate = at < 0 ? watched.get(event.id) : pending[at];
+          if (!candidate) continue;
+          if (event.state === 'remote') {
+            if (at >= 0) pending.splice(at, 1);
+            watched.set(event.id, candidate);
+          } else {
+            watched.delete(event.id);
+            if (event.state === 'done') {
+              if (at >= 0) pending.splice(at, 1);
+              await remoteCompleted?.(event.id, event.result);
+            } else if (at < 0) pending.push(candidate);
+          }
+        }
+        await demandChanged?.(new Set(watched.keys()));
+      }
       processes.memory.check();
       held = admissions.resumeReady(processes.cancelled);
     } catch (error) {
@@ -171,11 +201,19 @@ export async function dispatch({
               for (const { id } of pending.splice(0)) dropped(id);
               break;
             }
+            if (processes.cancelled && !source.worker) {
+              budget.release(entry.id);
+              active.delete(entry.index);
+              break;
+            }
             if (claim.state === 'taken' || processes.cancelled) {
               budget.release(entry.id);
               active.delete(entry.index);
               pending.splice(next, 1);
-              dropped(entry.id);
+              if (source.observe && !processes.cancelled) {
+                watched.set(entry.id, entry);
+                await demandChanged?.(new Set(watched.keys()));
+              } else dropped(entry.id);
               continue;
             }
             if (claim.state === 'claimed') rerunReason = claim.rerunReason;
@@ -194,12 +232,12 @@ export async function dispatch({
     } catch (error) {
       fail(error);
     }
-    if (!active.size && !starting && !gated) break;
+    if (!active.size && !starting && !gated && !watched.size) break;
     // Nothing notifies this loop when another run releases its claim, so only a held task
     // polls; a timer left pending would also keep a finished run alive until it fired.
     let poll: ReturnType<typeof setTimeout> | undefined;
     const polled =
-      gated || held
+      gated || held || source?.observe
         ? new Promise<void>((wake) => {
             poll = setTimeout(wake, 100);
           })

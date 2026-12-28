@@ -4,10 +4,11 @@ import { taskPrices } from './core-budget';
 import { heldClaims } from './held-claims';
 import { postingPublicKey } from './job-logs';
 import { type Job, Jobs } from './jobs';
+import { key } from './key';
 import type { currentTree, decide } from './plan';
-import { postingHead } from './post';
+import { postingHead, printJobOutcome } from './post';
 import { UnreachableStore } from './postgres';
-import type { ClaimSource } from './run-admission';
+import type { ClaimSource, Observation } from './run-admission';
 import type { TaskResult } from './run-task';
 import { localDay, type Store } from './store';
 
@@ -15,6 +16,8 @@ export async function prepareOffer(
   view: ReturnType<typeof currentTree>,
   decisions: Map<string, Awaited<ReturnType<typeof decide>>>,
   store: Store,
+  refresh: () => ReturnType<typeof currentTree>,
+  cancelled: () => boolean,
 ) {
   const { commit, problem } = postingHead();
   const config = storeConfig(view.project);
@@ -64,7 +67,9 @@ export async function prepareOffer(
     );
   } catch (error) {
     if (!(error instanceof UnreachableStore)) throw error;
-    console.error(`offer: nothing offered: ${error.message}`);
+    console.error(
+      `offer: nothing offered: posting unconfirmed (${error.message}); jobs may remain open`,
+    );
     return;
   }
   const byTask = new Map<string, Job>();
@@ -76,6 +81,15 @@ export async function prepareOffer(
     );
     byTask.set(job.task, job);
   }
+  let local = false;
+  function fallback(message: string) {
+    if (local) return;
+    local = true;
+    store.offline = true;
+    console.error(
+      `offer: store unavailable; running outstanding tasks here: ${message}; leaving held jobs ${[...claims.held.keys()].join(', ') || 'none'} and any unacknowledged claim to lease expiry`,
+    );
+  }
   const claims = heldClaims({
     registry: () => jobs,
     reopen: async () => {
@@ -84,16 +98,96 @@ export async function prepareOffer(
     tick: async () => {},
     fresh: false,
     verifyKey: true,
+    inactive: () => local,
+    unavailable: (error) => fallback(error.message),
     logs: (id) => view.tasks.get(id)?.logs,
     declined: () => {},
     failed: () => {},
   });
+  const waiting = new Map<string, string>();
+  function matches(job: Job) {
+    const current = refresh();
+    const task = current.tasks.get(job.task);
+    if (!task) throw new Error(`undeclared task '${job.task}'`);
+    return !current.declaration && key(job.task, task, current.tree, current.dirty).key === job.key;
+  }
   const source: ClaimSource = {
-    posted: (id) => byTask.has(id),
+    observe: async () => {
+      claims.check();
+      if (store.offline) fallback('this run has switched to local proofs');
+      const localEvents = (): Observation[] =>
+        [...byTask.values()]
+          .filter((job) => !claims.held.has(job.id))
+          .map((job) => ({ id: job.task, state: 'ready' }));
+      if (local) return localEvents();
+      const outstanding = [...byTask.values()].filter((job) => !claims.held.has(job.id));
+      if (!outstanding.length) return [];
+      let rows: Job[];
+      try {
+        rows = await jobs.read(outstanding.map(({ id }) => id));
+      } catch (error) {
+        if (!(error instanceof UnreachableStore)) throw error;
+        fallback(error.message);
+        return localEvents();
+      }
+      if (store.offline) {
+        fallback('this run has switched to local proofs');
+        return localEvents();
+      }
+      const events: Observation[] = [];
+      for (const job of rows) {
+        if (job.outcome) {
+          const proof =
+            job.outcome === 'green'
+              ? await store.sharedProof(view.project, job.task, job.key)
+              : undefined;
+          if (store.offline) {
+            fallback('this run has switched to local proofs');
+            return [...events, ...localEvents()];
+          }
+          byTask.delete(job.task);
+          if (!matches(job) || (job.outcome === 'green' && !proof)) {
+            console.log(`${job.task}: posted outcome does not prove the current key; running here`);
+            events.push({ id: job.task, state: 'ready' });
+          } else {
+            await printJobOutcome(job);
+            events.push({
+              id: job.task,
+              state: 'done',
+              result: { outcome: job.outcome, key: job.key, notRecorded: false },
+            });
+          }
+        } else if (job.claim_host) {
+          if (waiting.get(job.task) !== job.claim_token) {
+            console.log(`waiting for job ${job.id}: ${job.task} on ${job.claim_host}`);
+            waiting.set(job.task, job.claim_token as string);
+          }
+          events.push({ id: job.task, state: 'remote' });
+        } else {
+          waiting.delete(job.task);
+          events.push({ id: job.task, state: 'ready' });
+        }
+      }
+      return events;
+    },
+    posted: (id) => !local && byTask.has(id),
     claim: async (id) => {
+      if (store.offline) fallback('this run has switched to local proofs');
       const candidate = byTask.get(id);
-      if (!candidate) return { state: 'local' };
-      const job = await jobs.claim(view.project, undefined, hostname(), [], candidate.id);
+      if (local || !candidate) return { state: 'local' };
+      if (!matches(candidate)) {
+        byTask.delete(id);
+        console.log(`${id}: posted key changed; running here`);
+        return { state: 'local' };
+      }
+      let job: Job | undefined;
+      try {
+        job = await jobs.claim(view.project, undefined, hostname(), [], candidate.id);
+      } catch (error) {
+        if (!(error instanceof UnreachableStore)) throw error;
+        fallback(error.message);
+        return { state: 'local' };
+      }
       if (!job) return { state: 'taken' };
       claims.held.set(job.id, job.claim_token as string);
       byTask.set(id, job);
@@ -105,9 +199,13 @@ export async function prepareOffer(
     source,
     async completed(id: string, result: TaskResult) {
       const job = byTask.get(id);
-      if (job) await claims.complete(job, result);
+      if (store.offline) fallback('this run has switched to local proofs');
+      if (job) await claims.complete(job, cancelled() ? undefined : result);
       byTask.delete(id);
     },
-    close: () => claims.close(),
+    close: () => {
+      if (store.offline) fallback('this run has switched to local proofs');
+      return claims.close();
+    },
   };
 }

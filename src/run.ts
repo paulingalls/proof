@@ -196,7 +196,7 @@ export async function executeRun({
         );
     }
     if (offer) {
-      offering = await prepareOffer(selected, decisions, store);
+      offering = await prepareOffer(selected, decisions, store, refresh, () => processes.cancelled);
       source = offering?.source;
     }
     const today = localDay(new Date());
@@ -224,6 +224,27 @@ export async function executeRun({
     const pending = ids.map((id, index) => ({ index, id, lane: initial.tasks.get(id)?.lane }));
     const admissions = new Admissions(jobs, budget);
     let fatal: { error: unknown } | undefined;
+    let remote = new Set<string>();
+    async function stopProviders() {
+      if (processes.aborted) return;
+      await providers.stopExcept(
+        new Set(
+          [...unfinished]
+            .filter((id) => !remote.has(id))
+            .flatMap((id) => [...(runningNeeds.get(id) ?? selected.tasks.get(id)?.needs ?? [])]),
+        ),
+      );
+    }
+    async function complete(id: string, result: TaskResult) {
+      if (result.gaps?.length) gaps.set(id, result.gaps);
+      counts[result.outcome]++;
+      if (result.outcome !== 'incomplete') done++;
+      if (result.notRecorded) notRecorded++;
+      if (!result.quiet) console.log(`progress: ${done}/${total} done; ${tally()}; task ${id}`);
+      unfinished.delete(id);
+      runningNeeds.delete(id);
+      await stopProviders();
+    }
     async function execute(index: number, id: string, lane?: string, claimedReason?: string) {
       const taskSummary: string[] = [];
       summaries[index] = taskSummary;
@@ -268,23 +289,12 @@ export async function executeRun({
         if (result) {
           await completed?.(id, result);
           await offering?.completed(id, result);
-          if (result.gaps?.length) gaps.set(id, result.gaps);
-          counts[result.outcome]++;
-          if (result.outcome !== 'incomplete') done++;
-          if (result.notRecorded) notRecorded++;
-          if (!result.quiet) console.log(`progress: ${done}/${total} done; ${tally()}; task ${id}`);
+          await complete(id, result);
+        } else {
+          unfinished.delete(id);
+          runningNeeds.delete(id);
+          await stopProviders();
         }
-        unfinished.delete(id);
-        runningNeeds.delete(id);
-        if (processes.aborted) return;
-        const view = selected;
-        await providers.stopExcept(
-          new Set(
-            [...unfinished].flatMap((later) => [
-              ...(runningNeeds.get(later) ?? view.tasks.get(later)?.needs ?? []),
-            ]),
-          ),
-        );
       } catch (error) {
         fatal ??= { error };
         processes.abort();
@@ -293,6 +303,14 @@ export async function executeRun({
     await dispatch({
       pending,
       source,
+      remoteCompleted: async (id, result) => {
+        if (result.outcome !== 'green') failed = true;
+        await complete(id, result);
+      },
+      demandChanged: async (ids) => {
+        remote = ids;
+        await stopProviders();
+      },
       offline: () => store.offline,
       dropped: (id) => {
         unfinished.delete(id);
@@ -348,19 +366,21 @@ export async function executeRun({
     try {
       await providers.stopExcept(new Set());
       console.log([...summary, ...providers.failures()].join('\n'));
-      await store.close();
     } catch {
       /* Preserve the command failure. */
     }
     throw error;
   } finally {
-    await offering?.close();
-    budget?.close();
     try {
-      await store.close();
+      await offering?.close();
     } finally {
-      await pool.close();
-      processes.close();
+      budget?.close();
+      try {
+        await store.close();
+      } finally {
+        await pool.close();
+        processes.close();
+      }
     }
   }
 }

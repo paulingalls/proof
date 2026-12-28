@@ -63,11 +63,13 @@ export class Providers {
   }
 
   attemptedInstance(name: string, slot?: number) {
-    return this.attempts.get(name)?.has(this.instanceSlot(name, slot)) ?? false;
+    const attempt = this.attempts.get(name)?.get(this.instanceSlot(name, slot));
+    return attempt !== undefined && !attempt.stopped;
   }
 
   settled(name: string, slot?: number) {
-    return this.attempts.get(name)?.get(this.instanceSlot(name, slot))?.settled ?? false;
+    const attempt = this.attempts.get(name)?.get(this.instanceSlot(name, slot));
+    return attempt?.settled === true && !attempt.stopped;
   }
 
   startingUnlaned() {
@@ -84,7 +86,7 @@ export class Providers {
     slot = this.instanceSlot(name, slot);
     const instances = this.attempts.get(name) ?? new Map<number | undefined, Attempt>();
     const previous = instances.get(slot);
-    if (previous) return previous.starting;
+    if (previous && !previous.stopped) return previous.starting;
     const attempt: Attempt = {
       name,
       slot,

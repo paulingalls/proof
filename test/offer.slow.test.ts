@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { Postgres } from './support/postgres';
-import { directory, setup, task } from './support/work';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Postgres, waitFor } from './support/postgres';
+import { directory, gated, launch, setup, task } from './support/work';
 
 let postgres: Postgres;
 beforeAll(async () => {
@@ -117,4 +119,232 @@ test('offer preserves rerun reasons for posted and local-only reds', async () =>
     { task: 'a', rerun_reason: 'fixed externally' },
     { task: 'local', rerun_reason: 'fixed externally' },
   ]);
+});
+
+test('offer refills local room while a worker holds a sibling', async () => {
+  const control = directory();
+  const f = await setup(postgres, {
+    a: task(gated(control, 'a')),
+    b: task(gated(control, 'b')),
+    local: task(`echo hit >> '${control}/local'`, { platforms: undefined }),
+    c: task(gated(control, 'c')),
+    d: task(`echo hit >> '${control}/d'`),
+  });
+  expect(f.post('--tasks', 'b').code).toBe(0);
+  const worker = launch(f.worker, ['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '1' });
+  await waitFor(async () => existsSync(join(control, 'b')));
+  const offered = launch(f.poster, ['run', '--offer', '--jobs', '2'], {
+    ...f.env,
+    PROOF_CPUS: '2',
+  });
+  try {
+    await waitFor(
+      async () =>
+        existsSync(join(control, 'a')) &&
+        existsSync(join(control, 'local')) &&
+        existsSync(join(control, 'c')),
+    );
+    expect(offered.out()).toContain('waiting for job');
+    expect(offered.child.exitCode).toBe(null);
+    writeFileSync(join(control, 'release-c'), '');
+    await waitFor(async () => existsSync(join(control, 'd')));
+    expect(offered.child.exitCode).toBe(null);
+    await waitFor(
+      async () =>
+        (await f.sql`SELECT task FROM jobs WHERE task IN ('c', 'd') AND outcome = 'green'`)
+          .length === 2,
+    );
+    expect(
+      await f.sql`SELECT task FROM jobs WHERE claim_host IS NOT NULL AND outcome IS NULL ORDER BY task`,
+    ).toEqual([{ task: 'a' }, { task: 'b' }]);
+  } finally {
+    for (const id of ['a', 'b', 'c']) writeFileSync(join(control, `release-${id}`), '');
+  }
+  expect((await worker.done).code).toBe(0);
+  const result = await offered.done;
+  expect(result.code, result.out + result.err).toBe(0);
+  expect(result.out).toContain('summary: green 5');
+  for (const id of ['a', 'b', 'local', 'c', 'd'])
+    expect(readFileSync(join(control, id), 'utf8')).toBe('hit\n');
+  expect(await f.sql`SELECT task FROM results ORDER BY task`).toEqual(
+    ['a', 'b', 'c', 'd', 'local'].map((task) => ({ task })),
+  );
+  expect(await f.sql`SELECT task, outcome FROM jobs ORDER BY task`).toEqual(
+    ['a', 'b', 'c', 'd'].map((task) => ({ task, outcome: 'green' })),
+  );
+});
+
+test('offer counts remote green red and incomplete once and prints its private red tail', async () => {
+  const control = directory();
+  const f = await setup(postgres, {
+    blocker: task(gated(control, 'blocker'), { platforms: undefined }),
+    green: task('echo remote-green'),
+    red: task('echo distinctive-remote-red; exit 1'),
+    incomplete: task('echo must-not-run'),
+  });
+  expect(f.post('--tasks', 'incomplete').code).toBe(0);
+  const [existing] =
+    await f.sql`UPDATE jobs SET claim_host = 'foreign-host', claim_token = 'foreign-token', claimed_at = clock_timestamp()::text, lease_lapses = 2 RETURNING id::text AS id`;
+  const offered = launch(f.poster, ['run', '--offer', '--jobs', '1'], {
+    ...f.env,
+    PROOF_CPUS: '1',
+  });
+  await waitFor(
+    async () => existsSync(join(control, 'blocker')) && offered.out().includes('posted job'),
+  );
+  const worker = launch(f.worker, ['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '2' });
+  try {
+    await waitFor(async () => worker.child.exitCode !== null);
+    expect((await worker.done).code).toBe(1);
+    await waitFor(async () => offered.out().includes('distinctive-remote-red'));
+    expect(offered.out()).toContain('on foreign-host');
+    expect(offered.child.exitCode).toBe(null);
+    await f.sql`UPDATE jobs SET claimed_at = (clock_timestamp() - interval '91 seconds')::text WHERE task = 'incomplete'`;
+    await waitFor(async () => offered.out().includes('incomplete on foreign-host'));
+  } finally {
+    writeFileSync(join(control, 'release-blocker'), '');
+  }
+  const result = await offered.done;
+  expect(result.code, result.out + result.err).toBe(1);
+  expect(result.out).toContain('summary: green 2, red 1, incomplete 1');
+  expect(result.out.match(/finished job/g)).toHaveLength(3);
+  expect(result.out).not.toContain('must-not-run');
+  expect(await f.sql`SELECT id::text AS id FROM jobs WHERE task = 'incomplete'`).toEqual([
+    { id: existing.id },
+  ]);
+  expect(await f.sql`SELECT task FROM results ORDER BY task`).toEqual([
+    { task: 'blocker' },
+    { task: 'green' },
+    { task: 'red' },
+  ]);
+});
+
+for (const lane of [false, true]) {
+  test(`offer provider demand excludes remote dependents and restarts on return; lane=${lane}`, async () => {
+    const control = directory();
+    const extra = { needs: ['p'], ...(lane ? { lane: 'x' } : {}) };
+    const f = await setup(
+      postgres,
+      {
+        local: task(gated(control, 'local'), { ...extra, platforms: undefined }),
+        sibling: task(gated(control, 'sibling'), extra),
+        remote: task(gated(control, 'remote'), extra),
+        free: task(`touch '${control}/free'`, { platforms: undefined }),
+      },
+      {
+        ...(lane ? { lanes: { x: 2 } } : {}),
+        providers: {
+          p: {
+            start: `echo start >> '${control}/provider'; while [ ! -f '${control}/ready' ]; do sleep 0.05; done`,
+            stop: `echo stop >> '${control}/provider'`,
+          },
+        },
+      },
+    );
+    expect(f.post('--tasks', 'remote').code).toBe(0);
+    await f.sql`UPDATE jobs SET claim_host = 'remote-host', claim_token = 'remote-token', claimed_at = clock_timestamp()::text`;
+    const offered = launch(f.poster, ['run', '--offer', '--jobs', '3'], {
+      ...f.env,
+      PROOF_CPUS: '3',
+    });
+    try {
+      await waitFor(
+        async () => existsSync(join(control, 'provider')) && existsSync(join(control, 'free')),
+      );
+      expect(existsSync(join(control, 'remote'))).toBe(false);
+      expect(await f.sql`SELECT claim_token FROM jobs WHERE task = 'sibling'`).toEqual([
+        { claim_token: null },
+      ]);
+      writeFileSync(join(control, 'ready'), '');
+      await waitFor(
+        async () => existsSync(join(control, 'local')) && existsSync(join(control, 'sibling')),
+      );
+      expect(readFileSync(join(control, 'provider'), 'utf8')).toBe('start\n');
+      for (const id of ['local', 'sibling']) writeFileSync(join(control, `release-${id}`), '');
+      await waitFor(async () => readFileSync(join(control, 'provider'), 'utf8').includes('stop'));
+      expect(offered.child.exitCode).toBe(null);
+      await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL WHERE task = 'remote'`;
+      await waitFor(async () => existsSync(join(control, 'remote')));
+      expect(readFileSync(join(control, 'provider'), 'utf8')).toBe('start\nstop\nstart\n');
+    } finally {
+      for (const id of ['local', 'sibling', 'remote'])
+        writeFileSync(join(control, `release-${id}`), '');
+      writeFileSync(join(control, 'ready'), '');
+    }
+    const result = await offered.done;
+    expect(result.code, result.out + result.err).toBe(0);
+    expect(result.out).toContain('summary: green 4');
+    expect(readFileSync(join(control, 'provider'), 'utf8')).toBe('start\nstop\nstart\nstop\n');
+  });
+}
+
+test('provider edits run the new identity without closing the old offered job green', async () => {
+  const f = await setup(
+    postgres,
+    { a: task('cat input', { needs: ['p'] }) },
+    {
+      providers: {
+        p: {
+          start: `echo new > input; git add input; git commit -qm changed; bun --no-env-file '${new URL('../src/cli.ts', import.meta.url).pathname}' record a --outcome green`,
+        },
+      },
+    },
+  );
+  f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
+  const result = f.poster.cli(['run', '--offer'], f.env);
+  expect(result.code, result.out + result.err).toBe(0);
+  expect(result.out).toContain('PROVEN a');
+  const [job] = await f.sql`SELECT key, outcome, claim_token FROM jobs`;
+  expect(job.outcome).toBe(null);
+  expect(job.claim_token).toBe(null);
+  const [proof] = await f.sql`SELECT key FROM proofs`;
+  expect(proof.key).not.toBe(job.key);
+});
+
+test('a remote proof of the posted key does not finish a selection whose key changed', async () => {
+  const control = directory();
+  const f = await setup(
+    postgres,
+    {
+      a: task(`cat input >> '${control}/values'; ${gated(control, 'a')}`),
+      edit: task('true', { needs: ['p'], platforms: undefined }),
+    },
+    {
+      providers: {
+        p: {
+          start: `echo new > input; git add input; git commit -qm changed; touch '${control}/edited'`,
+        },
+      },
+    },
+  );
+  expect(f.post('--tasks', 'a').code).toBe(0);
+  const worker = launch(f.worker, ['work', '--once'], f.workerEnv);
+  await waitFor(async () => existsSync(join(control, 'a')));
+  const offered = launch(f.poster, ['run', '--offer'], f.env);
+  try {
+    await waitFor(
+      async () => existsSync(join(control, 'edited')) && offered.out().includes('waiting for job'),
+    );
+  } finally {
+    writeFileSync(join(control, 'release-a'), '');
+  }
+  expect((await worker.done).code).toBe(0);
+  const result = await offered.done;
+  expect(result.code, result.out + result.err).toBe(0);
+  expect(readFileSync(join(control, 'a'), 'utf8')).toBe('hit\nhit\n');
+  expect(readFileSync(join(control, 'values'), 'utf8')).toBe('oldnew\n');
+  expect(result.out).toContain('posted outcome does not prove the current key');
+  expect(result.out).toContain('summary: green 2');
+  expect(await f.sql`SELECT key FROM results WHERE task = 'a'`).toHaveLength(2);
+});
+
+test('a keyless RUN is explained and runs locally without being posted', async () => {
+  const f = await setup(postgres, { a: task('echo keyless-run', { inputs: ['missing'] }) });
+  f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
+  const result = f.poster.cli(['run', '--offer'], f.env);
+  expect(result.code, result.out + result.err).toBe(0);
+  expect(result.out).toContain('a: not offered: undecidable:');
+  expect(result.out).toContain('keyless-run');
+  expect(result.out).toContain('not recorded 1');
+  expect(await f.sql`SELECT id FROM jobs`).toHaveLength(0);
 });

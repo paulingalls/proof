@@ -1,0 +1,182 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Postgres, waitFor } from './support/postgres';
+import { directory, gated, launch, setup, task } from './support/work';
+
+let postgres: Postgres;
+beforeAll(async () => {
+  postgres = await new Postgres(true).start();
+}, 180_000);
+afterAll(async () => {
+  await postgres?.close();
+});
+
+for (const transition of ['released', 'expired']) {
+  test(`offer takes a ${transition} remote job`, async () => {
+    const control = directory();
+    const f = await setup(postgres, { a: task(`echo hit >> '${control}/a'`) });
+    expect(f.post().code).toBe(0);
+    await f.sql`UPDATE jobs SET claim_host = 'foreign-host', claim_token = 'foreign-token', claimed_at = clock_timestamp()::text`;
+    const offered = launch(f.poster, ['run', '--offer'], f.env);
+    await waitFor(async () => offered.out().includes('waiting for job'));
+    expect(offered.child.exitCode).toBe(null);
+    if (transition === 'released')
+      await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL`;
+    else
+      await f.sql`UPDATE jobs SET claimed_at = (clock_timestamp() - interval '91 seconds')::text`;
+    const result = await offered.done;
+    expect(result.code, result.out + result.err).toBe(0);
+    expect(readFileSync(join(control, 'a'), 'utf8')).toBe('hit\n');
+    const [job] = await f.sql`SELECT outcome, claim_token FROM jobs`;
+    expect(job.outcome).toBe('green');
+    expect(job.claim_token).not.toBe('foreign-token');
+  });
+}
+
+for (const active of [false, true]) {
+  for (const [signal, status] of [
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ] as const) {
+    test(`offer returns its own claims on ${signal}; active=${active}`, async () => {
+      const control = directory();
+      const f = await setup(
+        postgres,
+        {
+          a: task(`touch '${control}/ready'; exec sleep 100`, { needs: ['p'] }),
+          remote: task('echo must-not-run'),
+        },
+        { providers: { p: { start: 'true', stop: `touch '${control}/stopped'` } } },
+      );
+      expect(f.post('--tasks', 'remote').code).toBe(0);
+      await f.sql`UPDATE jobs SET claim_host = 'foreign-host', claim_token = 'foreign-token', claimed_at = clock_timestamp()::text`;
+      const offered = launch(
+        f.poster,
+        ['run', '--offer', ...(active ? [] : ['--tasks', 'remote'])],
+        f.env,
+      );
+      await waitFor(
+        async () =>
+          offered.out().includes('waiting for job') &&
+          (!active || existsSync(join(control, 'ready'))),
+      );
+      offered.child.kill(signal);
+      await waitFor(async () => offered.child.exitCode !== null);
+      const result = await offered.done;
+      expect(result.code, result.out + result.err).toBe(status);
+      expect(result.out).not.toContain('must-not-run');
+      expect(await f.sql`SELECT claim_token, outcome FROM jobs WHERE task = 'remote'`).toEqual([
+        { claim_token: 'foreign-token', outcome: null },
+      ]);
+      if (active) {
+        expect(existsSync(join(control, 'stopped'))).toBe(true);
+        expect(await f.sql`SELECT claim_token, outcome FROM jobs WHERE task = 'a'`).toEqual([
+          { claim_token: null, outcome: null },
+        ]);
+      }
+    });
+  }
+}
+
+test('offer returns a late acknowledged claim after interruption', async () => {
+  const control = directory();
+  const f = await setup(postgres, { a: task(`touch '${control}/must-not-run'`) });
+  expect(f.post().code).toBe(0);
+  await f.sql.unsafe(`CREATE FUNCTION slow_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$`);
+  await f.sql.unsafe(`CREATE TRIGGER slow_claim BEFORE UPDATE OF claim_token ON jobs
+    FOR EACH ROW WHEN (NEW.claim_token IS NOT NULL) EXECUTE FUNCTION slow_claim()`);
+  const offered = launch(f.poster, ['run', '--offer'], f.env);
+  await waitFor(
+    async () =>
+      (
+        await f.sql`SELECT 1 FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND query LIKE '%UPDATE jobs SET claim_host%'`
+      ).length > 0,
+  );
+  offered.child.kill('SIGINT');
+  const result = await offered.done;
+  expect(result.code, result.out + result.err).toBe(130);
+  expect(existsSync(join(control, 'must-not-run'))).toBe(false);
+  expect(await f.sql`SELECT claim_token, outcome FROM jobs`).toEqual([
+    { claim_token: null, outcome: null },
+  ]);
+});
+
+test('offer falls back locally with unclaimed and remote-held tasks during an outage', async () => {
+  const control = directory();
+  const f = await setup(postgres, {
+    a: task(gated(control, 'a')),
+    remote: task(`echo hit >> '${control}/remote'`),
+    unclaimed: task(`echo hit >> '${control}/unclaimed'`),
+  });
+  expect(f.post('--tasks', 'remote').code).toBe(0);
+  await f.sql`UPDATE jobs SET claim_host = 'foreign-host', claim_token = 'foreign-token', claimed_at = clock_timestamp()::text`;
+  const offered = launch(f.poster, ['run', '--offer', '--jobs', '1'], {
+    ...f.env,
+    PROOF_CPUS: '1',
+  });
+  await waitFor(
+    async () => existsSync(join(control, 'a')) && offered.out().includes('waiting for job'),
+  );
+  let stopped = false;
+  try {
+    postgres.stop();
+    stopped = true;
+    writeFileSync(join(control, 'release-a'), '');
+    await waitFor(async () => offered.child.exitCode !== null);
+    const result = await offered.done;
+    expect(result.code, result.out + result.err).toBe(0);
+    expect(result.out).toContain('summary: green 3');
+    expect(result.err.match(/offer: store unavailable;/g)).toHaveLength(1);
+    expect(result.err).toContain('lease expiry');
+    for (const id of ['a', 'remote', 'unclaimed'])
+      expect(readFileSync(join(control, id), 'utf8')).toBe('hit\n');
+  } finally {
+    writeFileSync(join(control, 'release-a'), '');
+    if (stopped) await postgres.restart();
+  }
+  expect(await f.sql`SELECT task FROM proofs`).toHaveLength(0);
+  expect(await f.sql`SELECT task FROM jobs WHERE outcome IS NOT NULL`).toHaveLength(0);
+  expect(f.poster.cli(['plan'], f.env).out).not.toMatch(/^PROVEN /m);
+});
+
+test('a remote green job without a shared proof cannot skip execution', async () => {
+  const control = directory();
+  const f = await setup(postgres, { a: task(`echo hit >> '${control}/a'`) });
+  expect(f.post().code).toBe(0);
+  await f.sql`UPDATE jobs SET claim_host = 'foreign-host', claim_token = 'foreign-token', claimed_at = clock_timestamp()::text`;
+  const offered = launch(f.poster, ['run', '--offer'], f.env);
+  await waitFor(async () => offered.out().includes('waiting for job'));
+  await f.sql`UPDATE jobs SET outcome = 'green', finishing_host = 'foreign-host', finished_at = clock_timestamp()::text`;
+  const result = await offered.done;
+  expect(result.code, result.out + result.err).toBe(0);
+  expect(existsSync(join(control, 'a'))).toBe(true);
+  expect(await f.sql`SELECT task, outcome FROM results`).toEqual([{ task: 'a', outcome: 'green' }]);
+});
+
+test('offer replaces a killed real worker after its lease expires', async () => {
+  const control = directory();
+  const f = await setup(postgres, {
+    a: task(
+      `if [ -f '${control}/first' ]; then echo replacement >> '${control}/hits'; else touch '${control}/first'; echo $$ > '${control}/pid'; exec sleep 100; fi`,
+    ),
+  });
+  expect(f.post().code).toBe(0);
+  const worker = launch(f.worker, ['work', '--once'], f.workerEnv);
+  await waitFor(async () => existsSync(join(control, 'pid')));
+  const [old] = await f.sql`SELECT claim_token FROM jobs`;
+  const offered = launch(f.poster, ['run', '--offer'], f.env);
+  await waitFor(async () => offered.out().includes('waiting for job'));
+  worker.child.kill('SIGKILL');
+  process.kill(-Number(readFileSync(join(control, 'pid'), 'utf8').trim()), 'SIGKILL');
+  await worker.done;
+  await f.sql`UPDATE jobs SET renewed_at = NULL, claimed_at = (clock_timestamp() - interval '91 seconds')::text`;
+  const result = await offered.done;
+  expect(result.code, result.out + result.err).toBe(0);
+  expect(readFileSync(join(control, 'hits'), 'utf8')).toBe('replacement\n');
+  const [job] = await f.sql`SELECT outcome, claim_token FROM jobs`;
+  expect(job.outcome).toBe('green');
+  expect(job.claim_token).not.toBe(old.claim_token);
+  expect(await f.sql`SELECT task FROM results`).toEqual([{ task: 'a' }]);
+});

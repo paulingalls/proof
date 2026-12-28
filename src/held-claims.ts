@@ -14,6 +14,8 @@ export function heldClaims({
   declined,
   failed,
   verifyKey = false,
+  inactive = () => false,
+  unavailable,
 }: {
   registry: () => Jobs;
   reopen: () => Promise<void>;
@@ -23,6 +25,8 @@ export function heldClaims({
   declined: (id: string) => void;
   failed: () => void;
   verifyKey?: boolean;
+  inactive?: () => boolean;
+  unavailable?: (error: UnreachableStore) => void;
 }) {
   const held = new Map<string, string>();
   let recoveryDeadline: number | undefined;
@@ -40,6 +44,7 @@ export function heldClaims({
   async function renew() {
     const claims = [...held];
     try {
+      if (inactive()) return;
       await tick();
       const renewed = claims.length ? await registry().renew(claims) : new Set<string>();
       renewalWarning = false;
@@ -47,6 +52,10 @@ export function heldClaims({
         if (!renewed.has(id) && held.get(id) === token) takeover(id);
     } catch (error) {
       if (error instanceof UnreachableStore) {
+        if (unavailable) {
+          unavailable(error);
+          return;
+        }
         if (!renewalWarning)
           console.error(`renewal unavailable; retaining claims and retrying: ${error.message}`);
         renewalWarning = true;
@@ -57,7 +66,7 @@ export function heldClaims({
     }
   }
   function startRenewal() {
-    if (closing || renewalTimer) return;
+    if (closing || inactive() || renewalTimer) return;
     renewalTimer = setInterval(() => {
       if (!renewing && renewalFailure === undefined)
         renewing = renew().finally(() => {
@@ -71,6 +80,7 @@ export function heldClaims({
     await renewing;
   }
   async function release(id: string) {
+    if (inactive()) return false;
     const token = held.get(id);
     if (!token) throw new Error(`missing held claim for job ${id}`);
     const deadline = recoveryDeadline ?? Date.now() + 30_000;
@@ -93,6 +103,10 @@ export function heldClaims({
           return false;
         }
         if (!(error instanceof UnreachableStore)) throw error;
+        if (unavailable) {
+          unavailable(error);
+          return false;
+        }
         const changed = failure?.message !== error.message;
         failure = error;
         recoveryDeadline = deadline;
@@ -106,7 +120,7 @@ export function heldClaims({
     throw new Error(`cannot release held jobs ${[...held.keys()].join(', ')}: ${failure?.message}`);
   }
   async function complete(job: Job, result?: TaskResult) {
-    if (!held.has(job.id)) return;
+    if (inactive() || !held.has(job.id)) return;
     if (verifyKey && result?.key !== job.key) result = undefined;
     const green = result?.proofHost !== undefined;
     const outcome = green
@@ -124,6 +138,10 @@ export function heldClaims({
           outcome === 'green' ? undefined : prepareJobTail(job, logs(job.task), result?.retained);
         await registry().finish(job.id, job.claim_token as string, outcome, host, tail);
       } catch (error) {
+        if (error instanceof UnreachableStore && unavailable) {
+          unavailable(error);
+          return;
+        }
         if (!(error instanceof LostClaim)) throw error;
         takeover(error.id);
         return;
@@ -153,7 +171,7 @@ export function heldClaims({
     async close() {
       closing = true;
       await stopRenewal();
-      for (const id of held.keys()) await release(id);
+      if (!inactive()) for (const id of held.keys()) await release(id);
     },
   };
 }
