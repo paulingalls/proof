@@ -18,7 +18,7 @@ for (const args of [
     expect(result.out.split('\n')[0]).toContain(
       args.includes('background') ? '; priority background' : 'tasks, jobs',
     );
-    if (!args.includes('background')) expect(result.out).not.toContain('priority background');
+    if (!args.includes('background')) expect(result.out).not.toContain('; priority');
   });
 }
 

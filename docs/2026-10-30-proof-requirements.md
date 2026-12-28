@@ -432,7 +432,18 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   waiter places unchanged. Container reservations and within-run solo ordering still apply.
   The first line names immediate. Unknown priorities, immediate with `--offer`, and priority
   on `post` exit 2; the queue has no immediate class. Commit hooks should last at most
-  60 seconds and mostly skip proven tasks. Background priority belongs to a later sprint.
+  60 seconds and mostly skip proven tasks.
+  **Amendment, Paul, 2026-12-28 — background local work:** "we should make nightlies probably
+  a lower priority vs wait on/live runs". `run --priority background` and
+  `work --priority normal|background` select local admission; workers default to normal and
+  refuse immediate. Normal core waiters pass background waiters; normal waiting container
+  reservations pass background waiting reservations, never held ones. Running tasks continue.
+  Arrival order holds within a class. After ten minutes from its first request, a background
+  waiter joins the end of the normal line, ahead of later arrivals. Retries do not reset age.
+  Workers never queue for container memory, so that line's promotion applies to local runs.
+  `--fresh` implies no class. Background run and hold lines name the class and that it is behind
+  normal work. With room for everything neither class waits. Background with `--offer` or on
+  `post` exits 2 until posted-job priority ships; the offered nightly script stays normal.
   **Amendment, Paul, 2026-12-27 — claim sizing:** a worker claims only the jobs its host
   has room to start. The poster stores each job's existing budget price using the committed
   declarations and all-time history available at posting, including needed providers.
