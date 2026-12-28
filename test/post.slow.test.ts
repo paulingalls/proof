@@ -130,7 +130,7 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   const unsupported = cli('post');
   expect(unsupported.code).toBe(0);
   expect(unsupported.out.match(/no live worker takes \[linux\]/g)).toHaveLength(1);
-  await sql`UPDATE workers SET seen_at = clock_timestamp() WHERE host = 'lost'`;
+  await sql`UPDATE workers SET seen_at = clock_timestamp() - interval '80 seconds' WHERE host = 'lost'`;
   const supported = cli('post');
   expect(supported.code).toBe(0);
   expect(supported.out).not.toContain('no live worker');
