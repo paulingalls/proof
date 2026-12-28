@@ -94,14 +94,15 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   expect(posted.out).toContain('proven: already PROVEN');
   expect(posted.out).not.toContain('must-not-execute');
   const rows =
-    await sql`SELECT id::text AS id, task, key, project, "commit", platforms, poster_host, posted_at, price, class, expected_seconds, peak_gb, container_gb FROM jobs`;
+    await sql`SELECT id::text AS id, task, key, project, "commit", platforms, poster_host, posted_at, price, class, expected_seconds, peak_gb, task_container_gb, container_gb FROM jobs`;
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({
     task: 'a',
     price: 3,
     class: 'normal',
     expected_seconds: 4,
-    peak_gb: 5,
+    peak_gb: 3,
+    task_container_gb: 2,
     container_gb: 9,
     project: 'post',
     commit: repo.git('rev-parse', 'HEAD'),
@@ -151,7 +152,7 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
     commit: rows[0].commit,
     price: 3,
     expected_seconds: 4,
-    peak_gb: 5,
+    peak_gb: 3,
     container_gb: 9,
   });
   await sql`UPDATE workers SET platform = 'darwin', claimed = capacity WHERE project = 'post'`;
@@ -175,7 +176,13 @@ test('reopens a pre-extension registry and executes a legacy writer job', async 
   await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS claim_token`;
   await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS rerun_reason`;
   await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS price`;
-  for (const column of ['class', 'expected_seconds', 'peak_gb', 'container_gb'])
+  for (const column of [
+    'class',
+    'expected_seconds',
+    'peak_gb',
+    'task_container_gb',
+    'container_gb',
+  ])
     await f.sql.unsafe(`ALTER TABLE jobs DROP COLUMN IF EXISTS ${column}`);
   const commit = f.poster.git('rev-parse', 'HEAD');
   await f.sql`INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at) VALUES ('work', ${commit}, 'a', ${key}, ${JSON.stringify([process.platform])}, 'legacy-poster', '2026-12-27')`;

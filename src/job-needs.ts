@@ -7,7 +7,9 @@ export type JobNeeds = {
   price?: number;
   class?: 'normal' | 'background';
   expected_seconds?: number | null;
+  /** The measured peak alone: each accepting host adds what the task's containers cost it. */
   peak_gb?: number | null;
+  task_container_gb?: number | null;
   container_gb?: number | null;
 };
 
@@ -27,7 +29,6 @@ export async function jobNeeds(
       const task = tasks.get(id);
       if (!task) throw new Error(`undeclared task '${id}'`);
       const rows = history.get(id) ?? [];
-      const peak = memory(rows);
       const containers = [
         task.containerGb,
         ...(task.needs ?? []).map((name) => providers.get(name)?.containerGb),
@@ -37,7 +38,8 @@ export async function jobNeeds(
         {
           price: prices.get(id),
           expected_seconds: median(rows),
-          peak_gb: peak === null ? null : peak + (task.containerGb ?? 0),
+          peak_gb: memory(rows),
+          task_container_gb: task.containerGb ?? null,
           container_gb: containers.length ? containers.reduce((sum, gb) => sum + gb, 0) : null,
         },
       ];

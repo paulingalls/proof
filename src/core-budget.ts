@@ -69,6 +69,14 @@ export type CoreUsage = {
 const roomInMemory = (usage: CoreUsage, gb: number) =>
   usage.memory + gb <= usage.memoryCapacity && gb <= usage.free;
 
+/** What a task claims here. Without a VM its own containers take the host's memory, which its
+ * recorded peak misses. Providers' do too, but tasks share those, and the free memory shows what is
+ * running. Null when nothing is known of the task. */
+export function taskMemory(peak: number | null, ownContainerGb: number | null) {
+  const containers = process.platform === 'linux' ? (ownContainerGb ?? 0) : 0;
+  return peak === null && !containers ? null : (peak ?? 0) + containers;
+}
+
 export function fits(usage: CoreUsage, price: number | null, gb: number | null) {
   return (
     usage.count === 0 ||
@@ -165,12 +173,11 @@ export class CoreBudget {
     providers: Map<string, Provider>,
   ) {
     const results = Map.groupBy(rows, (row) => row.task);
-    for (const [id, task] of tasks) {
-      // Without a VM a task's containers take the host's memory, which its recorded peak misses.
-      // Providers' do too, but tasks share those, and the free memory shows what is running.
-      const containers = process.platform === 'linux' ? (task.containerGb ?? 0) : 0;
-      this.memories.set(id, (memory(results.get(id) ?? []) ?? 0) + containers);
-    }
+    for (const [id, task] of tasks)
+      this.memories.set(
+        id,
+        taskMemory(memory(results.get(id) ?? []), task.containerGb ?? null) ?? 0,
+      );
     this.prices = taskPrices(rows, tasks, providers);
   }
 

@@ -412,14 +412,16 @@ older than seven days by database time and their path metadata, retaining the ti
 expiry reason and job row. There is no local copy or background expiry service.
 
 Opening an older registry adds nullable `price DOUBLE PRECISION`, `class TEXT`,
-`expected_seconds DOUBLE PRECISION`, `peak_gb DOUBLE PRECISION` and
-`container_gb DOUBLE PRECISION` without a schema-version change or backfill.
+`expected_seconds DOUBLE PRECISION`, `peak_gb DOUBLE PRECISION`,
+`task_container_gb DOUBLE PRECISION` and `container_gb DOUBLE PRECISION` without a schema-version change or backfill.
 Post and offer compute needs once from committed declarations and all-time shared history:
 price is the ordinary core-budget price including needed providers; expected seconds is the
-median of timed greens; peak GB is the recent measured process peak plus the task's own
-`container-gb`; container GB is the task's own plus one instance of each needed provider's
-declaration. Missing measurements or declarations remain NULL. A declaration without a
-measured process peak does not imply a known peak. Providers without a container declaration
+median of timed greens; peak GB is the recent measured process peak alone; task container GB is
+the task's own `container-gb`; container GB is the task's own plus one instance of each needed
+provider's declaration. Missing measurements or declarations remain NULL. The accepting host
+judges a job by what it would claim for it: the peak, plus the task's own containers only on
+Linux, where they take the host's memory. A worker older than `task_container_gb` reads the peak
+alone, and a job posted before it carries its own containers inside `peak_gb`. Providers without a container declaration
 add no reservation. Class accepts `normal` or `background`; current post and offer always supply it, defaulting
 to normal. A normal repost promotes only an unclaimed background row in one guarded update;
 background never demotes, and claimed jobs keep their class. Workers admit each job under

@@ -1,5 +1,11 @@
 import { type ContainerSnapshot, containerFits } from './container-memory';
-import { backgroundPromotionMs, type CoreUsage, fits, jobPriority } from './core-budget';
+import {
+  backgroundPromotionMs,
+  type CoreUsage,
+  fits,
+  jobPriority,
+  taskMemory,
+} from './core-budget';
 import type { Job } from './jobs';
 
 /** Jobs arrive in posting order, with numeric IDs breaking ties at the registry. */
@@ -11,7 +17,7 @@ export function chooseJobs(
   let room: ContainerSnapshot | undefined;
   let read = false;
   const fitting = (job: Job) => {
-    if (!fits(usage, job.price, job.peak_gb)) return false;
+    if (!fits(usage, job.price, taskMemory(job.peak_gb, job.task_container_gb))) return false;
     if (job.container_gb === null) return true;
     if (!read) {
       room = containers();

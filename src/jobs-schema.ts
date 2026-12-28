@@ -40,6 +40,7 @@ export async function initializeJobs(query: Query) {
     class: "TEXT CHECK (class IN ('normal', 'background'))",
     expected_seconds: 'DOUBLE PRECISION',
     peak_gb: 'DOUBLE PRECISION',
+    task_container_gb: 'DOUBLE PRECISION',
     container_gb: 'DOUBLE PRECISION',
     generated: 'TEXT',
     renewed_at: 'TIMESTAMPTZ',

@@ -13,17 +13,23 @@ afterAll(async () => {
 });
 
 async function pair(
-  options: { busy?: boolean; unknown?: boolean; background?: boolean; aged?: boolean } = {},
+  options: {
+    busy?: boolean;
+    unknown?: boolean;
+    background?: boolean;
+    aged?: boolean;
+    contained?: boolean;
+  } = {},
 ) {
   const control = directory();
   const f = await setup(postgres, {
-    large: task(gated(control, 'large')),
+    large: task(gated(control, 'large'), options.contained ? { 'container-gb': 4 } : {}),
     small: task(gated(control, 'small')),
     holder: task(gated(control, 'holder'), { platforms: undefined }),
   });
   expect(f.poster.cli(['plan'], f.env).code).toBe(0);
   for (const [id, gb] of [
-    ['large', 12],
+    ['large', options.contained ? 5 : 12],
     ['small', 1],
     ['holder', 4],
   ] as const) {
@@ -39,7 +45,12 @@ async function pair(
     await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()}`;
   const newer = f.poster.commit({ input: 'new' });
   expect(f.post('--tasks', 'small').code).toBe(0);
-  const env = { ...f.workerEnv, PROOF_CPUS: '4', PROOF_MEMORY_GB: '10' };
+  const env = {
+    ...f.workerEnv,
+    PROOF_CPUS: '4',
+    PROOF_MEMORY_GB: '10',
+    PROOF_CONTAINER_GB: '8',
+  };
   const has = (id: string) => existsSync(join(control, id));
   const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
   const holder = options.busy ? launch(f.poster, ['run', '--tasks', 'holder'], env) : undefined;
@@ -63,6 +74,21 @@ for (const unknown of [false, true]) {
     expect((await worker.done).code).toBe(0);
   });
 }
+
+test('a job is judged by the memory this host will claim for it', async () => {
+  const f = await pair({ busy: true, contained: true });
+  const worker = launch(f.worker, ['work', '--once'], f.env);
+  // Its peak fits beside the holder and its peak plus its own containers does not; those count
+  // only where containers take the host's memory.
+  const [taken, left] = process.platform === 'linux' ? ['small', 'large'] : ['large', 'small'];
+  await waitFor(async () => f.has(taken));
+  expect(f.worker.git('rev-parse', 'HEAD')).toBe(taken === 'large' ? f.older : f.newer);
+  expect(f.has(left)).toBe(false);
+  f.release('large');
+  f.release('small');
+  f.release('holder');
+  expect((await worker.done).code).toBe(0);
+});
 
 test('an empty ledger chooses the older oversized job across the same two commits', async () => {
   const f = await pair();
