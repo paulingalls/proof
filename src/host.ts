@@ -5,7 +5,14 @@ import { configPath } from './config';
 import { refuseDuplicateKeys } from './yaml-keys';
 
 export const hostUsage = 'usage: proof host';
-type Worker = { name: string; path: string; fresh: boolean; env: Record<string, string> };
+type Quiet = { from: number; to: number; until: string };
+type Worker = {
+  name: string;
+  path: string;
+  fresh: boolean;
+  quiet: Quiet[];
+  env: Record<string, string>;
+};
 
 function mapping(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -15,6 +22,25 @@ function mapping(value: unknown): Record<string, unknown> {
 function fields(value: Record<string, unknown>, allowed: string[]) {
   for (const name of Object.keys(value))
     if (!allowed.includes(name)) throw new Error(`unknown field '${name}'`);
+}
+function quietHours(value: unknown): Quiet[] {
+  if (!Array.isArray(value)) throw new Error('quiet must be a list of "HH:MM-HH:MM"');
+  return value.map((window) => {
+    const time = '([01]\\d|2[0-3]):([0-5]\\d)';
+    const match = new RegExp(`^${time}-${time}$`).exec(String(window));
+    const [from, to] = match
+      ? [Number(match[1]) * 60 + Number(match[2]), Number(match[3]) * 60 + Number(match[4])]
+      : [0, 0];
+    if (from === to) throw new Error(`quiet '${window}': expected "HH:MM-HH:MM", two local times`);
+    return { from, to, until: String(window).slice(6) };
+  });
+}
+function quietNow(entry: Worker) {
+  const date = new Date();
+  const now = date.getHours() * 60 + date.getMinutes();
+  return entry.quiet.find(({ from, to }) =>
+    from < to ? now >= from && now < to : now >= from || now < to,
+  );
 }
 function launch(path: string) {
   let identity: unknown;
@@ -62,9 +88,10 @@ function workers(): Worker[] {
         if (!name.trim() || [...name].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127))
           throw new Error('invalid worker name');
         const entry = mapping(value);
-        fields(entry, ['path', 'fresh', 'env']);
+        fields(entry, ['path', 'fresh', 'quiet', 'env']);
         const fresh = entry.fresh ?? false;
         if (typeof fresh !== 'boolean') throw new Error('fresh must be true or false');
+        const quiet = quietHours(entry.quiet ?? []);
         const path = entry.path;
         if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0'))
           throw new Error('path must be an absolute clone path');
@@ -89,7 +116,7 @@ function workers(): Worker[] {
           env[key] = value;
         }
         launch(path);
-        return { name, path, fresh, env };
+        return { name, path, fresh, quiet, env };
       } catch (error) {
         throw new Error(`${name}: ${(error as Error).message}`);
       }
@@ -131,9 +158,26 @@ export async function host(args: string[]) {
   const onInt = () => stop(130);
   process.on('SIGTERM', onTerm);
   process.on('SIGINT', onInt);
+  const pause = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const wake = () => {
+        clearTimeout(timer);
+        waits.delete(wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, ms);
+      waits.add(wake);
+    });
   async function supervise(entry: Worker) {
     let failures = 0;
+    const startsQuiet = quietNow(entry);
+    if (startsQuiet) console.error(`[${entry.name}] quiet until ${startsQuiet.until}`);
     while (!interrupted) {
+      // The clock is read again each time: one long timer would drift over sleep and clock changes.
+      if (quietNow(entry)) {
+        await pause(5000);
+        continue;
+      }
       const started = performance.now();
       let status: string;
       try {
@@ -147,6 +191,10 @@ export async function host(args: string[]) {
           stderr: 'pipe',
         });
         live.add(child);
+        const watch = setInterval(() => {
+          // Leaving `live` keeps a host stop from sending a second signal, which kills tasks.
+          if (quietNow(entry) && live.delete(child)) child.kill('SIGTERM');
+        }, 5000);
         try {
           await Promise.all([
             lines(child.stdout, entry.name, process.stdout),
@@ -155,11 +203,18 @@ export async function host(args: string[]) {
           ]);
           status = child.signalCode ? `signal ${child.signalCode}` : `exit ${child.exitCode}`;
         } finally {
+          clearInterval(watch);
           live.delete(child);
         }
       } catch {
         // Spawn errors can contain environment values; report only the worker and operation.
         status = 'launch failed (check clone and installed proof)';
+      }
+      const quiet = quietNow(entry);
+      if (quiet && !interrupted) {
+        failures = 0;
+        console.error(`[${entry.name}] ${status}; quiet until ${quiet.until}`);
+        continue;
       }
       const sustained = performance.now() - started >= 30_000;
       failures = sustained ? 0 : failures + 1;
@@ -167,16 +222,7 @@ export async function host(args: string[]) {
       console.error(
         `[${entry.name}] ${status}; ${interrupted ? 'stopped' : `restart in ${delay} seconds`}`,
       );
-      if (!interrupted && delay)
-        await new Promise<void>((resolve) => {
-          const wake = () => {
-            clearTimeout(timer);
-            waits.delete(wake);
-            resolve();
-          };
-          const timer = setTimeout(wake, delay * 1000);
-          waits.add(wake);
-        });
+      if (!interrupted && delay) await pause(delay * 1000);
     }
   }
   try {
