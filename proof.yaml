@@ -1,5 +1,8 @@
 version: 1
 project: proof
+dimensions:
+  work-fit-mac: printf darwin
+  work-fit-linux: printf linux
 worker:
   setup: bun install --frozen-lockfile
   inputs: [package.json, bun.lock]

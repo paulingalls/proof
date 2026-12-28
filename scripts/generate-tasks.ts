@@ -1,4 +1,4 @@
-// One task per slow test file, so a red or an edited support file reruns only what it touches.
+// Keep slow files independently provable; platform-sensitive placement needs both hosts.
 import { join } from 'node:path';
 
 const out = process.env.PROOF_DECLARATIONS;
@@ -116,8 +116,9 @@ const tasks: Record<string, unknown> = {};
 for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()) {
   const name = file.slice('test/'.length, -'.slow.test.ts'.length);
   const text = await Bun.file(file).text();
-  const mac = macCases.test(text) || bothPlatforms.includes(name);
-  tasks[`slow:${name}`] = {
+  const split = name === 'work-fit';
+  const mac = split || macCases.test(text) || bothPlatforms.includes(name);
+  const declaration = {
     run: `scripts/guarded --timeout 600 --max-gb 8 -- bun test --timeout=60000 ${file}`,
     links: ['node_modules'],
     keyed: keyed.get(name) ?? [],
@@ -132,7 +133,15 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
     ],
     sets: ['merge'],
     platforms: mac ? ['darwin'] : ['darwin', 'linux'],
+    ...(split ? { dimensions: ['work-fit-mac'] } : {}),
   };
+  tasks[`slow:${name}`] = declaration;
+  if (split)
+    tasks[`slow:${name}-linux`] = {
+      ...declaration,
+      platforms: ['linux'],
+      dimensions: ['work-fit-linux'],
+    };
 }
 for (const name of [...Object.keys(reads), ...bothPlatforms, ...keyed.keys()])
   if (!tasks[`slow:${name}`]) throw new Error(`no slow test file for '${name}'`);
