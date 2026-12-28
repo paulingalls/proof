@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -97,6 +98,45 @@ test('normal container reservations pass waiting background runs', async () => {
     c.mark('release-c');
     await until(() => b.has('b'));
     b.mark('release-b');
+    await Promise.all([first.green(), second.green(), normal.green()]);
+  } finally {
+    await finish(a, first, 'a');
+    await finish(b, second, 'b');
+    await finish(c, normal, 'c');
+  }
+});
+
+test('a background container waiter keeps its age across retries and joins the normal line', async () => {
+  const a = fixture({ a: own(command('a'), 6) });
+  const b = fixture({ b: own(command('b'), 6) });
+  const c = fixture({ c: own(command('c'), 6) });
+  host(a, b);
+  share(a, c, '8', 'third');
+  Object.assign(c.env, { PROOF_CPUS: '8', PROOF_CONTAINER_GB: '10' });
+  const first = launch(a, a.env);
+  let second: Run | undefined;
+  let normal: Run | undefined;
+  try {
+    await until(() => a.has('a'));
+    second = launch(b, b.env, '--priority', 'background');
+    await until(() => Boolean(second?.text().includes('container memory: holding b')));
+    using db = new Database(join(a.env.PROOF_STATE_DIR, 'container-memory.db'));
+    db.exec('PRAGMA busy_timeout = 5000');
+    const count = (table: string) => db.query(`SELECT * FROM ${table} WHERE held = 0`).all().length;
+    expect(db.query('SELECT * FROM background_reservations').all()).toHaveLength(1);
+    db.query('UPDATE background_reservations SET asked = ?').run(Date.now() - 597_000);
+    expect(count('reservations')).toBe(0);
+    await until(() => count('reservations') === 1);
+    expect(db.query('SELECT * FROM background_reservations').all()).toHaveLength(0);
+    normal = launch(c, c.env);
+    await until(() => Boolean(normal?.text().includes('container memory: holding c')));
+    a.mark('release-a');
+    await until(() => b.has('b') || c.has('c'));
+    expect(b.has('b')).toBe(true);
+    expect(c.has('c')).toBe(false);
+    b.mark('release-b');
+    await until(() => c.has('c'));
+    c.mark('release-c');
     await Promise.all([first.green(), second.green(), normal.green()]);
   } finally {
     await finish(a, first, 'a');
