@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.71.0
 
+- `proof host --drain [<worker>...]` lets workers finish their running jobs and starts them again;
+  with no names the host then exits, for its service manager to restart. `--stop` keeps them stopped
+  until `--start`. `proof work` drains on SIGUSR2. Workers older than 0.71.0 are refused, because
+  that signal kills them.
 - A task claims the highest peak memory and the highest cores of its last ten greens (all of them
   when fewer), not the 90th percentile of every green ever. A task made smaller claims less after
   ten greens; one unusually large green raises its claim for ten. `proof stats` prints those cores.
