@@ -1,6 +1,6 @@
 import { type Admissions, admission } from './admission';
 import type { ContainerMemory } from './container-memory';
-import type { CoreBudget } from './core-budget';
+import type { CoreBudget, RunPriority } from './core-budget';
 import { key } from './key';
 import type { Lanes } from './lanes';
 import type { currentTree } from './plan';
@@ -17,6 +17,7 @@ export type Observation =
 export interface ClaimSource {
   observe?: () => Promise<Observation[]>;
   worker?: boolean;
+  priority?: (id: string) => RunPriority;
   posted?: (id: string) => boolean;
   claim(
     id: string,
@@ -108,7 +109,7 @@ export async function dispatch({
         await demandChanged?.(new Set(watched.keys()));
       }
       processes.memory.check();
-      held = admissions.resumeReady(processes.cancelled);
+      held = admissions.resumeReady(processes.cancelled, source?.priority);
     } catch (error) {
       fail(error);
     }
@@ -125,15 +126,11 @@ export async function dispatch({
         !(source?.worker && processes.cancelled) &&
         !(processes.interrupted && !providers.live())
       ) {
-        const next = admission(
-          pending,
-          [...active.values()],
-          jobs,
-          lanes,
-          prices,
-          longest,
-          excluded,
-        );
+        const normal = new Set(excluded);
+        for (const { id } of pending) if (source?.priority?.(id) === 'background') normal.add(id);
+        let next = admission(pending, [...active.values()], jobs, lanes, prices, longest, normal);
+        if (next < 0)
+          next = admission(pending, [...active.values()], jobs, lanes, prices, longest, excluded);
         if (next < 0) break;
         const candidate = pending[next] as (typeof pending)[number];
         const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
@@ -143,19 +140,23 @@ export async function dispatch({
           // Asked before memory is reserved: an overloaded host can hold a task for minutes. The
           // claim is kept, since giving it back would cost the run its place in line.
           if (room && containers.declares(candidate.id) && budget.overloaded())
-            room = budget.claim(candidate.id);
+            room = budget.claim(candidate.id, source?.priority?.(candidate.id));
           if (soloElsewhere && performance.now() - soloReportedAt >= 60_000) {
             console.log('work: no room; a solo task is running on this host');
             soloReportedAt = performance.now();
           }
           if (
             !room ||
-            !containers.admit(candidate.id, {
-              waiting: pending
-                .map(({ id }) => id)
-                .filter((id) => preview.get(id)?.startsWith('RUN ')),
-              active: [...active.values()].map(({ id }) => id),
-            })
+            !containers.admit(
+              candidate.id,
+              {
+                waiting: pending
+                  .map(({ id }) => id)
+                  .filter((id) => preview.get(id)?.startsWith('RUN ')),
+                active: [...active.values()].map(({ id }) => id),
+              },
+              source?.priority?.(candidate.id),
+            )
           ) {
             gated = true;
             excluded.add(candidate.id);
@@ -226,7 +227,11 @@ export async function dispatch({
             continue;
           }
         }
-        if (!proven && !processes.cancelled && !budget.claim(candidate.id)) {
+        if (
+          !proven &&
+          !processes.cancelled &&
+          !budget.claim(candidate.id, source?.priority?.(candidate.id))
+        ) {
           gated = true;
           excluded.add(candidate.id);
           continue;

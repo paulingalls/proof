@@ -203,7 +203,7 @@ test('a worker leaves a job whose containers do not fit and takes one that does'
     big: posted(gated(control, 'big'), { 'container-gb': 8 }),
     small: posted(gated(control, 'small'), { 'container-gb': 2 }),
   });
-  expect(f.post().code).toBe(0);
+  expect(f.post('--priority', 'background').code).toBe(0);
   const holder = fixture({ held: own(command('held'), 6) });
   const env = { ...f.workerEnv, PROOF_CPUS: '8', PROOF_CONTAINER_GB: '10' };
   Object.assign(holder.env, {
@@ -214,7 +214,7 @@ test('a worker leaves a job whose containers do not fit and takes one that does'
   const running = launch(holder, holder.env);
   try {
     await until(() => holder.has('held'));
-    const worker = launchWork(f.worker, ['work', '--once', '--priority', 'background'], env);
+    const worker = launchWork(f.worker, ['work', '--once'], env);
     await waitFor(async () => existsSync(join(control, 'small')));
     await Bun.sleep(700);
     expect(await f.sql`SELECT claim_token IS NULL AS open FROM jobs WHERE task = 'big'`).toEqual([
@@ -225,7 +225,7 @@ test('a worker leaves a job whose containers do not fit and takes one that does'
     await waitFor(async () => existsSync(join(control, 'big')));
     writeFileSync(join(control, 'release-big'), '');
     expect((await worker.done).code).toBe(0);
-    expect(worker.out()).toContain('; priority background');
+    expect(worker.out()).not.toContain('; priority');
     await running.green();
   } finally {
     writeFileSync(join(control, 'release-small'), '');

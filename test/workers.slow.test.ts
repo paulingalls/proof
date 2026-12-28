@@ -308,6 +308,20 @@ test('previous-release workers and waiting posters keep working after the room m
     const posted = await output(poster);
     expect(posted.code, posted.err).toBe(0);
     expect(posted.out).toContain('green on');
+    f.poster.commit({ input: 'current poster' });
+    await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, peak_gb, host, "commit", dirty, finished_at)
+      VALUES ('work', 'a', 'measured', 'green', 2, 2, 1, 'host', 'old', 0, '2026-12-28')`;
+    const current = f.post('--priority', 'background');
+    expect(current.code, current.err).toBe(0);
+    await waitFor(
+      async () =>
+        (await f.sql`SELECT outcome FROM jobs ORDER BY id DESC LIMIT 1`)[0]?.outcome === 'green',
+    );
+    const [job] =
+      await f.sql`SELECT class, expected_seconds, peak_gb FROM jobs ORDER BY id DESC LIMIT 1`;
+    expect(job.class).toBe('background');
+    expect(job.expected_seconds).toBeGreaterThan(0);
+    expect(job.peak_gb).toBeGreaterThanOrEqual(1);
   } finally {
     worker.kill('SIGTERM');
     await worked;
