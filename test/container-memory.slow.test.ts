@@ -47,7 +47,7 @@ test('a run waits, before its first provider, until another run’s containers h
   });
   const b = fixture({ b: task(command('b'), ['p']), free: task(command('free')) }, { p: only });
   host(a, b);
-  const first = launch(a, a.env, '--jobs', '2');
+  const first = launch(a, a.env, '--jobs', '2', '--priority', 'background');
   let second: Run | undefined;
   try {
     await until(() => a.has('a') && a.has('last'));
@@ -70,6 +70,38 @@ test('a run waits, before its first provider, until another run’s containers h
   } finally {
     await finish(a, first, 'a', 'last');
     await finish(b, second, 'b', 'free');
+  }
+});
+
+test('normal container reservations pass waiting background runs', async () => {
+  const a = fixture({ a: own(command('a'), 6) });
+  const b = fixture({ b: own(command('b'), 6) });
+  const c = fixture({ c: own(command('c'), 6) });
+  host(a, b);
+  share(a, c, '8', 'third');
+  Object.assign(c.env, { PROOF_CPUS: '8', PROOF_CONTAINER_GB: '10' });
+  const first = launch(a, a.env);
+  let second: Run | undefined;
+  let normal: Run | undefined;
+  try {
+    await until(() => a.has('a'));
+    second = launch(b, b.env, '--priority', 'background');
+    await until(() => Boolean(second?.text().includes('container memory: holding b')));
+    normal = launch(c, c.env);
+    await until(() => Boolean(normal?.text().includes('container memory: holding c')));
+    a.mark('release-a');
+    await until(() => b.has('b') || c.has('c'));
+    expect(c.has('c')).toBe(true);
+    expect(b.has('b')).toBe(false);
+    expect(second.text()).toContain('behind normal work');
+    c.mark('release-c');
+    await until(() => b.has('b'));
+    b.mark('release-b');
+    await Promise.all([first.green(), second.green(), normal.green()]);
+  } finally {
+    await finish(a, first, 'a');
+    await finish(b, second, 'b');
+    await finish(c, normal, 'c');
   }
 });
 
@@ -182,7 +214,7 @@ test('a worker leaves a job whose containers do not fit and takes one that does'
   const running = launch(holder, holder.env);
   try {
     await until(() => holder.has('held'));
-    const worker = launchWork(f.worker, ['work', '--once'], env);
+    const worker = launchWork(f.worker, ['work', '--once', '--priority', 'background'], env);
     await waitFor(async () => existsSync(join(control, 'small')));
     await Bun.sleep(700);
     expect(await f.sql`SELECT claim_token IS NULL AS open FROM jobs WHERE task = 'big'`).toEqual([
@@ -193,6 +225,7 @@ test('a worker leaves a job whose containers do not fit and takes one that does'
     await waitFor(async () => existsSync(join(control, 'big')));
     writeFileSync(join(control, 'release-big'), '');
     expect((await worker.done).code).toBe(0);
+    expect(worker.out()).toContain('; priority background');
     await running.green();
   } finally {
     writeFileSync(join(control, 'release-small'), '');

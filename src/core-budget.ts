@@ -90,7 +90,9 @@ type Waiter = { run: string; owner: number; requested: number };
 const busy = (error: unknown) =>
   error instanceof SQLiteError && error.code?.startsWith('SQLITE_BUSY') === true;
 
-export type RunPriority = 'immediate' | 'normal';
+export const backgroundPromotionMs = 600_000;
+
+export type RunPriority = 'immediate' | 'normal' | 'background';
 
 export class CoreBudget {
   private readonly db: Database;
@@ -128,6 +130,10 @@ export class CoreBudget {
         CREATE TABLE IF NOT EXISTS waiters (
           sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
           owner INTEGER NOT NULL, requested INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS background_waiters (
+          sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
+          owner INTEGER NOT NULL, requested INTEGER NOT NULL, asked INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS solos (run TEXT PRIMARY KEY, owner INTEGER NOT NULL)`),
       );
@@ -301,12 +307,44 @@ export class CoreBudget {
         this.db.query('DELETE FROM waiters WHERE run = ?').run(waiter.run);
       else live.push(waiter);
     }
+    // Older binaries read only waiters: putting background rows there would deadlock both lines.
+    let background = this.priority === 'background' && !live.some((row) => row.run === this.run);
+    const waiting: (Waiter & { asked: number })[] = [];
+    if (background) {
+      for (const row of this.db
+        .query<Waiter & { asked: number }, []>('SELECT * FROM background_waiters ORDER BY sequence')
+        .all()) {
+        if (now - row.requested >= 2000 || !processAlive(row.owner))
+          this.db.query('DELETE FROM background_waiters WHERE run = ?').run(row.run);
+        else waiting.push(row);
+      }
+      const mine = waiting.find((row) => row.run === this.run);
+      if (mine && now - mine.asked >= backgroundPromotionMs) {
+        this.db.query('DELETE FROM background_waiters WHERE run = ?').run(this.run);
+        this.db
+          .query('INSERT INTO waiters (run, owner, requested) VALUES (?, ?, ?)')
+          .run(this.run, process.pid, now);
+        live.push(mine);
+        background = false;
+      }
+    }
     const position = live.findIndex((waiter) => waiter.run === this.run);
-    const earlier = position < 0 ? live.length : position;
+    const backgroundPosition = waiting.findIndex((row) => row.run === this.run);
+    const earlier = background
+      ? live.length + (backgroundPosition < 0 ? waiting.length : backgroundPosition)
+      : position < 0
+        ? live.length
+        : position;
+    const table = background ? 'background_waiters' : 'waiters';
     const admitted = earlier === 0 && fits(usage, price, this.memoryOf(id));
     if (admitted) {
       this.insertClaim(id, price);
-      this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
+      this.db.query(`DELETE FROM ${table} WHERE run = ?`).run(this.run);
+    } else if (background) {
+      this.db
+        .query(`INSERT INTO background_waiters (run, owner, requested, asked) VALUES (?, ?, ?, ?)
+        ON CONFLICT(run) DO UPDATE SET requested = excluded.requested`)
+        .run(this.run, process.pid, now, now);
     } else {
       this.db
         .query(`INSERT INTO waiters (run, owner, requested) VALUES (?, ?, ?)
@@ -325,7 +363,9 @@ export class CoreBudget {
       const state = usage
         ? `claimed ${usage.claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}${this.shortage(usage, id)}${usage.overload ? `; ${usage.overload}` : ''}`
         : `${this.path} is locked`;
-      console.log(`core budget: holding ${id}; price ${price.toFixed(1)} cores; ${state}`);
+      console.log(
+        `core budget: holding ${id}; price ${price.toFixed(1)} cores; ${state}${this.priority === 'background' ? '; behind normal work' : ''}`,
+      );
       this.reportedAt = now;
     }
     return false;
@@ -365,6 +405,7 @@ export class CoreBudget {
   close() {
     try {
       this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
+      this.db.query('DELETE FROM background_waiters WHERE run = ?').run(this.run);
       this.db.query('DELETE FROM solos WHERE run = ?').run(this.run);
     } catch (error) {
       // Other runs drop these rows once this one is gone, so a busy ledger costs it nothing.

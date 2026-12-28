@@ -20,9 +20,18 @@ import { fetchGenerated } from './shared-generation';
 import { Store } from './store';
 import { prepareWorker } from './worker-setup';
 
-export const workUsage = 'usage: proof work [--once] [--fresh]';
+export const workUsage = 'usage: proof work [--once] [--fresh] [--priority normal|background]';
 
 export async function work(args: string[]) {
+  const at = args.indexOf('--priority');
+  let priority: 'normal' | 'background' = 'normal';
+  if (at >= 0) {
+    const value = args[at + 1];
+    if (args.lastIndexOf('--priority') !== at || (value !== 'normal' && value !== 'background'))
+      throw new Error(workUsage);
+    priority = value;
+    args = args.toSpliced(at, 2);
+  }
   if (
     new Set(args).size !== args.length ||
     args.some((arg) => arg !== '--once' && arg !== '--fresh')
@@ -106,7 +115,7 @@ export async function work(args: string[]) {
     },
   });
   try {
-    budget = new CoreBudget(capacity);
+    budget = new CoreBudget(capacity, priority);
     await jobs.registerWorker(
       project,
       hostname(),
@@ -180,7 +189,7 @@ export async function work(args: string[]) {
       if (!runnable.length) continue;
       const byTask = new Map(runnable.map((job) => [job.task, job]));
       await executeRun({
-        ...runOptions(fresh ? ['--fresh'] : []),
+        ...runOptions([...(fresh ? ['--fresh'] : []), '--priority', priority]),
         requested: runnable.map((job) => job.task),
         expectedKeys: new Map(runnable.map((job) => [job.task, job.key])),
         rerunReasons: new Map(
