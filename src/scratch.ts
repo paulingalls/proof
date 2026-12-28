@@ -10,6 +10,7 @@ import {
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { signalProcess } from './process-signal';
 
 let root: string | undefined;
 
@@ -47,15 +48,7 @@ function dead(path: string) {
   const pid = Number(marker);
   if (!/^[0-9]+$/.test(marker) || !Number.isSafeInteger(pid) || pid <= 0)
     return statSync(path).mtimeMs < Date.now() - 24 * 60 * 60 * 1000;
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ESRCH') return true;
-    if (code === 'EPERM') return false;
-    throw error;
-  }
+  return !signalProcess(pid, 0);
 }
 
 export function warn(path: string, error: unknown) {
