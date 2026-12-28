@@ -69,7 +69,7 @@ export type CoreUsage = {
 const roomInMemory = (usage: CoreUsage, gb: number) =>
   usage.memory + gb <= usage.memoryCapacity && gb <= usage.free;
 
-function fits(usage: CoreUsage, price: number, gb: number) {
+export function fits(usage: CoreUsage, price: number, gb: number) {
   return (
     usage.count === 0 ||
     (!usage.overload && usage.claimed + price <= usage.capacity && roomInMemory(usage, gb))

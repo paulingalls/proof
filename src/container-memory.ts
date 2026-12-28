@@ -39,6 +39,20 @@ export function containerLimit() {
   return (bytes / 2 ** 30) * 0.75;
 }
 
+export type ContainerSnapshot = { limit: number; used: number };
+
+export function containerFits({ limit, used }: ContainerSnapshot, wanted: number) {
+  return used + Math.min(wanted, limit) <= limit + 1e-6;
+}
+
+function liveReservations(db: Database) {
+  const rows: Row[] = [];
+  for (const row of db.query<Row, []>('SELECT * FROM reservations ORDER BY sequence').all())
+    if (processAlive(row.owner)) rows.push(row);
+    else db.query('DELETE FROM reservations WHERE run = ?').run(row.run);
+  return rows;
+}
+
 /**
  * Holds a run until the containers it will need fit beside those other runs reserved. A run reserves
  * all of them before its first: two runs that each held half would wait for each other forever.
@@ -206,10 +220,7 @@ export class ContainerMemory {
     const db = this.open();
     const { admitted, ahead, held } = db
       .transaction(() => {
-        const rows: Row[] = [];
-        for (const row of db.query<Row, []>('SELECT * FROM reservations ORDER BY sequence').all())
-          if (row.run === this.run || processAlive(row.owner)) rows.push(row);
-          else db.query('DELETE FROM reservations WHERE run = ?').run(row.run);
+        const rows = liveReservations(db);
         let mine = rows.find((row) => row.run === this.run);
         let background = priority === 'background' && (!mine || mine.held === 1);
         const waiting: BackgroundRow[] = [];
@@ -244,7 +255,7 @@ export class ContainerMemory {
         }
         const held = others.filter((row) => row.held);
         const used = held.reduce((total, row) => total + row.gb, 0);
-        const admitted = mode === 'force' || (!ahead.length && used + gb <= limit + 1e-6);
+        const admitted = mode === 'force' || (!ahead.length && containerFits({ used, limit }, gb));
         if (admitted || (mode === 'wait' && !background))
           db.query(`INSERT INTO reservations (run, project, owner, gb, held) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(run) DO UPDATE SET gb = excluded.gb, held = excluded.held`).run(
