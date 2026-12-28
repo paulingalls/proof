@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.64.1
+
+- A worker keeps one copy of a commit's declarations instead of two, and stores each repeated path
+  once. For a project with 57 MB of generated declarations that is about 310 MB instead of 740 MB.
+- `run`, `post` and `plan` read the past results of only the tasks they may run.
+
 ## 0.64.0
 
 - A worker in `host.yaml` can name daily quiet hours, `quiet: ['06:15-08:15']`. The host stops it
