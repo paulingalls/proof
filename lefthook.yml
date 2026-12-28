@@ -22,11 +22,14 @@ pre-push:
     - script: secrets
       runner: sh
       use_stdin: true
+    # Land may push a merge that moved the lockfile, and nothing installs before it.
+    - name: install
+      run: bun install --frozen-lockfile
     # The slow set runs at the merge (scripts/merge-proven): a pushed commit is what workers can fetch.
     - name: tests
       run: bun --no-env-file src/cli.ts run --jobs 4 --set commit
 sprint:
-  # Land pushes next, and pre-push runs the whole suite; this only checks the lockfile.
+  # The slow set runs at the merge (scripts/merge-proven); this only checks the lockfile.
   # no `skip:` here: land runs this mid-merge
   commands:
     install:
