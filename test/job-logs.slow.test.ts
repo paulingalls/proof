@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { privateDecrypt } from 'node:crypto';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Postgres } from './support/postgres';
@@ -28,7 +29,13 @@ test('only the original posting identity reads a failed job; equal tails encrypt
   const [{ log_public_key: publicKey }] = await f.sql`SELECT log_public_key FROM jobs`;
   const { encryptJobTail } = await import('../src/job-logs');
   const text = { text: 'identical bytes', cut: false };
-  expect(encryptJobTail(publicKey, text)).not.toBe(encryptJobTail(publicKey, text));
+  // RSA-OAEP alone randomizes the envelope, so compare the per-tail secret and nonce.
+  const [one, two] = [0, 1].map(() => JSON.parse(encryptJobTail(publicKey, text)));
+  const secret = (envelope: { key: string }) =>
+    privateDecrypt({ key: identity, oaepHash: 'sha256' }, Buffer.from(envelope.key, 'base64'));
+  expect(secret(one)).not.toEqual(secret(two));
+  expect(one.nonce).not.toBe(two.nonce);
+  expect(one.ciphertext).not.toBe(two.ciphertext);
 });
 
 test('local-only failures name the worker path and old posters send no tail', async () => {
