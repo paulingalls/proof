@@ -20,11 +20,10 @@ export function offerLoad(jobs: Jobs, project: string, maximum: number, posted: 
     async observe(rows: Job[]) {
       const now = Date.now();
       for (const job of rows) {
-        if (job.claim_token && tokens.get(job.id) !== job.claim_token && job.claim_host !== ownHost)
+        if (job.claim_token && tokens.get(job.id) !== job.claim_token)
           progress.set(job.claim_host as string, now);
         tokens.set(job.id, job.claim_token);
-        if (job.outcome && job.finishing_host && job.finishing_host !== ownHost)
-          progress.set(job.finishing_host, now);
+        if (job.outcome && job.finishing_host) progress.set(job.finishing_host, now);
       }
       held.clear();
       floor.clear();
