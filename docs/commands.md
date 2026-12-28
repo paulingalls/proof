@@ -190,6 +190,7 @@ containers, which no task's peak includes. A hold for memory appends
 `; needs <n> GB with <m> of <M> GB claimed`. A task needing more than that runs alone.
 On Linux the peak must also fit in what the kernel reports available, less a sixteenth of the
 host's memory, so containers and other programs count; the hold then ends ` and <f> GB free`.
+There a task's own `container-gb` adds to its claim, because its recorded peak leaves containers out.
 An invalid value exits 2 before work starts, even with an empty selection.
 
 A refused run joins a shared queue in arrival order. Retries refresh its place; each

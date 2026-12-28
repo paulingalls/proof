@@ -149,8 +149,13 @@ export class CoreBudget {
     tasks: Map<string, Task>,
     providers: Map<string, Provider>,
   ) {
-    for (const [id, own] of Map.groupBy(rows, (row) => row.task))
-      this.memories.set(id, memory(own) ?? 0);
+    const results = Map.groupBy(rows, (row) => row.task);
+    for (const [id, task] of tasks) {
+      // Without a VM a task's containers take the host's memory, which its recorded peak misses.
+      // Providers' do too, but tasks share those, and the free memory shows what is running.
+      const containers = process.platform === 'linux' ? (task.containerGb ?? 0) : 0;
+      this.memories.set(id, (memory(results.get(id) ?? []) ?? 0) + containers);
+    }
     this.prices = taskPrices(rows, tasks, providers);
   }
 

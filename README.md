@@ -608,7 +608,9 @@ three quarters of Docker's memory, or `PROOF_CONTAINER_GB`, and are granted in o
 that needs more than all of it runs alone. Tasks that declare no containers do not wait, and a share
 returns when its provider stops. A worker leaves a job that does not fit for other hosts. The line
 `container memory: holding a; needs 6.0 of 14.6 GB; reserved: site pid 812 12.0 GB` names what it
-waits for. Containers that nothing declares are not counted.
+waits for. Containers that nothing declares are not counted. On Linux a task's own number adds to its
+recorded peak memory instead; a provider's is not charged, but its running containers lower the free
+memory that every start checks.
 
 Above one job, a long provider start does not hold the run hostage. A task waiting on a
 start gives up its job slot until the provider is ready, then takes one back before its
