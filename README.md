@@ -85,7 +85,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.60.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.60.1"
 bunx proof --version
 ```
 
@@ -859,7 +859,7 @@ Clean exit and handled signals remove the row. Older workers remain operational 
 
 A worker claims nothing while its host's one-minute load is 1.5 per CPU or more
 (`PROOF_MAX_LOAD`), so jobs go to hosts with room; after five minutes it takes one anyway.
-The host's own runs are never held.
+The host's own runs, and jobs it posted itself, are never held.
 
 Workers sharing a host, project and kind share one row; stopping one removes that kind
 until a survivor's next tick. Ordinary and fresh registrations remain independent. Use the same

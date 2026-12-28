@@ -181,17 +181,17 @@ export class Postgres {
     if (this.verify()) {
       const kill = Bun.spawnSync(['docker', 'kill', this.id], { timeout: 10_000 });
       const stopped = /is not running|no such container/i.test(kill.stderr.toString());
-      if (kill.exitCode !== 0 && !stopped)
+      // Other projects' builds and cache clears block every kill and removal on the host, and even
+      // an inspect of a container being removed, for minutes. Docker finishes what it was asked.
+      if (kill.exitCode !== 0 && !stopped && !kill.exitedDueToTimeout)
         throw new Error(`docker kill: ${kill.stderr.toString()}`);
-      // Other projects' builds and cache clears block every removal on the host, and even an
-      // inspect of a container being removed, for minutes. Docker finishes what it was asked.
       const deadline = Date.now() + 10_000;
       do {
         const rm = Bun.spawnSync(['docker', 'rm', '-f', '-v', this.id], {
           timeout: Math.max(1, deadline - Date.now()),
         });
         // A container started with --rm is already being removed after the kill.
-        this.unfinished = rm.signalCode !== undefined || /in progress/.test(rm.stderr.toString());
+        this.unfinished = rm.exitedDueToTimeout || /in progress/.test(rm.stderr.toString());
         if (this.unfinished) Bun.sleepSync(50);
       } while (this.unfinished && Date.now() < deadline);
       if (this.unfinished)

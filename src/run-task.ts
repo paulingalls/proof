@@ -40,6 +40,10 @@ type Context = {
   since?: Since;
   rerunReason?: string;
   expectedKey?: string;
+  /** What the run decided at its start, while nothing it read has changed. */
+  decided?: Awaited<ReturnType<typeof decide>>;
+  /** Someone else waits for this result and is told which host proved it. */
+  posted?: boolean;
   live: boolean;
   logFailed: () => void;
   staged: boolean;
@@ -71,6 +75,8 @@ export async function runTask(
     since,
     rerunReason,
     expectedKey,
+    decided,
+    posted,
     live,
     logFailed,
     staged,
@@ -97,6 +103,18 @@ export async function runTask(
   if (!task) throw new Error(`undeclared task '${id}'`);
   retain(task.needs ?? []);
   if (processes.cancelled && !providers.attempted(task.needs ?? [])) return;
+  const proven = async (reason: string, quiet: boolean, key?: string): Promise<TaskResult> => {
+    skipped(id);
+    if (!quiet) summary.push(`PROVEN ${id}: ${reason}`);
+    const proof = posted && key ? await store.sharedProof(view.project, id, key) : undefined;
+    return { outcome: 'proven', notRecorded: false, quiet, key, proofHost: proof?.host };
+  };
+  if (
+    decided?.state === 'PROVEN' &&
+    'key' in decided &&
+    (expectedKey === undefined || decided.key === expectedKey)
+  )
+    return proven(decided.reason, true, decided.key);
   let inspection = inspectTaskLinks(task, view.tree, view.dirty);
   let decision = await decide(
     id,
@@ -177,18 +195,7 @@ export async function runTask(
       return { outcome: 'unreached', notRecorded: false };
     }
     if (decision.state === 'PROVEN') {
-      skipped(id);
-      const quiet = renderDecision(decision) === initialPreview;
-      if (!quiet) summary.push(`PROVEN ${id}: ${decision.reason}`);
-      const proof =
-        decisionKey === undefined ? undefined : await store.sharedProof(project, id, decisionKey);
-      return {
-        outcome: 'proven',
-        notRecorded: false,
-        quiet,
-        key: decisionKey,
-        proofHost: proof?.host,
-      };
+      return proven(decision.reason, renderDecision(decision) === initialPreview, decisionKey);
     }
     let blocked =
       processes.cancelled ||

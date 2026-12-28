@@ -4,7 +4,7 @@ import { declarations, selectTasks } from './declarations';
 import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
 import { postingPublicKey, readAndDecryptJobTail } from './job-logs';
 import { type Job, Jobs } from './jobs';
-import { decide } from './plan';
+import { decide, linkInspector } from './plan';
 import { validateRerunReason } from './run-options';
 import { localDay, Store } from './store';
 
@@ -50,6 +50,7 @@ export async function post(args: string[]) {
     const jobs = new Jobs(store.shared);
     let failed = false;
     const eligible: { task: string; key: string; platforms: string[]; reason?: string }[] = [];
+    const inspect = linkInspector(tree, []);
     const decisions = new Map(
       await Promise.all(
         [...selected].flatMap(([task, decl]) =>
@@ -63,7 +64,7 @@ export async function post(args: string[]) {
                   undefined,
                   document.project,
                   store,
-                  undefined,
+                  inspect(decl),
                   fresh,
                   undefined,
                   rerunReason,

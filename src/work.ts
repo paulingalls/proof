@@ -187,7 +187,8 @@ export async function work(args: string[]) {
         ),
         source: {
           worker: true,
-          room: () => load.room(),
+          // Its own host's jobs are its own work, which load never holds.
+          room: (id) => byTask.get(id)?.poster_host === hostname() || load.room(),
           claim: async (id) => {
             const candidate = byTask.get(id);
             if (!candidate) throw new Error(`missing candidate '${id}'`);

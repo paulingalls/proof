@@ -36,12 +36,22 @@ function loaded() {
   set(0);
   return { control, set, env: { BUN_OPTIONS: `--preload ${preload}`, PROOF_MAX_LOAD: undefined } };
 }
+type Setup = Awaited<ReturnType<typeof setup>>;
+async function postElsewhere(f: Setup) {
+  expect(f.poster.cli(['plan'], f.env).code).toBe(0); // Creates the tables.
+  // A trigger, not an update after the post: a live worker could take the job in between.
+  await f.sql`CREATE OR REPLACE FUNCTION elsewhere() RETURNS trigger AS
+    'BEGIN NEW.poster_host := ''elsewhere''; RETURN NEW; END' LANGUAGE plpgsql`;
+  await f.sql`CREATE OR REPLACE TRIGGER elsewhere BEFORE INSERT ON jobs
+    FOR EACH ROW EXECUTE FUNCTION elsewhere()`;
+  expect(f.post().code).toBe(0);
+}
 const lines = (text: string) => text.match(/work: no room; .*/g) ?? [];
 
 test('a worker takes nothing while its host is loaded, finishes what it holds, and resumes', async () => {
   const host = loaded();
   const f = await setup(postgres, { a: task(gated(host.control, 'a')) });
-  expect(f.post().code).toBe(0);
+  await postElsewhere(f);
   const worker = launch(f.worker, ['work'], { ...f.workerEnv, ...host.env });
   await waitFor(async () => existsSync(join(host.control, 'a')));
   host.set(1.5);
@@ -49,7 +59,7 @@ test('a worker takes nothing while its host is loaded, finishes what it holds, a
     'proof.yaml': await Bun.file(join(f.poster.path, 'proof.yaml')).text(),
     input: 'new',
   });
-  expect(f.post().code).toBe(0);
+  await postElsewhere(f);
   writeFileSync(join(host.control, 'release-a'), '');
   await waitFor(async () => lines(worker.out()).length === 1);
   await Bun.sleep(700);
@@ -69,7 +79,7 @@ test('a worker takes nothing while its host is loaded, finishes what it holds, a
 test('a host loaded for five minutes takes one job, then waits again', async () => {
   const host = loaded();
   const f = await setup(postgres, { a: task(), b: task() });
-  expect(f.post().code).toBe(0);
+  await postElsewhere(f);
   host.set(9);
   const worker = launch(f.worker, ['work'], { ...f.workerEnv, ...host.env });
   await waitFor(async () => lines(worker.out()).length === 1);
@@ -89,7 +99,7 @@ test('a host loaded for five minutes takes one job, then waits again', async () 
 test('a wait that ended with every job taken elsewhere does not admit a later job', async () => {
   const host = loaded();
   const f = await setup(postgres);
-  expect(f.post().code).toBe(0);
+  await postElsewhere(f);
   host.set(9);
   const worker = launch(f.worker, ['work'], { ...f.workerEnv, ...host.env });
   await waitFor(async () => lines(worker.out()).length === 1);
@@ -97,13 +107,24 @@ test('a wait that ended with every job taken elsewhere does not admit a later jo
   host.set(9, 5.1);
   await waitFor(async () => worker.out().includes('work: waiting for jobs'));
   f.poster.commit({ input: 'new' });
-  expect(f.post().code).toBe(0);
+  await postElsewhere(f);
   await waitFor(async () => lines(worker.out()).length === 2);
   await Bun.sleep(700);
   expect(await f.sql`SELECT claim_host FROM jobs ORDER BY id`).toEqual([
     { claim_host: 'other' },
     { claim_host: null },
   ]);
+});
+
+test('load never holds a job its own host posted', async () => {
+  const host = loaded();
+  const f = await setup(postgres);
+  expect(f.post().code).toBe(0);
+  host.set(9);
+  const worked = await launch(f.worker, ['work', '--once'], { ...f.workerEnv, ...host.env }).done;
+  expect(worked.code, worked.err).toBe(0);
+  expect(worked.out).toContain('finished job');
+  expect(worked.out).not.toContain('no room');
 });
 
 test('load never holds the host’s own runs', async () => {

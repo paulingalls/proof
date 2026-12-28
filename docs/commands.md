@@ -175,8 +175,8 @@ in the task's detached group has exited.
 
 This budget estimates proof task demand; it does not measure unrelated host work or
 work inside Docker; provider declarations supply the costs outside task process trees.
-Host load never holds a run, offered or not. It holds only `work`: before claiming a posted
-job, a worker reads the one-minute load and claims nothing while it is at or above
+Host load never holds a run, offered or not, or a job posted by the worker's own host. It holds
+only `work`: before claiming another host's job, a worker reads the one-minute load and claims nothing while it is at or above
 `PROOF_MAX_LOAD` per CPU (default 1.5; a positive decimal number, else exit 2). Jobs it
 already runs continue, and the open job stays available to other hosts. It prints
 `work: no room; load <n> on <C> CPUs; maximum <m> per CPU`, repeated about once a minute.
