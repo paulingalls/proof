@@ -121,6 +121,25 @@ test('offer preserves rerun reasons for posted and local-only reds', async () =>
   ]);
 });
 
+test('offer with since posts reached tasks and leaves unreached ones alone', async () => {
+  const f = await setup(postgres, {
+    reached: task('echo ran-reached'),
+    unreached: task('echo ran-unreached', { inputs: ['still'] }),
+  });
+  f.poster.commit({ still: 'same' });
+  const base = f.poster.git('rev-parse', 'HEAD');
+  f.poster.commit({ input: 'new' });
+  f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
+  const result = f.poster.cli(['run', '--offer', '--since', base], f.env);
+  expect(result.code, result.err).toBe(0);
+  expect(result.out).toContain('ran-reached');
+  expect(result.out).not.toContain('ran-unreached');
+  expect(result.out).toContain('summary: green 1, red 0, incomplete 0, proven 0, unreached 1');
+  expect(await f.sql`SELECT task, outcome FROM jobs`).toEqual([
+    { task: 'reached', outcome: 'green' },
+  ]);
+});
+
 test('offer refills local room while a worker holds a sibling', async () => {
   const control = directory();
   const f = await setup(postgres, {

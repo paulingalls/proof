@@ -117,8 +117,8 @@ SIGINT/SIGTERM drain local tasks and providers, stop renewal, and return only th
 when the store is healthy; jobs remain posted. The exit codes are 130/143. During an outage,
 claims remain for lease expiry and the same signal status wins. Remote red/incomplete outcomes
 exit 1 as local ones do, and repeat after the run as `<outcome> <task>; ran on <host>; job <id>`.
-`--offer` with `--staged`, `--since` or `--strict-inputs`, or a duplicate `--offer`, is a usage
-error (exit 2).
+`--offer` with `--staged` or `--strict-inputs`, or a duplicate `--offer`, is a usage error
+(exit 2). With `--since <ref>` only the tasks it would run are posted; UNREACHED ones are not.
 
 `proof run --fresh --offer` is a shared nightly: every selected task executes, proven or not.
 Tasks declaring `platforms` are posted as fresh jobs, which only `proof work --fresh` takes; the

@@ -85,7 +85,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.62.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.62.1"
 bunx proof --version
 ```
 
@@ -947,7 +947,7 @@ A selected key that changes runs here and leaves the old posted identity open. J
 withdrawn on interruption: healthy-store claims return after local tasks and providers drain;
 SIGINT exits 130 and SIGTERM 143. No commit is pushed by offering.
 
-`--offer` is opt-in and cannot combine with `--staged`, `--since` or `--strict-inputs`
+`--offer` is opt-in and cannot combine with `--staged` or `--strict-inputs`
 (usage error, exit 2). [The command reference](docs/commands.md#offering-a-run) gives the details.
 
 Proofs are keyed by the tree, not the commit: a pushed branch that contains the trunk has the tree

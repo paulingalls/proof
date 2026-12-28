@@ -466,8 +466,8 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     leaves held/uncertain claims to lease expiry and accepts no late remote completion for
     requeued tasks; job state alone cannot establish a green proof. Healthy-store interruption
     returns this run's claims after draining work; no jobs are withdrawn and SIGINT/SIGTERM exit
-    130/143. Offering pushes no commit. Combining it with `--staged`, `--since` or
-    `--strict-inputs` is a usage error (2). Existing Store diagnostics remain independent.
+    130/143. Offering pushes no commit. Combining it with `--staged` or
+    `--strict-inputs` is a usage error (2). `--since` posts only the tasks it would run. Existing Store diagnostics remain independent.
   - **Amendment, Paul, 2026-12-28:** every project's nightly uses the job queue. `run --fresh --offer`
     executes the whole selection, proven or not, posting its platform tasks as fresh jobs. Only
     fresh workers and the offering run take them; ordinary jobs and older proofs never stand in.
