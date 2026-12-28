@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -286,4 +287,38 @@ test('a run that loses its aged job at the claim goes on to its next open job', 
   expect((await worker.done).code).toBe(0);
   expect(existsSync(join(control, 'a'))).toBe(false);
   expect(worker.out().match(/^summary: /gm)).toHaveLength(1);
+});
+
+test('a blocked young job earns an exclusive container turn when it ages in place', async () => {
+  const control = directory();
+  const own = (id: string, gb: number, extra = {}) =>
+    task(gated(control, id), { 'container-gb': gb, ...extra });
+  const f = await setup(postgres, {
+    aging: own('aging', 6),
+    holder: own('holder', 6, { platforms: undefined }),
+    local: own('local', 1, { platforms: undefined }),
+  });
+  expect(f.post('--tasks', 'aging').code).toBe(0);
+  const env = { ...f.workerEnv, PROOF_CPUS: '8', PROOF_CONTAINER_GB: '8' };
+  const has = (id: string) => existsSync(join(control, id));
+  const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
+  const holder = launch(f.poster, ['run', '--tasks', 'holder'], env);
+  await waitFor(async () => has('holder'));
+  const worker = launch(f.worker, ['work', '--once'], env);
+  await waitFor(async () => worker.out().includes('container memory: holding aging'));
+  using ledger = new Database(join(env.PROOF_STATE_DIR, 'container-memory.db'));
+  ledger.exec('PRAGMA busy_timeout = 5000');
+  const waiting = () => ledger.query('SELECT * FROM reservations WHERE held = 0').all();
+  expect(waiting()).toHaveLength(0);
+  await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()} WHERE task = 'aging'`;
+  await waitFor(async () => waiting().length === 1);
+  const local = launch(f.poster, ['run', '--tasks', 'local'], env);
+  await waitFor(async () => local.out().includes('container memory: holding local'));
+  expect(has('local')).toBe(false);
+  release('holder');
+  await waitFor(async () => has('aging') && has('local'));
+  for (const id of ['aging', 'local']) release(id);
+  expect((await holder.done).code).toBe(0);
+  expect((await local.done).code).toBe(0);
+  expect((await worker.done).code).toBe(0);
 });

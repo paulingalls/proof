@@ -224,7 +224,7 @@ export async function work(args: string[]) {
                 ) {
                   nextChoice = selected;
                   yielded = true;
-                }
+                } else intent = selected.intent;
               }
               return {
                 open: ids.filter((id) => {
