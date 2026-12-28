@@ -407,6 +407,8 @@ test('wait reports each minute unclaimed platform groups and interruption preser
     id = (await sql`SELECT id::text AS id FROM jobs WHERE task = 'linux'`)[0].id;
     await sql`UPDATE jobs SET claim_host = 'busy-worker', claimed_at = 'now' WHERE task = 'claimed'`;
     await sql`UPDATE jobs SET outcome = 'green', finishing_host = 'done-worker', finished_at = 'now' WHERE task = 'done'`;
+    // A report made from rows read before these updates would count them as unclaimed.
+    await waitFor(async () => waiter.text().includes('done green on done-worker'));
     expect(waiter.text()).not.toContain('waiting: unclaimed');
     writeFileSync(clock.FAST_CLOCK_MINUTE, '');
     await waitFor(async () => waiter.text().includes('waiting: unclaimed'));
