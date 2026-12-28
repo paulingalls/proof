@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.70.0
+
+- Commit checks (`run --staged`) default to immediate admission: host overload, claimed cores,
+  task memory and waiting runs no longer hold them. Their claims still count as ambient load,
+  and waiting runs keep their places. Container reservations still apply.
+- `run --priority immediate|normal` selects local admission explicitly; `--staged --priority normal`
+  restores ordinary turns. Immediate runs name their class on the first line. Immediate with
+  `--offer`, and priority on `post`, are refused; workers and plain runs retain normal admission.
+
 ## 0.69.0
 
 - On a Mac a sandbox is cloned as one folder and corrected for the task's own files, not copied file
