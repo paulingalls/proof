@@ -380,7 +380,7 @@ test('wait streams each outcome once with finishing hosts, including existing jo
   }
 });
 
-test('wait reports real-minute unclaimed platform groups and interruption preserves available jobs', async () => {
+test('wait reports each minute unclaimed platform groups and interruption preserves available jobs', async () => {
   const { repo, sql, env, cli } = await setup({
     linux: task(['linux']),
     darwin: task(['darwin']),
@@ -389,7 +389,8 @@ test('wait reports real-minute unclaimed platform groups and interruption preser
     done: task(['darwin']),
     local: task(),
   });
-  const waiter = watch(repo, ['post', '--wait'], env);
+  const clock = { FAST_CLOCK_MINUTE: join(repo.path, '.git/a-minute-passed') };
+  const waiter = watch(repo, ['post', '--wait'], { ...env, ...clock });
   let id = '';
   try {
     await waitFor(
@@ -400,7 +401,8 @@ test('wait reports real-minute unclaimed platform groups and interruption preser
     id = (await sql`SELECT id::text AS id FROM jobs WHERE task = 'linux'`)[0].id;
     await sql`UPDATE jobs SET claim_host = 'busy-worker', claimed_at = 'now' WHERE task = 'claimed'`;
     await sql`UPDATE jobs SET outcome = 'green', finishing_host = 'done-worker', finished_at = 'now' WHERE task = 'done'`;
-    await Bun.sleep(60_100);
+    expect(waiter.text()).not.toContain('waiting: unclaimed');
+    writeFileSync(clock.FAST_CLOCK_MINUTE, '');
     await waitFor(async () => waiter.text().includes('waiting: unclaimed'));
     const progress = waiter
       .text()
@@ -433,7 +435,7 @@ test('wait reports real-minute unclaimed platform groups and interruption preser
     await next.close();
   }
   expect(cli('post', '--wait', '--tasks', 'local').code).toBe(0);
-}, 90_000);
+});
 
 test('wait fails loudly on a disappeared job or registry read failure', async () => {
   for (const failure of ['missing', 'query']) {
