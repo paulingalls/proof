@@ -116,8 +116,14 @@ shared proof; changed keys leave the original posted job open for its original c
 SIGINT/SIGTERM drain local tasks and providers, stop renewal, and return only this run's claims
 when the store is healthy; jobs remain posted. The exit codes are 130/143. During an outage,
 claims remain for lease expiry and the same signal status wins. Remote red/incomplete outcomes
-exit 1 as local ones do. `--offer` with `--fresh`, `--staged`, `--since` or `--strict-inputs`, or a
-duplicate `--offer`, is a usage error (exit 2).
+exit 1 as local ones do, and repeat after the run as `<outcome> <task>; ran on <host>; job <id>`.
+`--offer` with `--staged`, `--since` or `--strict-inputs`, or a duplicate `--offer`, is a usage
+error (exit 2).
+
+`proof run --fresh --offer` is a shared nightly: every selected task executes, proven or not.
+Tasks declaring `platforms` are posted as fresh jobs, which only `proof work --fresh` takes; the
+rest, and whatever no fresh worker claims, run here. A fresh job already open for the same content
+is joined. An ordinary job never stands in for a fresh one.
 
 `proof run` defaults to `os.availableParallelism()` concurrent tasks on this machine.
 `proof run --jobs 2` overrides that limit to two; resource lane limits still apply within it.
