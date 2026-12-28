@@ -126,6 +126,34 @@ test('provider-priced task claims hold another repository until the task ends', 
   }
 }, 20000);
 
+test('a laned task held for cores leaves its unlaned provider unstarted', async () => {
+  const blocker = fixture({ blocker: task(command('blocker')) });
+  const f = fixture({ a: { ...task(command('a'), ['stack']), lane: 'devices' } });
+  declare(f, { stack: { start: 'touch scratch/provider' } }, { devices: 2 });
+  const env = share(blocker, f, '2');
+  seed(blocker, 'blocker', [2]);
+  const first = launch(blocker, env);
+  let second: ReturnType<typeof launch> | undefined;
+  try {
+    await until(() => blocker.has('blocker'));
+    second = launch(f, { ...f.env, PROOF_CPUS: '2' }, '--jobs', '2');
+    await until(() => Boolean(second?.text().includes(hold('a', '1.0', '2.0', 2))));
+    expect(f.has('provider')).toBe(false);
+    blocker.mark('release-blocker');
+    await until(() => f.has('a'));
+    expect(f.has('provider')).toBe(true);
+    f.mark('release-a');
+    await first.green();
+    await second.green();
+    expect(claims(f)).toEqual([]);
+  } finally {
+    blocker.mark('release-blocker');
+    f.mark('release-a');
+    await stop(first.child);
+    if (second) await stop(second.child);
+  }
+}, 20000);
+
 for (const base of [undefined, 2]) {
   test(`adds every needed provider once to base=${base ?? 'missing history'}, including oversized admission`, async () => {
     const blocker = fixture({ blocker: task(command('blocker')) });

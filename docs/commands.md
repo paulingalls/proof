@@ -136,7 +136,8 @@ is joined. An ordinary job never stands in for a fresh one.
 `proof run --jobs 2` overrides that limit to two; resource lane limits still apply within it.
 Above one job, a laned task waits for unlaned providers before admission, leaving its lane
 slot free for other tasks. These admission-triggered starts run one at a time, and wait for
-any unlaned provider start already in progress. Provider starts claim no cores.
+any unlaned provider start already in progress. A provider starts only once the task that needs it
+has room by the admission rules below; the start itself then claims no cores.
 A task starting a laned provider retains its lane slot and releases its job slot while waiting;
 unlaned tasks also release their job slot during startup. When ready, an admitted task
 reacquires a job slot before running its command.

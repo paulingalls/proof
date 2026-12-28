@@ -75,7 +75,7 @@ const represents: Record<string, string> = {
   python: 'python-imports',
   record: 'contested',
   'run-admission':
-    'overload-order work-fit immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room job-needs work-load work-drain offer offer-recovery',
+    'overload-order work-fit immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-recovery',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options':
     'background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
