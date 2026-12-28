@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.64.4
+
+- On Linux a task starts beside others only if its past peak also fits in the memory the kernel
+  reports available, less a sixteenth of the host's. Containers are in no task's peak: one group of
+  tests had 2.5 GB of them, and a 16 GB host got down to 1.5 GB free.
+
 ## 0.64.3
 
 - A worker told to stop while it reads a commit starts none of that commit's jobs. It used to run
