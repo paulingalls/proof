@@ -62,6 +62,7 @@ export async function dispatch({
   let starting: Promise<void> | undefined;
   while (pending.length || active.size || starting) {
     admissions.listen();
+    budget.pass();
     let held = false;
     try {
       processes.memory.check();
