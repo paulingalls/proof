@@ -16,10 +16,16 @@ import type { TaskResult } from './run-task';
 import { Store } from './store';
 import { prepareWorker } from './worker-setup';
 
-export const workUsage = 'usage: proof work [--once]';
+export const workUsage = 'usage: proof work [--once] [--fresh]';
 
 export async function work(args: string[]) {
-  if (args.length && (args.length !== 1 || args[0] !== '--once')) throw new Error(workUsage);
+  if (
+    new Set(args).size !== args.length ||
+    args.some((arg) => arg !== '--once' && arg !== '--fresh')
+  )
+    throw new Error(workUsage);
+  const fresh = args.includes('--fresh');
+  const kind = fresh ? 'fresh' : 'ordinary';
   const install = join(process.cwd(), 'node_modules', pkg.name);
   const runningRoot = realpathSync(new URL('..', import.meta.url));
   let checkoutInstalled = false;
@@ -64,7 +70,9 @@ export async function work(args: string[]) {
   let renewalWarning = false;
   function takeover(id: string) {
     if (held.delete(id))
-      console.error(`job ${id}: another worker took it over; its result stays an ordinary result`);
+      console.error(
+        `job ${id}: another worker took it over; its result stays ${fresh ? 'a fresh' : 'an ordinary'} result`,
+      );
   }
   async function renew() {
     const claims = [...held];
@@ -76,6 +84,7 @@ export async function work(args: string[]) {
         process.platform,
         pkg.version,
         budget.snapshot(),
+        kind,
       );
       const renewed = claims.length ? await jobs.renew(claims) : new Set<string>();
       renewalWarning = false;
@@ -188,11 +197,18 @@ export async function work(args: string[]) {
       process.platform,
       pkg.version,
       budget.snapshot(),
+      kind,
     );
     startRenewal();
     while (!interrupted) {
       if (renewalFailure !== undefined) throw renewalFailure;
-      const candidates = await jobs.list(project, process.platform, declined, prepared?.commit);
+      const candidates = await jobs.list(
+        project,
+        process.platform,
+        declined,
+        prepared?.commit,
+        kind,
+      );
       if (interrupted) break;
       if (!candidates.length) {
         if (args.includes('--once')) break;
@@ -243,7 +259,7 @@ export async function work(args: string[]) {
       // Release recovery reopens the registry connection; completions must not reopen it concurrently.
       let completing = Promise.resolve();
       await executeRun({
-        ...runOptions([]),
+        ...runOptions(fresh ? ['--fresh'] : []),
         requested: runnable.map((job) => job.task),
         expectedKeys: new Map(runnable.map((job) => [job.task, job.key])),
         rerunReasons: new Map(
@@ -262,6 +278,7 @@ export async function work(args: string[]) {
                 hostname(),
                 declined,
                 candidate.id,
+                kind,
               );
               if (!job) return { state: 'taken' };
               held.set(job.id, job.claim_token as string);
@@ -294,7 +311,7 @@ export async function work(args: string[]) {
     } finally {
       try {
         try {
-          await jobs.removeWorker(project, hostname());
+          await jobs.removeWorker(project, hostname(), kind);
         } finally {
           await store.close();
         }

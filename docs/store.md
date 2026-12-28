@@ -378,6 +378,17 @@ terminal rows require finishing host and time, while open rows carry neither. Op
 outcome is NULL, including claimed jobs. A unique partial index on project/key prevents
 concurrent posters creating a second open job. Existing rows retain their identity, commit,
 platforms, price and poster; terminal attempts do not prevent a later post.
+
+Logical open identity is project/content-key/job-kind. Ordinary rows retain their original
+physical keys and platform tokens. Fresh rows use `fresh:<content-key>` in `jobs.key` and
+`fresh:darwin`/`fresh:linux` in the platform JSON list. Content keys are hex, so the namespace
+cannot collide. The existing `jobs_open_key` index and its predicate stay unchanged, including
+older posters' explicit ON CONFLICT target. An ordinary open row coexists with a fresh row;
+a repeat fresh post finds the existing fresh row even while claimed. Older workers' plain
+platform containment filter cannot match fresh rows. Jobs alone translates storage rows back
+to content keys, real platform names and job kind for CLI callers. No prefixed key reaches
+proofs or results. Fresh and ordinary jobs use the same claim, renewal, expiry and finish.
+Both carry the poster public key and encrypted failure tails through the same path.
 Posted jobs also have nullable `log_public_key`, `tail_payload`, `tail_reason`, `tail_path`
 (TEXT) and `tail_created_at` (TIMESTAMPTZ), added on shared-store open. The poster sends its
 RSA-3072 public key; deduplication keeps the original recipient. Its private PEM stays in
@@ -443,7 +454,11 @@ Jobs use a required shared Store; execution opens its own ordinary Store so loca
 continues to retain results during an outage. A green result acknowledgement is insufficient:
 work confirms the uncontested proof in Postgres for the posted key. Unconfirmed results
 return their claims; confirmed shared incomplete results terminate as incomplete. Reused
-shared proofs name the proving host, while executed outcomes name the worker host. Release
+shared proofs name the proving host, while executed outcomes name the worker host.
+Fresh workers take only fresh jobs and use existing fresh run execution and super publication.
+Their jobs finish from their own execution, even when another host proves the key while the
+task runs. Fresh jobs store NULL rerun_reason; run-time fresh decisions supply the fixed reason
+when rerunning red. Ordinary workers take only ordinary jobs. Release
 retries reopen the registry connection and never announce success while it is unavailable.
 
 Nullable `rerun_reason` carries the poster's explicit unchanged-red override. Its update
@@ -484,10 +499,20 @@ Capacity and claimed cores come from the host's pruned CoreBudget snapshot. The 
 from the installed proof package, not the consumer checkout. `seen_at` uses `clock_timestamp()`;
 live means strictly newer than store time minus the same 90 seconds used for job leases.
 Doctor shows stale rows as lost with their last seen time; post uses only live same-project
-rows for advisory platform warnings. A busy worker still supports its platform.
+rows of the requested kind for advisory platform warnings. A busy worker still supports its platform.
 
-Clean stop deletes the host/project row after draining claims. SIGKILL leaves it to age out;
-a restart upserts the same row. Multiple processes on one host/project share a row and do not
+Ordinary registration rows remain byte-compatible. Fresh registrations store
+`host = fresh:<hostname>` and `platform = fresh:darwin` or `fresh:linux`, preserving the existing
+`(project, host)` primary key and older upsert targets. The platform token identifies the kind;
+Jobs decodes the real hostname/platform and kind for doctor and support warnings. A real hostname
+cannot contain `:`, reserving this namespace. Claim hosts, result hosts and finishing hosts are
+always real hostnames. Older posters cannot mistake fresh-only registrations for ordinary support.
+The milestone decodes these physical prefixes and groups both kinds under the real host,
+labelling fresh support while listing capacity and claimed use once across projects and kinds
+(the maximum live samples, never their sum).
+
+Clean stop deletes only that host/project/kind registration after draining claims. SIGKILL leaves it to age out;
+a restart upserts the same row. Multiple processes of one kind on one host/project share a row and do not
 add host capacity; stopping a sibling removes it until the survivor's next tick. Registration
 failures are loud; transient heartbeat outages use the existing renewal warning and retry.
 Old workers register nothing and keep working. No rows are copied to the SQLite replica.

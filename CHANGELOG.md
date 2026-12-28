@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.56.0
+
+- `post --fresh` sends even proven platform tasks through the existing jobs and lease system.
+  `work --fresh` takes only fresh jobs and executes them with existing fresh publication;
+  ordinary workers keep taking only ordinary jobs. Each kind deduplicates its own open jobs.
+- Registration and doctor show worker kind; two clones on one host can serve both kinds
+  through the shared core budget. Fresh waits and encrypted failure tails use the same path.
+
 ## 0.55.0
 
 - Failed posted jobs send encrypted tails readable by the original posting state directory.

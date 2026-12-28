@@ -21,8 +21,8 @@ afterAll(() => {
 
 const usages: Record<string, string> = {
   check: 'usage: proof check <cases.yaml>',
-  post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--rerun-red <reason>]',
-  work: 'usage: proof work [--once]',
+  post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--fresh | --rerun-red <reason>]',
+  work: 'usage: proof work [--once] [--fresh]',
   plan: 'usage: proof plan [--since <ref>] [--set <name>] [--json]',
   record: 'usage: proof record <task> --outcome green|red|incomplete [--seconds N]',
   rekey: 'usage: proof rekey [--apply]',
@@ -223,12 +223,16 @@ test('run help describes shared core admission at every job count', () => {
 
 test('post and doctor help describe worker warnings and listings', () => {
   expect(repo.cli(['post', '--help']).out).toContain('no live worker');
+  expect(repo.cli(['post', '--help']).out).toContain('--fresh');
+  expect(repo.cli(['doctor', '--help']).out).toContain('job kind');
   expect(repo.cli(['doctor', '--help']).out).toContain('lost workers');
 });
 
 test('work help describes preparation before generation and retry after failure', () => {
   const help = repo.cli(['work', '--help']).out;
   expect(help).toContain('register');
+  expect(help).toContain('--fresh');
+  expect(help).toContain('ordinary');
   expect(help).toContain('worker.setup');
   expect(help).toContain('before generated declarations');
   expect(help).toContain('retry after failure');

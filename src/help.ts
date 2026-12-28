@@ -25,17 +25,17 @@ const commands: Record<string, [string, string]> = {
   ],
   post: [
     postUsage,
-    'Post unproven platform tasks; warn once per platform list when no live worker takes it. Unchanged reds require --rerun-red <reason>. --wait exits 1 for any non-green job.',
+    'Post unproven platform tasks, or --fresh to execute even proven tasks; --fresh and --rerun-red are incompatible; warn once per platform list when no live worker takes it. Ordinary unchanged reds require --rerun-red <reason>. --wait exits 1 for any non-green job.',
   ],
   work: [
     workUsage,
-    'Run posted jobs for this project and host; register capacity and host use even while idle. --once drains eligible jobs. Run worker.setup before generated declarations when preparation changes; retry after failure on the next start.',
+    'Run ordinary posted jobs for this project and host, or --fresh for fresh jobs only; register capacity and host use even while idle. --once drains eligible jobs. Run worker.setup before generated declarations when preparation changes; retry after failure on the next start.',
   ],
   status: [statusUsage, 'Show proof state at a committed ref.'],
   lint: [lintUsage, 'Check declarations and coverage against the staged tree.'],
   doctor: [
     doctorUsage,
-    "Check store health, declared dimension values and this project's live or lost workers.",
+    "Check store health, declared dimension values and this project's live or lost workers and job kind.",
   ],
   run: [
     runUsage,

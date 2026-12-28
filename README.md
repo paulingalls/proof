@@ -745,9 +745,10 @@ without a public key send no tail. Missing captures, exhausted leases and expire
 produce an explicit reason. A tail can contain anything a test printed, including sensitive
 data, visible to anyone with access to the posting host's private key or displayed output.
 
-Use your repository's set and task names. Reposting finds the same open job for a project
-and key. `--wait` reports outcomes and finishing hosts, counts unclaimed jobs by platforms
-each minute, and exits 0 for all green or 1 for any other outcome. Interrupting leaves jobs
+Use your repository's set and task names. Reposting finds the same open job for a project,
+key and job kind. An ordinary and a fresh job for the same key can remain open together.
+`--wait` reports outcomes and finishing hosts, counts unclaimed jobs by platforms each minute,
+and exits 0 for all green or 1 for any other outcome. Interrupting leaves jobs
 available. An unchanged red is named and left unposted unless `--rerun-red <reason>` is
 given; eligible siblings still post and a refusal exits 1. Reasons are one nonblank line,
 at most 200 Unicode code points, and follow ordinary result metadata. For example:
@@ -759,6 +760,35 @@ proof post --rerun-red "retry after service recovery" --tasks a
 Posting warns once per exact platform list when no live worker of this project supports any
 of its platforms, for example `no live worker takes [linux]`. Jobs remain posted and the
 warning does not change the exit code. Busy matching workers still count as available support.
+
+`--fresh` posts even PROVEN platform tasks and permits unchanged reds. It cannot be combined
+with `--rerun-red`. A fresh worker executes the whole run in the existing fresh mode, so a
+fresh red deletes the proof and records a super contradiction; red reruns carry
+`fresh: scheduled fresh run`. Ordinary workers take only ordinary jobs. Fresh workers take
+only fresh jobs, including on older-worker hosts, where older workers cannot claim them.
+For a scheduled run, post in the poster checkout:
+
+```sh
+proof post --fresh --tasks a
+```
+
+Then drain it in a separate worker clone:
+
+```sh
+proof work --fresh --once
+```
+
+To wait in the poster checkout for newly posted or existing fresh jobs:
+
+```sh
+proof post --fresh --wait
+```
+
+It reports each fresh job's outcome and finishing host, exiting 0 only when all are green.
+To serve both kinds on one host, run `proof work` and `proof work --fresh` in two clones.
+Use the same `PROOF_STATE_DIR` for both and other local runs so their turns share one host
+core budget. Registration and `proof doctor` identify which kind each worker takes. Support
+warnings match kind as well as platform; a fresh post says `no live fresh worker takes [...]`.
 
 Job completion alone does not publish proof; `status --ref` reads proof state.
 Run a worker in a clean checkout of the same project, with remotes and shared store configured.
@@ -787,8 +817,9 @@ proof version and sampled host-wide claimed cores, even when idle. `proof doctor
 project's workers, including lost rows and their last seen times. Registration refreshes on
 the existing 20-second renewal tick; a row is live for less than 90 seconds by store time.
 Clean exit and handled signals remove the row. Older workers remain operational but invisible.
-Workers sharing a host and project share one row; stopping one removes it until a survivor's
-next tick. Use the same state directory for local runs and workers to share host accounting.
+Workers sharing a host, project and kind share one row; stopping one removes that kind
+until a survivor's next tick. Ordinary and fresh registrations remain independent. Use the same
+state directory for local runs and workers to share host accounting.
 
 The worker lists this host's eligible jobs for one commit at a time in posting order,
 fetches and prepares that commit, then uses ordinary run admission. For each task it reserves
@@ -799,13 +830,15 @@ Posting still writes prices for 0.52 workers; this version does not read them.
 One checkout serves one commit, so another commit waits for this run to end. Consecutive runs of the prepared
 commit reuse checkout and preparation. A job taken meanwhile starts nothing
 and contributes no result. During shared provider startup only its initiating job is held;
-other dependents stay open. Each completed job reports its ordinary result immediately and
-finishes green only with a confirmed shared proof. Changed or unavailable keys and unshared
+other dependents stay open. Each completed job reports its result immediately and
+finishes green only with a confirmed shared proof. Ordinary jobs may reuse another host's
+proof; fresh jobs execute and finish from their own run's outcome on the worker host.
+Changed or unavailable keys and unshared
 results leave jobs open for another worker.
 Workers renew every held claim every 20 seconds. After 90 seconds without renewal, another
 worker can take the job. Its third lapsed lease finishes `incomplete`, so `post --wait` exits 1
-naming it. A superseded worker reports the takeover and keeps working; any late result remains
-an ordinary result, while only the replacement can finish the job.
+naming it. A superseded worker reports the takeover and keeps working; any late result retains
+its run's ordinary or fresh publication semantics, while only the replacement can finish the job.
 Before reading generated declarations, the worker runs setup in the checked-out commit when
 its command, ordered input patterns or selected tracked file paths, modes or bytes differ
 from that checkout's last successful preparation. Plain patterns and `!` negations are allowed;
@@ -826,13 +859,14 @@ Do it a few tasks at a time; `proof run` keeps working beside it.
    platforms a task has really run on.
 4. Push. Only a clean commit on a remote-tracking branch can be posted.
 5. With a worker ready on another host, post from yours: `proof post --tasks a b --wait`.
-   A task already PROVEN posts nothing; `proof invalidate` it first for a trial. Post before
-   starting `proof work --once`, which exits at once on an empty queue.
+   An ordinary post skips a task already PROVEN; use `post --fresh` with a fresh worker for
+   a trial. Post before starting `proof work --once`, which exits at once on an empty queue.
 6. Check that each `finished job` line names the worker's host. If another clone proved the
    task first, the job still finishes green, naming that host.
 7. Then move tasks that need services. Give each its services through a provider that starts
-   them for the run on ports it chooses: fixed ports collide with another checkout on the
-   worker's host, and a long-lived database carries one commit's migrations into the next.
+   them for the run on ports it chooses, with state that does not outlive the run: fixed ports
+   collide with another checkout on the worker's host, and a long-lived database carries one
+   commit's migrations into the next.
 
 #### Setting up a worker host
 
@@ -845,8 +879,10 @@ Do it a few tasks at a time; `proof run` keeps working beside it.
 - Keep setup to installs, and name the same script your other checkouts use so there is one
   copy. Setup reruns only when its command or inputs change, and a worker moves between
   commits, so state built for one commit (a migrated database, generated files) would be
-  inherited by the next. Supply that state from a [provider](#providers), which starts it
-  for the run.
+  inherited by the next. The rule is: a task never meets state built for another commit,
+  and nothing a run wrote survives it. Supply transient service state through a
+  [provider](#providers) that creates and cleans it with its run. Installed dependencies,
+  preparation records and proof records keep their own lifetimes.
 - The worker takes its turn in the host's core budget with every other proof run there.
   proof does not keep the worker running; configure the host's service manager to restart
   the worker on exit. A worker runs the proof version it was started with. When started
@@ -855,7 +891,7 @@ Do it a few tasks at a time; `proof run` keeps working beside it.
   lease lapse or task result. Successful setup is remembered, so restarting through the
   checkout's install skips setup and continues with the installed version. A global install
   or separate source checkout is not compared: restarting it would keep the same version.
-- A task that is already PROVEN at the commit posts nothing.
+- An ordinary post skips a PROVEN task; a fresh post requests execution through a fresh worker.
 - Tools a task finds on `PATH` are the worker host's own. Versions and the operating system
   are not in a key unless the task declares a dimension for them, so a green from one
   platform proves the task for every clone. A task whose dimension differs on the worker
