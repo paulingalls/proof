@@ -120,4 +120,6 @@ test('admission uses frozen plan medians and recomputes pending lane pressure', 
         .map((line) => line.split(':')[0]),
     ).toEqual(ids.map((id) => `RUN ${id}`));
   }
-}, 60000);
+  // Fourteen sequential CLI runs take about 6 s alone, past the 5 s default: twice the cases, so
+  // twice the limit the seven had.
+}, 40000);
