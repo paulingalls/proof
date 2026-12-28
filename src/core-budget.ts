@@ -1,5 +1,5 @@
 import { Database, SQLiteError } from 'bun:sqlite';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { availableParallelism, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { statePath } from './config';
@@ -14,6 +14,19 @@ export function hostCapacity() {
   if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(capacity))
     throw new Error('PROOF_CPUS must be a positive safe integer');
   return capacity;
+}
+
+/** Free memory in GB less a reserve. Containers and other programs are in no task's peak, and a Linux
+ * host without swap kills a process when they run it out; a Mac compresses and swaps instead. */
+function freeMemory() {
+  if (process.platform !== 'linux') return Number.POSITIVE_INFINITY;
+  const kilobytes = (name: string) => {
+    const value = new RegExp(`^${name}:\\s+(\\d+) kB$`, 'm').exec(meminfo)?.[1];
+    if (value === undefined) throw new Error(`/proc/meminfo has no ${name}`);
+    return Number(value);
+  };
+  const meminfo = readFileSync('/proc/meminfo', 'utf8');
+  return (kilobytes('MemAvailable') - kilobytes('MemTotal') / 16) / 2 ** 20;
 }
 
 /** The rest is for the system and for containers, whose memory no task's peak includes. */
@@ -47,9 +60,11 @@ export type CoreUsage = {
   capacity: number;
   memory: number;
   memoryCapacity: number;
+  free: number;
 };
 
-const roomInMemory = (usage: CoreUsage, gb: number) => usage.memory + gb <= usage.memoryCapacity;
+const roomInMemory = (usage: CoreUsage, gb: number) =>
+  usage.memory + gb <= usage.memoryCapacity && gb <= usage.free;
 
 function fits(usage: CoreUsage, price: number, gb: number) {
   return usage.count === 0 || (usage.claimed + price <= usage.capacity && roomInMemory(usage, gb));
@@ -141,7 +156,7 @@ export class CoreBudget {
       }
     }
     const { capacity, memoryCapacity } = this;
-    return { count, claimed, capacity, memory, memoryCapacity };
+    return { count, claimed, capacity, memory, memoryCapacity, free: freeMemory() };
   }
 
   private transact<T>(work: () => T) {
@@ -289,7 +304,7 @@ export class CoreBudget {
     const gb = this.memoryOf(id);
     return roomInMemory(usage, gb)
       ? ''
-      : `; needs ${gb.toFixed(1)} GB with ${usage.memory.toFixed(1)} of ${usage.memoryCapacity.toFixed(1)} GB claimed`;
+      : `; needs ${gb.toFixed(1)} GB with ${usage.memory.toFixed(1)} of ${usage.memoryCapacity.toFixed(1)} GB claimed${gb > usage.free ? ` and ${Math.max(0, usage.free).toFixed(1)} GB free` : ''}`;
   }
 
   bind(id: string, pgid: number) {

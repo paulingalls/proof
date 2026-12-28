@@ -44,6 +44,7 @@ tasks:
   test-linux:
     run: bun run test-linux
     keyed:
+      - src/core-budget.ts
       - src/process-table-linux.ts
       - src/process-table.ts
       - src/process-signal.ts

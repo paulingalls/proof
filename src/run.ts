@@ -215,11 +215,8 @@ export async function executeRun({
       source = offering?.source;
     }
     const today = localDay(new Date());
-    const history = (
-      await store.history(initial.project, today, today, {
-        tasks: ids.filter((id) => decisions.get(id)?.state !== 'PROVEN'),
-      })
-    ).results;
+    // Proven tasks too: an edit during the run can revise one to RUN, which then needs its price.
+    const history = (await store.history(initial.project, today, today, { tasks: ids })).results;
     const prices = pricesFor(history);
     budget.history(history, initial.tasks, initial.providers);
     const heldSeconds = budget.heldSeconds.bind(budget);
