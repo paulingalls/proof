@@ -48,3 +48,6 @@ export async function setup(
   const work = () => worker.cli(['work', '--once'], workerEnv);
   return { source, poster, worker, sql, env, workerEnv, post, work };
 }
+
+export const gated = (control: string, id: string, release = id) =>
+  `echo hit >> '${control}/${id}'; while [ ! -f '${control}/release-${release}' ]; do sleep 0.05; done`;

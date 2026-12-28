@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { type fixture, killGroup, preloaded, wait } from './jobs';
 
 type Fixture = ReturnType<typeof fixture>;
-export function seed(f: Fixture, id: string, samples: number[], seconds = 1) {
+export function seed(
+  f: { repo: Fixture['repo']; env: Record<string, string> & { PROOF_STATE_DIR: string } },
+  id: string,
+  samples: number[],
+  seconds = 1,
+) {
   expect(f.repo.cli(['plan'], f.env).code).toBe(0);
   const project = JSON.parse(readFileSync(join(f.repo.path, 'proof.yaml'), 'utf8')).project;
   using db = new Database(join(f.env.PROOF_STATE_DIR, 'proof.db'));
