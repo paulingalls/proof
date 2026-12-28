@@ -344,7 +344,7 @@ test('uncertain and offline results return their claims after sharing recovers a
       Array(3).fill({ outcome: null, claim_host: null }),
     );
     expect(await f.sql`SELECT * FROM proofs`).toHaveLength(0);
-    expect(f.poster.cli(['plan', '--tasks', 'a', 'b'], f.env).out).not.toMatch(/^PROVEN /m);
+    expect(f.poster.cli(['plan'], f.env).out).not.toMatch(/^PROVEN /m);
   } finally {
     child.kill('SIGKILL');
     await done;
