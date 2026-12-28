@@ -5,6 +5,8 @@
 - On Linux a task starts beside others only if its past peak also fits in the memory the kernel
   reports available, less a sixteenth of the host's. Containers are in no task's peak: one group of
   tests had 2.5 GB of them, and a 16 GB host got down to 1.5 GB free.
+- Fixes 0.64.1: a proven task that an edit during the run sends back to RUN is again held for its
+  recorded cores and memory, not for one core.
 
 ## 0.64.3
 
