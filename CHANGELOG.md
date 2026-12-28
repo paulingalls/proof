@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.64.5
+
+- Plans of projects with many `keyed` lists are faster: the check that every `unkeyed` file has a
+  representative no longer selects a task's inputs when its files are already covered. A 563-task
+  plan went from 7.1 s to 6.1 s, with the same output.
+
 ## 0.64.4
 
 - On Linux a task starts beside others only if its past peak also fits in the memory the kernel
