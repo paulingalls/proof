@@ -47,18 +47,7 @@ export async function planTree(
   since?: Since,
   summarize?: (summary: string) => void,
 ) {
-  const inspections = new Map<string, ReturnType<typeof inspectTaskLinks>>();
-  const inspectPlanLinks =
-    inspect ??
-    ((decl: Task) => {
-      const links = JSON.stringify(decl.links ?? []);
-      let inspection = inspections.get(links);
-      if (!inspection) {
-        inspection = inspectTaskLinks(decl, tree, dirty);
-        inspections.set(links, inspection);
-      }
-      return inspection;
-    });
+  const inspectPlanLinks = inspect ?? linkInspector(tree, dirty);
   const store = await Store.open(project);
   try {
     // Together: one waiting on the store after another takes minutes when it is far away.
@@ -118,6 +107,17 @@ export function inspectTaskLinks(
     },
     materialized?.modules,
   );
+}
+
+/** Walks each set of linked folders once for all the tasks decided together. */
+export function linkInspector(tree: RefTree, dirty: string[]) {
+  const inspections = new Map<string, ReturnType<typeof inspectTaskLinks>>();
+  return (task: Task) => {
+    const links = JSON.stringify(task.links ?? []);
+    const inspection = inspections.get(links) ?? inspectTaskLinks(task, tree, dirty);
+    inspections.set(links, inspection);
+    return inspection;
+  };
 }
 
 export async function decide(

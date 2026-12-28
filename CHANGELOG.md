@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.60.1
+
+- `run` walks each set of linked folders once for all its tasks, and a task found proven at its
+  start is not decided again. `post` and `stats` walk them once too.
+
 ## 0.60.0
 
 - `proof work` claims no posted job while its host's load is 1.5 per CPU or more, set by

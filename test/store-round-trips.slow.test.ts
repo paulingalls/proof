@@ -60,7 +60,9 @@ const ids = Array.from({ length: count }, (_, i) => `t${i}`);
 test('deciding many tasks does not wait on the store once per task', async () => {
   const f = await setup(postgres, Object.fromEntries(ids.map((id) => [id, task()])));
   f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
-  for (const args of [['plan'], ['stats'], ['post'], ['run', '--jobs', '1']]) {
+  // The last run finds every task proven by the one before it.
+  const run = ['run', '--jobs', '1'];
+  for (const args of [['plan'], ['stats'], ['post'], run, run]) {
     const store = counted(f.env.PROOF_STORE);
     let decided: number | undefined;
     try {

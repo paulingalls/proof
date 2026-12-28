@@ -6,7 +6,7 @@ import { RefTree, resolveRef } from './git';
 import { key } from './key';
 import { Lanes } from './lanes';
 import { prepareOffer } from './offer';
-import { currentTree, decide, inspectTaskLinks, renderDecision, Since } from './plan';
+import { currentTree, decide, linkInspector, renderDecision, Since } from './plan';
 import { providerMismatch } from './provider-inputs';
 import { recoverProviders } from './provider-records';
 import { Providers } from './providers';
@@ -144,11 +144,12 @@ export async function executeRun({
     const decisions = new Map<string, Awaited<ReturnType<typeof decide>>>();
     const initial = selected;
     const missing = new Map<string, string[]>();
+    const inspect = linkInspector(initial.tree, initial.dirty);
     const rows = await Promise.all(
       ids.map(async (id) => {
         const task = initial.tasks.get(id);
         if (!task) throw new Error(`undeclared task '${id}'`);
-        const inspection = inspectTaskLinks(task, initial.tree, initial.dirty);
+        const inspection = inspect(task);
         const row = await decide(
           id,
           task,
@@ -268,6 +269,8 @@ export async function executeRun({
           since,
           rerunReason: claimedReason ?? rerunReasons?.get(id) ?? rerunReason,
           expectedKey: expectedKeys?.get(id),
+          decided: selected === initial ? decisions.get(id) : undefined,
+          posted: source?.worker || source?.posted?.(id),
           live: jobs === 1,
           logFailed: () => {
             logFailed = true;

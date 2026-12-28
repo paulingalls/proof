@@ -1,6 +1,6 @@
 import { selectTasks } from './declarations';
 import { generateEvents } from './generate';
-import { currentTree, decide } from './plan';
+import { currentTree, decide, linkInspector } from './plan';
 import { localDay, Store } from './store';
 import { cores, estimate, format, median, midpoint, pricesFor } from './timing';
 
@@ -71,9 +71,19 @@ export async function stats(args: string[]) {
             local: true,
           }
         : undefined;
+    const inspect = linkInspector(view.tree, view.dirty);
     const decisions = await Promise.all(
       [...tasks].map(([id, task]) =>
-        decide(id, task, view.tree, view.dirty, view.declaration, view.project, store),
+        decide(
+          id,
+          task,
+          view.tree,
+          view.dirty,
+          view.declaration,
+          view.project,
+          store,
+          inspect(task),
+        ),
       ),
     );
     const running = decisions.filter(({ state }) => state === 'RUN').map(({ task }) => task);
