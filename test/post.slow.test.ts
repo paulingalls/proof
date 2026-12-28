@@ -102,6 +102,7 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   expect(posted.err).toBe('');
   expect(posted.code).toBe(0);
   expect(posted.out).toContain('posted job');
+  expect(posted.out).toContain('no live worker takes [linux]');
   expect(posted.out).toContain('local: no platforms');
   expect(posted.out).toContain('proven: already PROVEN');
   expect(posted.out).not.toContain('must-not-execute');
@@ -122,9 +123,17 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   expect(posted.out).toContain(rows[0].key);
   const again = cli('post', '--tasks', 'a', 'a');
   expect(again.code).toBe(0);
+  expect(again.out.match(/no live worker takes/g)).toHaveLength(1);
   expect(again.out).toContain(`already posted job ${rows[0].id}`);
   expect(await sql`SELECT id FROM jobs`).toHaveLength(1);
-  expect(cli('post').code).toBe(0);
+  await sql`INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at) VALUES ('post', 'lost', 'linux', 2, 0, 'old', clock_timestamp() - interval '91 seconds'), ('foreign', 'other', 'linux', 2, 0, 'old', clock_timestamp()), ('post', 'mac', 'darwin', 2, 0, 'old', clock_timestamp())`;
+  const unsupported = cli('post');
+  expect(unsupported.code).toBe(0);
+  expect(unsupported.out.match(/no live worker takes \[linux\]/g)).toHaveLength(1);
+  await sql`UPDATE workers SET seen_at = clock_timestamp() WHERE host = 'lost'`;
+  const supported = cli('post');
+  expect(supported.code).toBe(0);
+  expect(supported.out).not.toContain('no live worker');
   expect(await sql`SELECT task, price FROM jobs ORDER BY task`).toEqual([
     { task: 'a', price: 3 },
     { task: 'historic', price: 4 },
@@ -139,6 +148,11 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
     commit: rows[0].commit,
     price: 3,
   });
+  await sql`UPDATE workers SET platform = 'darwin', claimed = capacity WHERE project = 'post'`;
+  await sql`UPDATE jobs SET platforms = '["darwin"]' WHERE task = 'a'`;
+  const storedPlatforms = cli('post', '--tasks', 'a');
+  expect(storedPlatforms.code).toBe(0);
+  expect(storedPlatforms.out).not.toContain('no live worker');
   expect(repo.cli(['status', '--ref', 'HEAD', '--json'], env).code).toBe(1);
 });
 
@@ -375,6 +389,7 @@ test('wait reports real-minute unclaimed platform groups and interruption preser
     expect(progress).toContain('1 [darwin]');
     expect(progress).toContain('1 [darwin, linux]');
     expect(progress?.match(/1 \[/g)).toHaveLength(3);
+    expect(waiter.text().match(/no live worker takes/g)).toHaveLength(3);
     expect(progress).not.toContain('2 [');
     waiter.child.kill('SIGINT');
     expect((await waiter.finish()).code).toBe(130);

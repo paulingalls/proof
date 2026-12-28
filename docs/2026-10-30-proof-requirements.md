@@ -343,6 +343,16 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   the existing result/proof store. Whoever can write to the store can have workers run a
   repository's commands at a commit. Worker execution follows through the same registry.
 
+  **Amendment, Paul/card review, 2026-12-27 — registered workers:** running workers record
+  host, project, platform, host capacity, sampled host claimed cores, installed proof version
+  and store-clock seen time in additive Postgres-only rows keyed by project/host. The existing
+  20-second lease tick refreshes idle workers too; the existing 90-second lease lifetime
+  defines live workers. Clean stop removes the row, lost rows remain diagnostic, and restart
+  replaces the host/project row. Doctor lists only its project's live and lost workers.
+  Post warns once per unsupported posted platform list without refusing the post. Old workers
+  remain operational without registering. The milestone compares posted-job result hours
+  with all task-hours per host in seven days beside live worker capacity.
+
   **Amendment, Paul, 2026-12-27 — claim sizing:** a worker claims only the jobs its host
   has room to start. The poster stores each job's existing budget price using the committed
   declarations and all-time history available at posting, including needed providers.

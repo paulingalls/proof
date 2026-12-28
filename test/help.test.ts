@@ -223,6 +223,9 @@ test('run help describes shared core admission at every job count', () => {
 
 test('work help describes preparation before generation and retry after failure', () => {
   const help = repo.cli(['work', '--help']).out;
+  expect(help).toContain('register');
+  expect(repo.cli(['post', '--help']).out).toContain('no live worker');
+  expect(repo.cli(['doctor', '--help']).out).toContain('lost workers');
   expect(help).toContain('worker.setup');
   expect(help).toContain('before generated declarations');
   expect(help).toContain('retry after failure');

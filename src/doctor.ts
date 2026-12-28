@@ -2,6 +2,7 @@ import { redacted, storeConfig } from './config';
 import { declarations } from './declarations';
 import { dimension } from './dimensions';
 import { RefTree } from './git';
+import { Jobs, type Worker } from './jobs';
 import { postgres, UnreachableStore } from './postgres';
 import { sqlite, sqlitePath } from './sqlite';
 import { initialize } from './store-schema';
@@ -17,6 +18,10 @@ export async function doctor() {
   console.log(`Replica: ${diagnostic.replica}`);
   console.log(`Project: ${project}`);
   console.log(`Bun: ${Bun.version}`);
+  for (const worker of diagnostic.workers)
+    console.log(
+      `Worker: ${worker.host}; project ${worker.project}; ${worker.platform}; capacity ${worker.capacity} cores; claimed ${worker.claimed.toFixed(1)} cores; proof ${worker.proof_version}; ${worker.live ? 'live' : 'lost'}; last seen ${worker.seen_at}`,
+    );
   let failed = Boolean(diagnostic.reason);
   for (const [name, command] of dimensions) {
     const resolved = dimension(name, command);
@@ -31,8 +36,10 @@ async function diagnose(project: string) {
   const backend = url ? postgres(url) : sqlite();
   let version: number | undefined;
   let reason: string | undefined;
+  let workers: Worker[] = [];
   try {
     version = await initialize(backend);
+    if (backend.remote) workers = await new Jobs(backend).workers(project);
   } catch (error) {
     if (error instanceof UnreachableStore) reason = error.message;
     else {
@@ -54,5 +61,6 @@ async function diagnose(project: string) {
     replica: sqlitePath(),
     version,
     reason,
+    workers,
   };
 }
