@@ -1,5 +1,6 @@
 import {
   appendFileSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -11,7 +12,7 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { statePath } from './config';
 import type { Task } from './declarations';
 import { type RefTree, WorkingTree } from './git';
@@ -25,6 +26,28 @@ import { workspaces } from './workspaces';
 import { refuseDuplicateKeys } from './yaml-keys';
 
 export type Generator = Pick<Task, 'run' | 'inputs' | 'links'>;
+export type Generated = { identity: string; files: [string, string][] };
+
+function cachePath(identity: string) {
+  if (!/^[0-9a-f]{64}$/.test(identity)) throw new Error(`invalid generated identity '${identity}'`);
+  return join(statePath(), 'generated', `${identity}.json`);
+}
+
+export const hasGenerated = (identity: string) => existsSync(cachePath(identity));
+
+export function cacheGenerated(identity: string, content: string) {
+  const entry = cachePath(identity);
+  const cache = dirname(entry);
+  mkdirSync(cache, { recursive: true });
+  const temporary = join(cache, `${identity}-${crypto.randomUUID()}.tmp`);
+  try {
+    writeFileSync(temporary, content, { mode: 0o600 });
+    renameSync(temporary, entry);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+  prune(cache);
+}
 
 export function generate(decl: Generator, tree: RefTree, dirty: string[], project: string) {
   const started = performance.now();
@@ -87,7 +110,7 @@ function attempt(
   dirty: string[],
   project: string,
   onHit: () => void,
-) {
+): Generated {
   let capture: Capture;
   try {
     capture = new Capture({ project, kind: 'generators', task: 'generate', live: false });
@@ -97,7 +120,6 @@ function attempt(
   let sandbox: Sandbox | undefined;
   let output: Scratch | undefined;
   let closed = false;
-  let temporary: string | undefined;
   try {
     if (decl.inputs.some((input) => typeof input !== 'string' && 'generated' in input))
       throw new Error('generated inputs are not supported');
@@ -128,8 +150,7 @@ function attempt(
         ]),
       )
       .digest('hex');
-    const cache = join(statePath(), 'generated');
-    const entry = join(cache, `${identity}.json`);
+    const entry = cachePath(identity);
     try {
       const cached = JSON.parse(readFileSync(entry, 'utf8'));
       if (
@@ -148,7 +169,7 @@ function attempt(
       const log = capture.finish('green');
       if (log.error) throw new Error(`log failed: ${log.error}`);
       onHit();
-      return cached as [string, string][];
+      return { identity, files: cached };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
         throw new Error(`cache '${entry}': ${error}`);
@@ -193,16 +214,12 @@ function attempt(
     walk(output.path);
     if (!generated.length) throw new Error('no *.yaml output');
     generated.sort(([a], [b]) => a.localeCompare(b));
-    mkdirSync(cache, { recursive: true });
-    temporary = join(cache, `${identity}-${crypto.randomUUID()}.tmp`);
-    writeFileSync(temporary, JSON.stringify(generated), { mode: 0o600 });
-    renameSync(temporary, entry);
-    prune(cache);
+    cacheGenerated(identity, JSON.stringify(generated));
     capture.close();
     closed = true;
     const log = capture.finish('green');
     if (log.error) throw new Error(`log failed: ${log.error}`);
-    return generated;
+    return { identity, files: generated };
   } catch (error) {
     if (!closed) {
       try {
@@ -215,7 +232,6 @@ function attempt(
     }
     throw new Error(`proof.yaml generate: ${error}${logSuffix(capture.finish('red'))}`);
   } finally {
-    if (temporary) rmSync(temporary, { force: true });
     sandbox?.close();
     output?.close();
   }

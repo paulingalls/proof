@@ -15,6 +15,7 @@ import { key } from './key';
 import { UnreachableStore } from './postgres';
 import { executeRun } from './run';
 import { runOptions } from './run-options';
+import { fetchGenerated } from './shared-generation';
 import { Store } from './store';
 import { prepareWorker } from './worker-setup';
 
@@ -158,6 +159,8 @@ export async function work(args: string[]) {
             );
         }
         resetDimensions();
+        const generated = candidates.find((job) => job.generated !== null)?.generated;
+        if (generated) await fetchGenerated(store.shared, project, generated);
         prepared = { commit, tree, document: declarations(tree) };
       }
       const { tree, document } = prepared;
