@@ -13,6 +13,13 @@
   claims; one checkout still serves one commit at a time, and later posts wait for the current
   run to end before its commit is listed again.
 
+## 0.53.1
+
+- Selecting inputs is faster for tasks that list exact paths. With a clean tree, an input
+  without glob characters is looked up directly. Selections, keys and messages are unchanged:
+  on one project with 3.0 million input strings, a pass over 563 tasks went from about 8 s to
+  under 3 s; on another with 2.2 million, from about 1.1 s to 0.85 s.
+
 ## 0.53.0
 
 - Workers register host, project, platform, capacity, installed proof version and sampled
