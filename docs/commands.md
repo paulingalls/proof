@@ -1718,3 +1718,6 @@ WantedBy=default.target
 SIGTERM unless `ExitTimeOut` gives it longer; 0 would let one stop block a shutdown. Enable user lingering if this
 Linux user service must survive logout. Logs go to the journal (systemd) or the
 explicit output paths (launchd).
+
+When a worker's clone retires, stop its worker and run the project's own teardown there
+before deleting it: a container the project keeps per checkout otherwise outlives the clone.

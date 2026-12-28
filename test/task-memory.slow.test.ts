@@ -3,7 +3,6 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   alive,
-  family,
   fixture,
   killGroup,
   preloaded,
@@ -27,8 +26,9 @@ test('memory cap kills the leader and escaped child while a sibling finishes', a
     {},
     {
       'hold.ts': `
-      const b = Buffer.alloc(700 * 1024 * 1024, 1);
+      // Report first: the cap can kill both as soon as the second allocates.
       await Bun.write('scratch/' + (process.argv[2] || 'leader'), String(process.pid));
+      const b = Buffer.alloc(700 * 1024 * 1024, 1);
       if (!process.argv[2]) Bun.spawn([process.execPath, 'hold.ts', 'escaped'], {
         detached: true, stdio: ['ignore', 'ignore', 'ignore'],
       });
@@ -40,15 +40,7 @@ test('memory cap kills the leader and escaped child while a sibling finishes', a
   const { child, output } = spawn(f, '--jobs', '2');
   try {
     await until(() => f.has('leader') && f.has('escaped'));
-    try {
-      await until(() => !alive(Number(f.read('leader'))) && !alive(Number(f.read('escaped'))));
-    } catch (error) {
-      // Seen once in 28 runs on a busy Mac, cause unknown: say what the sampler could see.
-      const { memoryRows } = await import('../src/process-table');
-      const pids = [f.read('leader'), f.read('escaped')].map(Number);
-      const rows = JSON.stringify(memoryRows().filter((row) => pids.includes(row.pid)));
-      throw new Error(`${(error as Error).message}; ${rows}; ${family(child.pid)}`);
-    }
+    await until(() => !alive(Number(f.read('leader'))) && !alive(Number(f.read('escaped'))));
     f.mark('release');
     await until(() => child.exitCode !== null);
     expect(await child.exited).toBe(1);
