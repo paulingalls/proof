@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.52.1"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.53.0"
 bunx proof --version
 ```
 
@@ -733,6 +733,10 @@ at most 200 Unicode code points, and follow ordinary result metadata. For exampl
 proof post --rerun-red "retry after service recovery" --tasks a
 ```
 
+Posting warns once per exact platform list when no live worker of this project supports any
+of its platforms, for example `no live worker takes [linux]`. Jobs remain posted and the
+warning does not change the exit code. Busy matching workers still count as available support.
+
 Job completion alone does not publish proof; `status --ref` reads proof state.
 Run a worker in a clean checkout of the same project, with remotes and shared store configured.
 Declare checkout preparation in the root `proof.yaml` when linked dependencies need installation:
@@ -754,6 +758,14 @@ Then, in the worker checkout, drain posted work:
 ```sh
 proof work --once
 ```
+
+A running worker registers its host, project, platform, capacity (`PROOF_CPUS`), installed
+proof version and sampled host-wide claimed cores, even when idle. `proof doctor` lists this
+project's workers, including lost rows and their last seen times. Registration refreshes on
+the existing 20-second renewal tick; a row is live for less than 90 seconds by store time.
+Clean exit and handled signals remove the row. Older workers remain operational but invisible.
+Workers sharing a host and project share one row; stopping one removes it until a survivor's
+next tick. Use the same state directory for local runs and workers to share host accounting.
 
 It atomically takes a batch of this host's eligible jobs that fits its current core budget,
 one commit at a time in posting order. Posting stores the ordinary budget price, including

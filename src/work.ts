@@ -69,7 +69,15 @@ export async function work(args: string[]) {
   async function renew() {
     const claims = [...held];
     try {
-      const renewed = await jobs.renew(claims);
+      if (!budget) throw new Error('worker core budget is not open');
+      await jobs.registerWorker(
+        project,
+        hostname(),
+        process.platform,
+        pkg.version,
+        budget.snapshot(),
+      );
+      const renewed = claims.length ? await jobs.renew(claims) : new Set<string>();
       renewalWarning = false;
       for (const [id, token] of claims)
         if (!renewed.has(id) && held.get(id) === token) takeover(id);
@@ -87,7 +95,7 @@ export async function work(args: string[]) {
   function startRenewal() {
     if (closing || renewalTimer) return;
     renewalTimer = setInterval(() => {
-      if (held.size && !renewing && renewalFailure === undefined)
+      if (!renewing && renewalFailure === undefined)
         renewing = renew().finally(() => {
           renewing = undefined;
         });
@@ -141,6 +149,14 @@ export async function work(args: string[]) {
   }
   try {
     budget = new CoreBudget(capacity);
+    await jobs.registerWorker(
+      project,
+      hostname(),
+      process.platform,
+      pkg.version,
+      budget.snapshot(),
+    );
+    startRenewal();
     while (!interrupted) {
       if (renewalFailure !== undefined) throw renewalFailure;
       const usage = budget.snapshot();
@@ -167,7 +183,6 @@ export async function work(args: string[]) {
         continue;
       }
       waiting = false;
-      startRenewal();
       const commit = (batch[0] as (typeof batch)[number]).commit;
       if (prepared?.commit !== commit) {
         checkoutJob(commit);
@@ -258,7 +273,11 @@ export async function work(args: string[]) {
       for (const id of held.keys()) await release(id);
     } finally {
       try {
-        await store.close();
+        try {
+          await jobs.removeWorker(project, hostname());
+        } finally {
+          await store.close();
+        }
       } finally {
         budget?.close();
         for (const { signal, handler } of handlers) process.off(signal, handler);

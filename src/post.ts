@@ -89,6 +89,7 @@ export async function post(args: string[]) {
       document.providers,
     );
     const ids: string[] = [];
+    const postedPlatforms = new Set<string>();
     for (const { task, key, platforms, reason } of eligible) {
       const { job, created, reasonApplied } = await jobs.post(
         document.project,
@@ -106,7 +107,16 @@ export async function post(args: string[]) {
         continue;
       }
       ids.push(job.id);
+      postedPlatforms.add(job.platforms);
       console.log(`${created ? 'posted' : 'already posted'} job ${job.id}: ${task} key ${job.key}`);
+    }
+    if (ids.length) {
+      const workers = await jobs.workers(document.project);
+      for (const group of postedPlatforms) {
+        const platforms: string[] = JSON.parse(group);
+        if (!workers.some((worker) => worker.live && platforms.includes(worker.platform)))
+          console.log(`no live worker takes [${platforms.join(', ')}]`);
+      }
     }
     const status = wait && ids.length ? await waitForJobs(jobs, ids) : 0;
     return status || (failed ? 1 : 0);

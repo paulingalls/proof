@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.53.0
+
+- Workers register host, project, platform, capacity, installed proof version and sampled
+  host claimed cores, even while idle, using the existing 20-second renewal tick. Doctor
+  lists this project's live and lost workers with last seen times. Clean stop removes the row.
+- Post warns once per unsupported platform list when no live same-project worker takes it;
+  jobs remain posted and the advisory does not change exit status.
+- Opening a shared store adds the Postgres-only `workers` table in place at schema version 2.
+  Older workers remain operational without registering. A row is live for less than the
+  existing 90-second lease lifetime by store time. Each project/host shares one row.
+
 ## 0.52.1
 
 - A worker started from its checkout's installed proof exits 2 when setup changes that

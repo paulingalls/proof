@@ -1407,6 +1407,11 @@ This remains the way to read proof state. Store write access is execution author
 can write jobs can have workers run a repository's commands at a commit. Workers execute these requests through `proof work`.
 
 
+`post` prints `no live worker takes [linux]` once per distinct unsupported stored platform
+list, including reposts, before waiting. Any live same-project worker on a listed platform
+suppresses it, even if busy. Lost and foreign-project workers do not. This is advisory: jobs
+stay posted and exit status is unchanged. Registry read failures remain operational errors.
+
 ## Work
 
 For a by-hand run, first post in the poster checkout with the shared store configured:
@@ -1420,6 +1425,19 @@ Then run in a worker-owned checkout of the project using that store:
 ```sh
 proof work --once
 ```
+
+Work registers before claiming, including while waiting idle. Capacity is `PROOF_CPUS` or
+the host default. The installed proof package supplies the version. Every 20-second renewal
+tick samples the host core ledger in the worker's state directory and refreshes registration,
+including when no claims are held. Handled signals and clean exit remove registration.
+
+Run `proof doctor` in the project to list each worker's host, project, platform, capacity,
+sampled claimed cores, proof version, live/lost status and last seen store time. Claimed cores
+include other local runs sharing that state directory and may lag by one tick. A worker is
+lost at 90 seconds since last seen by store time; its row remains visible until replaced or
+removed. Each host/project has one row, so stopping a sibling removes the row until the
+survivor's next tick. Older workers register nothing and still execute jobs. Doctor's local
+SQLite diagnostics are unchanged when no shared store is configured.
 
 The checkout must be clean, including staged and untracked files. Missing, excluded or
 unreachable sharing refuses startup with exit 2 before claiming. Each short atomic claim
