@@ -78,14 +78,19 @@ while True:
 
 rows, marked = table()
 alive = [p for p in tracked | marked if p in rows]
+strays = [p for p in alive if p != child.pid]
+# Without -E: the environment may hold secrets, and a pid alone names nothing once it is dead.
+named = strays and subprocess.run(
+    ["ps", "-ww", "-o", "pid=,ppid=,stat=,etime=,command=", "-p", ",".join(map(str, strays))],
+    capture_output=True, text=True,
+).stdout.rstrip()
 for pid in alive:
     try:
         os.kill(pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
-strays = [p for p in alive if p != child.pid]
 if strays and code == 0:
-    print(f"guarded: killed {len(strays)} processes left after a clean exit: {strays}", file=sys.stderr)
+    print(f"guarded: killed {len(strays)} processes left after a clean exit: {strays}\n{named}", file=sys.stderr)
     code = 126
 elif strays:
     print(f"guarded: killed {len(strays)} tracked processes", file=sys.stderr)
