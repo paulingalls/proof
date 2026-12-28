@@ -90,7 +90,7 @@ type Waiter = { run: string; owner: number; requested: number };
 const busy = (error: unknown) =>
   error instanceof SQLiteError && error.code?.startsWith('SQLITE_BUSY') === true;
 
-export type RunPriority = 'immediate' | 'normal';
+export type RunPriority = 'immediate' | 'normal' | 'background';
 
 export class CoreBudget {
   private readonly db: Database;
