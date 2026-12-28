@@ -15,12 +15,14 @@ function p90(samples: number[]) {
   return samples.length ? (samples[Math.ceil(0.9 * samples.length) - 1] as number) : null;
 }
 
-export function memory(rows: { outcome: string; peak_gb: number | null }[]) {
-  return p90(
-    rows
-      .filter((row) => row.outcome === 'green' && row.peak_gb !== null)
-      .map((row) => row.peak_gb as number),
-  );
+// Recent greens only, so a task made smaller soon claims less. Their highest, because a claim
+// that is too small runs the host out of memory.
+export function memory(rows: { outcome: string; peak_gb: number | null; finished_at: string }[]) {
+  const recent = rows
+    .filter((row) => row.outcome === 'green' && row.peak_gb !== null)
+    .sort((a, b) => (a.finished_at < b.finished_at ? 1 : -1))
+    .slice(0, 10);
+  return recent.length ? Math.max(...recent.map((row) => row.peak_gb as number)) : null;
 }
 
 export function cores(rows: (TimedResult & { cpu_seconds: number | null })[]) {
