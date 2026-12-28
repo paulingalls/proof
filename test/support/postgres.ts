@@ -178,7 +178,7 @@ export class Postgres {
   private remove() {
     if (!this.id) return;
     if (this.verify()) {
-      const result = Bun.spawnSync(['docker', 'rm', '-f', '-v', this.id], { timeout: 20_000 });
+      const result = Bun.spawnSync(['docker', 'rm', '-f', '-v', this.id], { timeout: 50_000 });
       if (result.exitCode !== 0 && this.inspect())
         throw new Error(`docker rm: ${result.stderr.toString()}`);
     }

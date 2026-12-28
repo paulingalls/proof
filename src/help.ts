@@ -164,6 +164,7 @@ workers:
   project:
     path: /srv/project
     env: {PATH: /opt/bun/bin:/usr/bin:/bin, TOKEN: ''}
+An entry with fresh: true runs work --fresh; give it a clone of its own.
 Env strings extend the host environment; empty strings are allowed. All entries are
 validated before any start. Paths must be absolute git checkout roots with installed
 node_modules/.bin/proof; proof's own clone uses bun --no-env-file src/cli.ts instead.

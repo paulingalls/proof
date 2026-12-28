@@ -5,7 +5,7 @@ import { configPath } from './config';
 import { refuseDuplicateKeys } from './yaml-keys';
 
 export const hostUsage = 'usage: proof host';
-type Worker = { name: string; path: string; env: Record<string, string> };
+type Worker = { name: string; path: string; fresh: boolean; env: Record<string, string> };
 
 function mapping(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -62,7 +62,9 @@ function workers(): Worker[] {
         if (!name.trim() || [...name].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127))
           throw new Error('invalid worker name');
         const entry = mapping(value);
-        fields(entry, ['path', 'env']);
+        fields(entry, ['path', 'fresh', 'env']);
+        const fresh = entry.fresh ?? false;
+        if (typeof fresh !== 'boolean') throw new Error('fresh must be true or false');
         const path = entry.path;
         if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0'))
           throw new Error('path must be an absolute clone path');
@@ -87,7 +89,7 @@ function workers(): Worker[] {
           env[key] = value;
         }
         launch(path);
-        return { name, path, env };
+        return { name, path, fresh, env };
       } catch (error) {
         throw new Error(`${name}: ${(error as Error).message}`);
       }
@@ -135,7 +137,7 @@ export async function host(args: string[]) {
       const started = performance.now();
       let status: string;
       try {
-        const command = launch(entry.path);
+        const command = [...launch(entry.path), ...(entry.fresh ? ['--fresh'] : [])];
         if (interrupted) break;
         const child = Bun.spawn(command, {
           cwd: entry.path,

@@ -1057,14 +1057,15 @@ workers:
       TOKEN: ''
 ```
 
-`workers` maps names to `{path, env?}`. Paths are absolute git checkout roots (linked
+`workers` maps names to `{path, fresh?, env?}`. `fresh: true` runs `proof work --fresh`,
+so a clone that takes fresh jobs is a second entry with its own path. Paths are absolute git checkout roots (linked
 worktrees work). Env maps names to strings, including empty strings, added to the
 host's own environment; PATH is inherited unless overridden. `PROOF_HOST_PID` is
 reserved for the host. Missing or malformed files, duplicate keys, unknown fields,
 invalid entries, missing installed proof or a nonempty `.env` fail with entry context
 and exit 2 before any worker starts. Only `.env` metadata is inspected, never its content.
 
-Each child runs `node_modules/.bin/proof work` in its clone. Proof's own clone uses
+Each child runs `node_modules/.bin/proof work` in its clone, with `--fresh` when asked. Proof's own clone uses
 `bun --no-env-file src/cli.ts`, even when its development dependencies contain a different
 proof executable. Every stdout/stderr line carries `[name]`, including a final line
 without a newline. Each exit reports the name and code or signal and restarts only that

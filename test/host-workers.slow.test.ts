@@ -96,7 +96,7 @@ test('launches each installed worker in its clone, inherits env and labels compl
     a,
     config(a, {
       alpha: { path: a.path, env: { VALUE: '' } },
-      beta: { path: b.path, env: { VALUE: 'beta' } },
+      beta: { path: b.path, fresh: true, env: { VALUE: 'beta' } },
     }),
   );
   await until(
@@ -106,12 +106,12 @@ test('launches each installed worker in its clone, inherits env and labels compl
   f.child.kill('SIGTERM');
   await f.done;
   expect(f.child.exitCode).toBe(143);
-  for (const [r, name, value] of [
-    [a, 'alpha', ''],
-    [b, 'beta', 'beta'],
+  for (const [r, name, value, args] of [
+    [a, 'alpha', '', ['work']],
+    [b, 'beta', 'beta', ['work', '--fresh']],
   ] as const) {
     expect(f.text.out).toContain(
-      `[${name}] ${JSON.stringify([name, realpathSync(r.path), ['work'], 'host', value, String(f.child.pid)])}`,
+      `[${name}] ${JSON.stringify([name, realpathSync(r.path), args, 'host', value, String(f.child.pid)])}`,
     );
     for (const line of ['fragment', '雪', 'last'])
       expect(f.text.out).toContain(`[${name}] ${line}\n`);
@@ -139,6 +139,7 @@ test('validates the entire file before starting any worker', () => {
     [{ workers: { good: valid, bad: { path: b.path, extra: 1 } } }, 'extra'],
     [{ workers: { good: valid, bad: { path: b.path, env: { KEY: 2 } } } }, 'string'],
     [{ workers: { good: valid, bad: { path: b.path, env: [] } } }, 'mapping'],
+    [{ workers: { good: valid, bad: { path: b.path, fresh: 'yes' } } }, 'fresh'],
     [{ workers: { good: valid, bad: { path: b.path, env: { 'BAD=KEY': '' } } } }, 'name'],
   ];
   for (const [value, reason] of bad) {
