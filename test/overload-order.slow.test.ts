@@ -25,12 +25,12 @@ test('an overloaded worker starts shortest normal jobs before unknown and backgr
     postgres,
     Object.fromEntries(ids.map((id) => [id, workTask(gated(host.control, id))])),
   );
+  expect(f.post('--tasks', ...ids.slice(0, -1)).code).toBe(0);
+  expect(f.post('--tasks', 'background', '--priority', 'background').code).toBe(0);
   for (const [id, duration] of Object.entries(seconds))
     await f.sql`INSERT INTO results
       (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
       VALUES ('work', ${id}, 'history', 'green', ${duration}, ${duration}, 'host', 'commit', 0, ${new Date().toISOString()})`;
-  expect(f.post('--tasks', ...ids.slice(0, -1)).code).toBe(0);
-  expect(f.post('--tasks', 'background', '--priority', 'background').code).toBe(0);
   host.set(9);
   const worker = launch(f.worker, ['work', '--once', '--jobs', '4'], {
     ...f.workerEnv,
@@ -74,7 +74,13 @@ test('an overloaded run bypasses a saturated lane for the shortest eligible task
   Object.assign(f.env, host.env);
   const run = spawn(f, '--jobs', '4');
   try {
-    await until(() => f.has('provider') || f.has('long') || f.has('short'));
+    await until(
+      () => f.has('provider') || f.has('long') || f.has('short') || run.child.exitCode !== null,
+    );
+    if (run.child.exitCode !== null) {
+      const [out, err] = await run.output;
+      throw new Error(out + err);
+    }
     expect(f.has('provider')).toBe(true);
     await until(() => f.has('short') || f.has('long'));
     expect(f.has('short')).toBe(true);

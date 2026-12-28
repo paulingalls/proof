@@ -107,12 +107,12 @@ test('admission uses frozen plan medians and recomputes pending lane pressure', 
       ...(Object.keys(seconds).length ? ['--fresh'] : []),
     );
     expect(result.code, result.out + result.err).toBe(0);
-    expect(
-      result.out.match(/admission: overloaded host; shortest eligible task first/g) ?? [],
-    ).toHaveLength(idle === 0 ? 1 : 0);
     const starts = f.read('starts').trim().split('\n');
     // With jobs > 1 the first admissions start together; only their set is ordered.
     expect(jobs === 1 ? starts : starts.slice(0, jobs).sort(), ids.join(',')).toEqual(expected);
+    expect(
+      result.out.match(/admission: overloaded host; shortest eligible task first/g) ?? [],
+    ).toHaveLength(idle === 0 ? 1 : 0);
     expect(
       result.out
         .split('\n')
