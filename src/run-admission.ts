@@ -261,8 +261,15 @@ export async function dispatch({
           );
           if (waiting !== undefined) {
             excluded.add(candidate.id);
+            const start = !starting && !providers.startingUnlaned();
+            // A provider starts only when its task could, or services boot into a full host. The
+            // claim is given back at once: provider starts hold no cores.
+            if (start && !budget.claim(candidate.id, source?.priority?.(candidate.id))) {
+              gated = true;
+              continue;
+            }
             budget.release(candidate.id);
-            if (!starting && !providers.startingUnlaned()) {
+            if (start) {
               const provider = view().providers.get(waiting);
               if (!provider) throw new Error(`unknown provider '${waiting}'`);
               starting = startProvider(waiting, provider)

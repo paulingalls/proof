@@ -11,7 +11,7 @@ Never run `bun test`, with or without `scripts/guarded`. A bare run is refused b
 - One slow test file: `bun --no-env-file src/cli.ts run --tasks slow:<name>` (the file
   `test/<name>.slow.test.ts`).
 - The fast tests: `bun --no-env-file src/cli.ts run --tasks test-fast`.
-- A card's Acceptance: `bun --no-env-file src/cli.ts run --tasks ...`, so the push gate reuses it.
+- A card's Acceptance: `bun --no-env-file src/cli.ts run --offer --tasks ...`, so workers share it.
 - To see one failing test's output, read the log path the red task prints.
 - To repeat a file that is already proven, for example to chase a flake: `bun --no-env-file src/cli.ts
   run --fresh --tasks slow:<name>`.
@@ -26,11 +26,9 @@ through `scripts/merge-proven`, run on the pushed branch after merging `origin/m
 jobs, and merges the pull request only when the whole `merge` set is proven. Never `gh pr merge`
 by hand. After `xp.py free land` or `sprint land` opens the pull request, this script is the merge.
 
-To land a card: merge `origin/main` into the branch and push it; run `bun --no-env-file src/cli.ts post
---set merge --wait` there, so the workers prove the slow set; then `xp.py free land`, whose Acceptance
-finds its tasks proven; then `scripts/merge-proven`. `xp.py free land` makes its own local merge commit
-before Acceptance, which no worker can fetch, so Acceptance itself never posts; proofs are keyed by the
-tree, and a pushed branch that contains main has the tree that merge produces.
+To land a card: merge `origin/main` into the branch, then `xp.py free land`, then
+`scripts/merge-proven`. Land pushes the commit before it runs Acceptance (xp-plugin 1.28.0), so write
+Acceptance as `run --offer --tasks ...` and the workers share it.
 
 ## Every feature is used here first
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.72.1
+
+- A laned task's shared provider no longer starts while that task is held for cores or memory.
+  Services booted into a full host and slowed the work already there. Other provider starts
+  already waited for room.
+
 ## 0.72.0
 
 - `run --priority background` waits behind normal work for cores and for container memory, alone or
