@@ -93,7 +93,7 @@ test('all-time green medians price actual skips and expose unpriced tasks', () =
   );
 });
 
-test('cores use p90 of eligible timed greens and preserve zero', () => {
+test('cores use the highest of the last ten eligible timed greens and preserve zero', () => {
   const { cli, db } = fixture({ a: task(), b: task(), c: task() });
   expect(cli('plan').code).toBe(0);
   using history = db();
@@ -102,6 +102,8 @@ test('cores use p90 of eligible timed greens and preserve zero', () => {
     VALUES ('stats', ?, 'history', ?, ?, ?, 'host', 'commit', 0, ?)`);
   const sample = (id: string, outcome: string, seconds: number | null, cpu: number | null) =>
     insert.run(id, outcome, seconds, cpu, new Date().toISOString());
+  for (let i = 0; i < 10; i++)
+    insert.run('a', 'green', 5.5, 5.5 * 9, `2000-01-01T00:00:0${i}.000Z`);
   for (const [i, ratio] of [4, 0.25, 0.25, 0.25, 4, 0.25, 0.25, 0.25, 0.25, 0.25].entries())
     sample('a', 'green', i + 1, (i + 1) * ratio);
   for (const outcome of ['red', 'incomplete'])

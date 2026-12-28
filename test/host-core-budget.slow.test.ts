@@ -155,9 +155,9 @@ test('competing CLI reservations never overdraw the ledger', async () => {
   }
 }, 20000);
 
-test('an oversized p90 task starts immediately and runs alone', async () => {
+test('an oversized task starts immediately and runs alone', async () => {
   const f = fixture({ big: task(command('big')), small: task(command('small')) });
-  seed(f, 'big', [10, 1, 1, 3, 1, 1, 1, 1, 1, 1], 2);
+  seed(f, 'big', [1, 1, 1, 3, 1, 1, 1, 1, 1, 1], 2);
   seed(f, 'small', [1]);
   const run = launch(f, { ...f.env, PROOF_CPUS: '2' }, '--jobs', '2');
   try {

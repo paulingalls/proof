@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- A task claims the highest peak memory of its last ten greens (all of them when fewer), not the
-  90th percentile of every green ever. A task made smaller claims less after ten greens; one
-  unusually large green raises its claim for ten.
+- A task claims the highest peak memory and the highest cores of its last ten greens (all of them
+  when fewer), not the 90th percentile of every green ever. A task made smaller claims less after
+  ten greens; one unusually large green raises its claim for ten. `proof stats` prints those cores.
 
 ## 0.70.0
 
