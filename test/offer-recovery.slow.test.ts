@@ -180,3 +180,48 @@ test('offer replaces a killed real worker after its lease expires', async () => 
   expect(job.claim_token).not.toBe(old.claim_token);
   expect(await f.sql`SELECT task FROM results`).toEqual([{ task: 'a' }]);
 });
+
+for (const noticed of ['claim', 'result']) {
+  test(`offer enters local mode when a ${noticed} first notices unavailability`, async () => {
+    const control = directory();
+    const f = await setup(postgres, {
+      a: task(gated(control, 'a')),
+      remote: task(`echo hit >> '${control}/remote'`),
+      queued: task(`echo hit >> '${control}/queued'`),
+    });
+    expect(f.post('--tasks', 'remote').code).toBe(0);
+    await f.sql`UPDATE jobs SET claim_host = 'foreign-host', claim_token = 'foreign-token', claimed_at = clock_timestamp()::text`;
+    await f.sql.unsafe(`CREATE FUNCTION unavailable() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'injected unavailable ${noticed}' USING ERRCODE = '57P01'; END $$`);
+    await f.sql.unsafe(
+      noticed === 'claim'
+        ? `CREATE TRIGGER unavailable BEFORE UPDATE OF claim_token ON jobs FOR EACH ROW
+          WHEN (NEW.task = 'queued' AND NEW.claim_token IS NOT NULL) EXECUTE FUNCTION unavailable()`
+        : `CREATE TRIGGER unavailable BEFORE INSERT ON results FOR EACH ROW
+          WHEN (NEW.task = 'a') EXECUTE FUNCTION unavailable()`,
+    );
+    const offered = launch(f.poster, ['run', '--offer', '--jobs', '1'], {
+      ...f.env,
+      PROOF_CPUS: '1',
+    });
+    try {
+      await waitFor(
+        async () => existsSync(join(control, 'a')) && offered.out().includes('waiting for job'),
+      );
+    } finally {
+      writeFileSync(join(control, 'release-a'), '');
+    }
+    const result = await offered.done;
+    expect(result.code, result.out + result.err).toBe(0);
+    expect(result.out).toContain('summary: green 3');
+    expect(result.err.match(/offer: store unavailable;/g)).toHaveLength(1);
+    expect(result.err).toContain('lease expiry');
+    if (noticed === 'result') expect(result.err).toContain("using this machine's own proofs");
+    for (const id of ['a', 'remote', 'queued'])
+      expect(readFileSync(join(control, id), 'utf8')).toBe('hit\n');
+    expect(await f.sql`SELECT task FROM proofs WHERE task IN ('remote', 'queued')`).toHaveLength(0);
+    expect(
+      await f.sql`SELECT task FROM jobs WHERE task IN ('remote', 'queued') AND outcome IS NOT NULL`,
+    ).toHaveLength(0);
+  });
+}

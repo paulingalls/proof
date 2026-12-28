@@ -446,6 +446,23 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   - **Amendment, Paul, 2026-12-27:** `proof host` reads `host.yaml` beside the store
     configuration and keeps one `proof work` (or `work --fresh`) running per listed clone, restarting it on
     exit, including version changes. It does not clone, install, fetch or follow branches.
+  - **Amendment, lead proof-mini, 2026-12-27:** `run --offer` is opt-in. It posts only
+    selected keyed RUN tasks declaring `platforms` and contributes local cores through ordinary
+    admission; exact originating-run claims ignore platform restrictions, worker discovery does not.
+    Local-only tasks start alongside offered work. An open job is joined; a claimed job stays in
+    the selection, prints its host (including a worker on the offering host), and is polled without
+    local core admission. Its green/red/incomplete counts and private red tail are the run's;
+    a released or expired job can return to local execution. Providers follow local demand and
+    restart when returned work needs them. PROVEN/REFUSED tasks are not posted, rerun reasons
+    come from decisions, and keyless RUN tasks explain their local execution. A changed selected
+    key runs here and cannot finish the old job green. Dirty tracked/untracked files, HEAD absent
+    from remote-tracking branches, missing/excluded shared storage or unreachable storage explain
+    a plain-run fallback. Mid-run store loss explains local execution of all outstanding work,
+    leaves held/uncertain claims to lease expiry and accepts no late remote completion for
+    requeued tasks; job state alone cannot establish a green proof. Healthy-store interruption
+    returns this run's claims after draining work; no jobs are withdrawn and SIGINT/SIGTERM exit
+    130/143. Offering pushes no commit. Combining it with `--fresh`, `--staged`, `--since` or
+    `--strict-inputs` is a usage error (2). Existing Store diagnostics remain independent.
 - **R17. Concurrency across clones and hosts:** two runs of the same key may both execute, and the store keeps
   both results. A proof is written atomically, and readers never see a half-written one.
 

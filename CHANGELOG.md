@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.59.0
+
+- `run --offer` posts selected runnable platform tasks and runs the whole selection here,
+  sharing available work with workers. It watches claimed jobs, includes their outcomes and
+  private red tails, and takes released or expired jobs when local room is available.
+- Offering is opt-in. Dirty or unpushed trees and missing, excluded or unavailable shared
+  stores explain the plain-run fallback. Store loss during a run returns outstanding tasks
+  to local admission and leaves uncertain claims to lease expiry.
+- `scripts/merge-proven` uses one offered run. Providers stop when local demand ends and can
+  restart when remote work returns. `--offer` rejects fresh, staged, since and strict-input modes.
+
 ## 0.58.0
 
 - Runs record attempted provider instances before startup and recover dead owners' stops

@@ -16,10 +16,7 @@ remote=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
 git merge-base --is-ancestor origin/main HEAD ||
   { echo "merge-proven: merge origin/main into the branch and push again" >&2; exit 2; }
 
-# Movable tasks go to the workers; a red one prints its log tail here.
-$proof post --set merge --wait
-# What no worker may take runs here, and everything posted is reused as proven.
-$proof run --jobs 4 --set merge
+$proof run --offer --jobs 4 --set merge
 
 [ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse origin/main)" ] ||
   { echo "merge-proven: main moved while the set ran; merge it in, push, and run this again" >&2; exit 2; }
