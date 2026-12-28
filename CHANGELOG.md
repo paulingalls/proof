@@ -4,6 +4,7 @@
 
 - `run` walks each set of linked folders once for all its tasks, and a task found proven at its
   start is not decided again. `post` and `stats` walk them once too.
+- `work` never holds a job its own host posted, so a loaded host's nightly still runs.
 
 ## 0.60.0
 

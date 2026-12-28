@@ -395,7 +395,7 @@ The package has its own tests for its own behaviour, on synthetic repos it build
 
   **Amendment, Paul, 2026-12-28 — real load:** "we can use any machine that has open CPU
   cycles". A worker claims no posted job while its host's one-minute load is at or above 1.5
-  per CPU (`PROOF_MAX_LOAD`). A host's own runs are never held by load. The lead (proof-mini)
+  per CPU (`PROOF_MAX_LOAD`). A host's own runs, and jobs it posted, are never held by load. The lead (proof-mini)
   adds: a worker without room for five minutes claims one job, or a job that only loaded hosts
   can run would never finish.
   **Amendment, Paul, 2026-12-27 — claim sizing:** a worker claims only the jobs its host
