@@ -46,6 +46,10 @@ When no proof remains and the newest clean green/red result at the current key i
 REFUSED check: no input changed since red at <commit> on <host> <time>
 ```
 
+A red counts only if it ran on this host's platform or on one the task's `platforms` list here, so
+a red from trying a task on Linux does not refuse it in a checkout that keeps it on a Mac. Reds
+recorded before 0.64.1 name no platform and always count.
+
 If this machine retains a matching red log, the line ends `; log: <path>` with the newest
 matching path. A refused task starts no provider, device or sandbox, records nothing and
 counts separately from red. Other selected tasks continue; run exits 1. Progress and final

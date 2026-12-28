@@ -24,6 +24,7 @@ export async function initialize(backend: Backend) {
       ['cpu_seconds', 'DOUBLE PRECISION'],
       ['held_seconds', 'DOUBLE PRECISION'],
       ['peak_gb', 'DOUBLE PRECISION'],
+      ['platform', 'TEXT'],
     ]) {
       const column = await query(
         backend.remote

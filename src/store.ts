@@ -116,11 +116,11 @@ export class Store {
     }
   }
 
-  async newestResult(project: string, task: string, key: string) {
-    const local = await newestResult(project, task, key, this.local.query);
+  async newestResult(project: string, task: string, key: string, platforms: string[]) {
+    const local = await newestResult(project, task, key, platforms, this.local.query);
     if (this.remote && !this.offline) {
       try {
-        const shared = await newestResult(project, task, key, this.remote.query);
+        const shared = await newestResult(project, task, key, platforms, this.remote.query);
         if (shared && (!local || shared.finished_at > local.finished_at)) return shared;
       } catch (error) {
         this.fallback(error);
@@ -206,8 +206,8 @@ export class Store {
       backend.transaction(JSON.stringify([project, task, key]), async (query) => {
         const [result] = await query<{ id: number | string }>(
           `
-        INSERT INTO results (project, task, key, outcome, seconds, host, "commit", dirty, finished_at, rerun_reason, cpu_seconds, held_seconds, peak_gb)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+        INSERT INTO results (project, task, key, outcome, seconds, host, "commit", dirty, finished_at, rerun_reason, cpu_seconds, held_seconds, peak_gb, platform)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
       `,
           project,
           task,
@@ -222,6 +222,7 @@ export class Store {
           cpuSeconds,
           heldSeconds,
           peakGb,
+          process.platform,
         );
         if (!result) throw new Error('store did not return the inserted result');
         for (const [name, value] of dimensionValues)

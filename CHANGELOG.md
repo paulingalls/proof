@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.64.1
+
+- An unchanged red refuses a run only if it failed on this host's platform or on one the task's
+  `platforms` list in this checkout. Trying a Mac-only task on Linux no longer blocks other clones.
+  Each result now records its platform; reds from older versions still refuse everywhere.
+
 ## 0.64.0
 
 - A worker in `host.yaml` can name daily quiet hours, `quiet: ['06:15-08:15']`. The host stops it
