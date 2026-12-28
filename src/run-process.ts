@@ -107,9 +107,8 @@ export class RunProcesses {
       spawned?.(child.pid);
       const pid = child.pid;
       const killBudget = (reason: 'timeout' | 'memory') => {
-        if (budgetKilled) return;
-        // Once stopping, the budget only ends a task that ignored the signal; it blames nothing.
-        if (!this.cancelled) budgetKilled = reason;
+        if (this.cancelled || budgetKilled) return;
+        budgetKilled = reason;
         signalGroup(pid, 'SIGKILL');
       };
       if (marker)
