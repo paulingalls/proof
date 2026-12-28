@@ -92,13 +92,20 @@ const busy = (error: unknown) =>
 
 export const backgroundPromotionMs = 600_000;
 
+export function jobPriority(job: { class: 'normal' | 'background' | null; posted_at: string }) {
+  return job.class === 'background' &&
+    Date.now() - Date.parse(job.posted_at) < backgroundPromotionMs
+    ? 'background'
+    : 'normal';
+}
+
 export type RunPriority = 'immediate' | 'normal' | 'background';
 
 export class CoreBudget {
   private readonly db: Database;
   private readonly path: string;
   /** What this pass last read; a task it already rules out is refused without another write. */
-  private refusal: { usage?: CoreUsage; earlier: number } | undefined;
+  private readonly refusal = new Map<RunPriority, { usage?: CoreUsage; earlier: number }>();
   private elsewhere: boolean | undefined;
   private alone = false;
   private readonly run = crypto.randomUUID();
@@ -213,7 +220,7 @@ export class CoreBudget {
 
   /** Starts a pass over the waiting tasks, which reads the ledger afresh. */
   pass() {
-    this.refusal = undefined;
+    this.refusal.clear();
     this.elsewhere = undefined;
   }
 
@@ -255,25 +262,28 @@ export class CoreBudget {
     return this.waitingSince.has(id) ? null : (this.waited.get(id) ?? 0);
   }
 
-  claim(id: string) {
+  claim(id: string, jobClass?: RunPriority) {
+    const priority = jobClass ?? this.priority;
     if (this.owns(id)) return true;
     const price = this.prices.get(id) ?? 1;
-    if (this.priority === 'immediate') {
+    if (priority === 'immediate') {
       this.write(`claiming '${id}'`, () => this.insertClaim(id, price));
     } else {
-      const known = this.refusal;
+      const known = this.refusal.get(priority);
       if (known && (!known.usage || known.earlier || !fits(known.usage, price, this.memoryOf(id))))
-        return this.refuse(id, price, known);
+        return this.refuse(id, price, known, priority);
       let reading: { usage: CoreUsage; earlier: number; admitted: boolean };
       try {
         // Read before the ledger is locked: it can take a moment.
         const full = overload(this.maximumLoad);
-        reading = this.transact(() => this.reserve(id, price, full));
+        reading = this.transact(() =>
+          this.reserve(id, price, full, priority, jobClass !== undefined),
+        );
       } catch (error) {
         if (!busy(error)) throw error;
-        return this.refuse(id, price, { earlier: 0 });
+        return this.refuse(id, price, { earlier: 0 }, priority);
       }
-      if (!reading.admitted) return this.refuse(id, price, reading);
+      if (!reading.admitted) return this.refuse(id, price, reading, priority);
     }
     const since = this.waitingSince.get(id);
     if (since !== undefined) {
@@ -282,7 +292,7 @@ export class CoreBudget {
     }
     this.claims.add(id);
     this.reportedAt = undefined;
-    this.refusal = undefined;
+    this.refusal.clear();
     return true;
   }
 
@@ -296,7 +306,13 @@ export class CoreBudget {
       .run(this.run, id, process.pid, price, this.memoryOf(id));
   }
 
-  private reserve(id: string, price: number, full: string | undefined) {
+  private reserve(
+    id: string,
+    price: number,
+    full: string | undefined,
+    priority: RunPriority,
+    posted: boolean,
+  ) {
     const now = Date.now();
     const usage = { ...this.liveUsage(), overload: full };
     const live: Waiter[] = [];
@@ -308,7 +324,8 @@ export class CoreBudget {
       else live.push(waiter);
     }
     // Older binaries read only waiters: putting background rows there would deadlock both lines.
-    let background = this.priority === 'background' && !live.some((row) => row.run === this.run);
+    let background =
+      priority === 'background' && (posted || !live.some((row) => row.run === this.run));
     const waiting: (Waiter & { asked: number })[] = [];
     if (background) {
       for (const row of this.db
@@ -319,7 +336,7 @@ export class CoreBudget {
         else waiting.push(row);
       }
       const mine = waiting.find((row) => row.run === this.run);
-      if (mine && now - mine.asked >= backgroundPromotionMs) {
+      if (!posted && mine && now - mine.asked >= backgroundPromotionMs) {
         this.db.query('DELETE FROM background_waiters WHERE run = ?').run(this.run);
         this.db
           .query('INSERT INTO waiters (run, owner, requested) VALUES (?, ?, ?)')
@@ -354,8 +371,13 @@ export class CoreBudget {
     return { usage, earlier, admitted };
   }
 
-  private refuse(id: string, price: number, reading: { usage?: CoreUsage; earlier: number }) {
-    this.refusal = reading;
+  private refuse(
+    id: string,
+    price: number,
+    reading: { usage?: CoreUsage; earlier: number },
+    priority: RunPriority,
+  ) {
+    this.refusal.set(priority, reading);
     if (!this.waitingSince.has(id)) this.waitingSince.set(id, performance.now());
     const now = Date.now();
     if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
@@ -364,7 +386,7 @@ export class CoreBudget {
         ? `claimed ${usage.claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}${this.shortage(usage, id)}${usage.overload ? `; ${usage.overload}` : ''}`
         : `${this.path} is locked`;
       console.log(
-        `core budget: holding ${id}; price ${price.toFixed(1)} cores; ${state}${this.priority === 'background' ? '; behind normal work' : ''}`,
+        `core budget: holding ${id}; price ${price.toFixed(1)} cores; ${state}${priority === 'background' ? '; behind normal work' : ''}`,
       );
       this.reportedAt = now;
     }
@@ -399,7 +421,7 @@ export class CoreBudget {
       this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(this.run, id);
     });
     this.claims.delete(id);
-    this.refusal = undefined;
+    this.refusal.clear();
   }
 
   close() {

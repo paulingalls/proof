@@ -216,6 +216,7 @@ export async function executeRun({
         refresh,
         () => processes.cancelled,
         fresh,
+        priority === 'background' ? 'background' : 'normal',
       );
       source = offering?.source;
     }

@@ -4,7 +4,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hold } from './support/budget';
 import { output, Postgres, waitFor, watchOutput } from './support/postgres';
-import { clone, directory, gated, launch, setup, task } from './support/work';
+import { classLine, clone, directory, gated, launch, setup, task } from './support/work';
 
 const postgres = new Postgres();
 beforeAll(async () => {
@@ -390,4 +390,68 @@ test('a worker leaves a job open while its past peak does not fit beside what ru
   const [{ peak }] =
     await f.sql`SELECT peak_gb AS peak FROM results WHERE task = 'b' AND key <> 'history'`;
   expect(peak).toBeGreaterThan(0);
+});
+
+test('a young background job yields to a later normal run on its accepting host', async () => {
+  const f = await classLine(postgres);
+  try {
+    f.release('holder');
+    await waitFor(async () => f.has('local') || f.has('a'));
+    expect(f.has('local')).toBe(true);
+    expect(f.has('a')).toBe(false);
+    expect(await f.sql`SELECT claim_token FROM jobs`).toEqual([{ claim_token: null }]);
+    f.release('local');
+    await waitFor(async () => f.has('a'));
+    f.release('a');
+    for (const run of [f.holder, f.worker, f.normal]) expect((await run.done).code).toBe(0);
+  } finally {
+    for (const id of ['holder', 'local', 'a']) f.release(id);
+  }
+});
+
+test('mixed job classes share one provider and keep its container reservation', async () => {
+  const control = directory();
+  const f = await setup(
+    postgres,
+    {
+      background: task(gated(control, 'background'), { needs: ['p'], lane: 'solo' }),
+      normal: task(gated(control, 'normal'), { needs: ['p'] }),
+    },
+    {
+      providers: {
+        p: {
+          start: `echo hit >> '${control}/p'`,
+          stop: `echo hit >> '${control}/stop'`,
+          'container-gb': 2,
+          cores: 1,
+        },
+      },
+    },
+  );
+  expect(f.post('--tasks', 'background', '--priority', 'background').code).toBe(0);
+  expect(f.post('--tasks', 'normal').code).toBe(0);
+  const env = { ...f.workerEnv, PROOF_CPUS: '2', PROOF_CONTAINER_GB: '4' };
+  const worker = launch(f.worker, ['work', '--once'], env);
+  try {
+    await waitFor(
+      async () => existsSync(join(control, 'normal')) || existsSync(join(control, 'background')),
+    );
+    expect(existsSync(join(control, 'normal'))).toBe(true);
+    expect(existsSync(join(control, 'background'))).toBe(false);
+    writeFileSync(join(control, 'release-normal'), '');
+    await waitFor(async () => existsSync(join(control, 'background')));
+    expect(readFileSync(join(control, 'p'), 'utf8')).toBe('hit\n');
+    expect(existsSync(join(control, 'stop'))).toBe(false);
+    using db = new Database(join(env.PROOF_STATE_DIR, 'container-memory.db'));
+    expect(db.query('SELECT gb, held FROM reservations').all()).toEqual([{ gb: 2, held: 1 }]);
+    writeFileSync(join(control, 'release-background'), '');
+    expect((await worker.done).code).toBe(0);
+    expect(readFileSync(join(control, 'stop'), 'utf8')).toBe('hit\n');
+    expect(await f.sql`SELECT outcome FROM jobs`).toEqual([
+      { outcome: 'green' },
+      { outcome: 'green' },
+    ]);
+  } finally {
+    for (const id of ['normal', 'background']) writeFileSync(join(control, `release-${id}`), '');
+  }
 });

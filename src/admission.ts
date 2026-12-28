@@ -1,4 +1,4 @@
-import type { CoreBudget } from './core-budget';
+import type { CoreBudget, RunPriority } from './core-budget';
 import type { Lanes } from './lanes';
 
 type Pending = { index: number; id: string; lane?: string };
@@ -88,13 +88,13 @@ export class Admissions {
       this.notify();
     });
   }
-  resumeReady(cancelled: boolean) {
+  resumeReady(cancelled: boolean, priority?: (id: string) => RunPriority) {
     let held = false;
     for (const [, entry] of [...this.active].sort(([a], [b]) => a - b)) {
       if (!entry.resume) continue;
       if (!cancelled) {
         if (!entry.ownsJob && this.count() >= this.jobs) continue;
-        if (!this.budget.claim(entry.id)) {
+        if (!this.budget.claim(entry.id, priority?.(entry.id))) {
           held = true;
           continue;
         }

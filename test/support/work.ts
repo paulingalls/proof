@@ -1,5 +1,5 @@
-import { afterEach } from 'bun:test';
-import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, expect } from 'bun:test';
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Postgres, waitFor, watchOutput } from './postgres';
@@ -127,4 +127,26 @@ export function loaded(host?: string) {
     reads: () => readFileSync(samples, 'utf8'),
     env: { BUN_OPTIONS: `--preload ${preload}`, PROOF_MAX_LOAD: undefined },
   };
+}
+
+export async function classLine(postgres: Postgres, minutes = 0) {
+  const control = directory();
+  const f = await setup(postgres, {
+    a: task(gated(control, 'a')),
+    holder: task(gated(control, 'holder'), { platforms: undefined }),
+    local: task(gated(control, 'local'), { platforms: undefined }),
+  });
+  expect(f.post('--priority', 'background').code).toBe(0);
+  if (minutes)
+    await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - minutes * 60_000).toISOString()}`;
+  const env = { ...f.workerEnv, PROOF_CPUS: '1' };
+  const has = (id: string) => existsSync(join(control, id));
+  const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
+  const holder = launch(f.poster, ['run', '--tasks', 'holder'], env);
+  await waitFor(async () => has('holder'));
+  const worker = launch(f.worker, ['work', '--once'], env);
+  await waitFor(async () => worker.out().includes('holding a'));
+  const normal = launch(f.poster, ['run', '--tasks', 'local'], env);
+  await waitFor(async () => normal.out().includes('holding local'));
+  return { ...f, has, release, holder, worker, normal };
 }

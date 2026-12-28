@@ -103,7 +103,7 @@ export class ContainerMemory {
   }
 
   /** Whether the task may start now; `others` are the run's other tasks still to finish. */
-  admit(id: string, others: { waiting: string[]; active: string[] }) {
+  admit(id: string, others: { waiting: string[]; active: string[] }, priority = this.priority) {
     if (!this.declares(id)) return true;
     const own = this.task(id).containerGb ?? 0;
     if (this.limit === undefined) {
@@ -127,11 +127,11 @@ export class ContainerMemory {
     const needed = this.sum();
     const wanted = this.sum(Math.max(this.largest, together));
     let admitted = true;
-    if (!this.reserved) admitted = this.take(id, wanted, this.worker ? 'try' : 'wait');
+    if (!this.reserved) admitted = this.take(id, wanted, this.worker ? 'try' : 'wait', priority);
     else {
       // What only a mid-run edit can add is already promised to nobody: waiting could deadlock.
-      if (needed > this.reserved && !this.worker) this.take(id, needed, 'force');
-      if (wanted > this.reserved) admitted = this.take(id, wanted, 'try');
+      if (needed > this.reserved && !this.worker) this.take(id, needed, 'force', priority);
+      if (wanted > this.reserved) admitted = this.take(id, wanted, 'try', priority);
     }
     if (admitted) return true;
     if (this.worker || !this.reserved) {
@@ -189,7 +189,12 @@ export class ContainerMemory {
   }
 
   /** `wait` keeps a place in line, `try` does not, and `force` always succeeds. */
-  private take(id: string, wanted: number, mode: 'wait' | 'try' | 'force') {
+  private take(
+    id: string,
+    wanted: number,
+    mode: 'wait' | 'try' | 'force',
+    priority = this.priority,
+  ) {
     const limit = this.limit as number;
     // Per task on a worker: a job too large must not keep a smaller one from being tried.
     const check = mode === 'wait' ? '' : id;
@@ -206,7 +211,7 @@ export class ContainerMemory {
           if (row.run === this.run || processAlive(row.owner)) rows.push(row);
           else db.query('DELETE FROM reservations WHERE run = ?').run(row.run);
         let mine = rows.find((row) => row.run === this.run);
-        let background = this.priority === 'background' && (!mine || mine.held === 1);
+        let background = priority === 'background' && (!mine || mine.held === 1);
         const waiting: BackgroundRow[] = [];
         if (background) {
           for (const row of db
@@ -275,7 +280,7 @@ export class ContainerMemory {
       const list = (rows: Pick<Row, 'project' | 'owner' | 'gb'>[]) =>
         rows.map((row) => `${row.project} pid ${row.owner} ${row.gb.toFixed(1)} GB`).join(', ');
       console.log(
-        `container memory: holding ${id}; needs ${gb.toFixed(1)} of ${limit.toFixed(1)} GB; reserved: ${list(held) || 'none'}${ahead.length ? `; ahead in line: ${list(ahead)}` : ''}${this.priority === 'background' ? '; behind normal work' : ''}`,
+        `container memory: holding ${id}; needs ${gb.toFixed(1)} of ${limit.toFixed(1)} GB; reserved: ${list(held) || 'none'}${ahead.length ? `; ahead in line: ${list(ahead)}` : ''}${priority === 'background' ? '; behind normal work' : ''}`,
       );
     }
     return false;

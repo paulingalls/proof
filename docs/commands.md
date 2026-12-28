@@ -123,7 +123,7 @@ SIGINT/SIGTERM drain local tasks and providers, stop renewal, and return only th
 when the store is healthy; jobs remain posted. The exit codes are 130/143. During an outage,
 claims remain for lease expiry and the same signal status wins. Remote red/incomplete outcomes
 exit 1 as local ones do, and repeat after the run as `<outcome> <task>; ran on <host>; job <id>`.
-`--offer` with `--staged`, `--strict-inputs`, `--priority immediate` or `--priority background`, or a duplicate `--offer`, is a usage error
+`--offer` with `--staged`, `--strict-inputs`, `--priority immediate`, or a duplicate `--offer`, is a usage error
 (exit 2). With `--since <ref>` only the tasks it would run are posted; UNREACHED ones are not.
 
 `proof run --fresh --offer` is a shared nightly: every selected task executes, proven or not.
@@ -185,9 +185,17 @@ proof run --fresh --priority background --tasks a
 ```
 
 Unknown values (including numbers), missing values and duplicate flags exit 2 naming
-`immediate|normal|background`. Immediate or background with `--offer`, and every `--priority`
-on `post`, also exit 2. These classes apply locally; posted jobs have no priority yet.
-`scripts/nightly` remains normal because it uses `--offer`.
+`immediate|normal|background`. Immediate with `--offer` or on `post` also exits 2.
+Post and offer accept normal (the default) or background and store that class per job.
+A normal post or offer promotes a shared unclaimed background job; background never demotes,
+and a claimed job keeps its class. The accepting host uses each job's class for cores and
+unheld container reservations. A background job ranks as normal ten minutes after posting;
+older null-class jobs run as normal with unknown needs. Mixed jobs retain one worker run,
+provider lifetime and container reservation. `scripts/nightly` uses background:
+
+```sh
+proof run --fresh --offer --priority background
+```
 
 Every run, including `--jobs 1`, records claims in an atomic core budget with runs using the same
 state directory. The resource rules below apply to normal and background priority. A task's estimated price
@@ -1509,7 +1517,8 @@ proof post --tasks a b --wait
 
 Without a selector, `post` selects all declared tasks. `--set` and `--tasks` are alternatives;
 explicit IDs retain declaration order and repeats collapse. `--wait` may precede or follow
-the selector, as may `--fresh`. Unknown tasks/sets and invalid options exit 2.
+the selector, as may `--fresh` and `--priority normal|background`. The default class is normal;
+immediate is refused. Unknown tasks/sets and invalid options exit 2.
 
 Post requires a shared store enabled for the project, a clean tree (including untracked files),
 and HEAD contained in a remote-tracking branch. An ancestor is sufficient; no upstream is
@@ -1639,12 +1648,13 @@ proof work --once
 ```
 
 `work` takes ordinary jobs only; `work --fresh` takes fresh jobs only. `--fresh` and `--once`
-may appear in either order, once each. `--priority normal|background` selects local admission,
-defaulting to normal independently of `--fresh`. Immediate, unknown, missing and repeated
-priorities exit 2. To drain ordinary posted jobs behind normal work on this host:
+may appear in either order, once each. Each job's posted class controls admission on this
+host; `work` takes no priority flag. To post background jobs, then drain them in the worker
+checkout:
 
 ```sh
-proof work --once --priority background
+proof post --priority background
+proof work --once
 ```
 
 To drain fresh jobs after posting them:

@@ -421,12 +421,24 @@ stamped with `clock_timestamp()`. On every shared-store open, an UPDATE clears e
 older than seven days by database time and their path metadata, retaining the timestamp,
 expiry reason and job row. There is no local copy or background expiry service.
 
-Opening an older registry adds nullable `price DOUBLE PRECISION` without a schema-version
-change or backfill. Post stores the ordinary core-budget price, including needed providers,
-using committed declarations and all-time shared history available then. Older writers omit
-price. Version 0.52 workers count NULL as one core; current workers ignore posted prices
-and use ordinary run history and provider costs. Reposting retains the original price even
-when history has changed.
+Opening an older registry adds nullable `price DOUBLE PRECISION`, `class TEXT`,
+`expected_seconds DOUBLE PRECISION`, `peak_gb DOUBLE PRECISION` and
+`container_gb DOUBLE PRECISION` without a schema-version change or backfill.
+Post and offer compute needs once from committed declarations and all-time shared history:
+price is the ordinary core-budget price including needed providers; expected seconds is the
+median of timed greens; peak GB is the recent measured process peak plus the task's own
+`container-gb`; container GB is the task's own plus one instance of each needed provider's
+declaration. Missing measurements or declarations remain NULL. A declaration without a
+measured process peak does not imply a known peak. Providers without a container declaration
+add no reservation. Class accepts `normal` or `background`; current post and offer always supply it, defaulting
+to normal. A normal repost promotes only an unclaimed background row in one guarded update;
+background never demotes, and claimed jobs keep their class. Workers admit each job under
+its own class, sharing one budget, provider lifetime and container reservation per run.
+Background jobs rank as normal ten minutes after `posted_at`. NULL class runs as normal;
+NULL needs stay unknown. Older workers ignore the extra columns.
+Older writers omit these fields. Version 0.52 workers count NULL price as one core;
+current workers ignore posted estimates and use ordinary run history and provider costs.
+Reposting retains the original needs and commit even when history has changed.
 
 `post` uses the shared store directly and refuses missing/excluded configuration or failed
 initialization/proof reads instead of falling back. Its local replica still supplies the

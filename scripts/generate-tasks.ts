@@ -24,15 +24,15 @@ const bothPlatforms = ['jobs', 'linux-unreaped', 'orphan', 'task-cores', 'task-m
 // them for any edit. test-fast, lint and typecheck still rerun for every file, and the fresh run
 // executes everything. When a slow test catches what a file's tests here missed, add it.
 const represents: Record<string, string> = {
-  admission: 'admission task-cores',
+  admission: 'admission task-cores work-room job-needs',
   'blob-pool': 'sandbox-pool sandbox-memory',
   check: 'declarations',
   cli: 'sets jobs',
-  'container-memory': 'background-runs container-memory',
+  'container-memory': 'background-runs container-memory work-room job-needs',
   config: 'postgres host-workers',
   'host-load': 'work-load',
   'core-budget':
-    'background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room',
+    'background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
   declarations: 'container-memory declarations generate lanes providers sets unkeyed',
   dimensions: 'dimensions',
   doctor: 'doctor workers work-load',
@@ -51,7 +51,9 @@ const represents: Record<string, string> = {
   imports: 'imports import-types workspaces closure-manifests',
   invalidate: 'flakes',
   'job-logs': 'job-logs offer offer-recovery',
-  jobs: 'workers work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips',
+  'job-needs': 'job-needs offer offer-fresh',
+  'jobs-schema': 'job-needs workers',
+  jobs: 'job-needs workers work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips',
   'key-parts': 'version-key closure-manifests why unkeyed',
   key: 'carry generated-input version-key imports',
   lanes: 'lanes lane-providers',
@@ -60,7 +62,7 @@ const represents: Record<string, string> = {
   maestro: 'maestro',
   memory: 'sandbox-memory',
   plan: 'since contested plan-links sets store-round-trips',
-  post: 'workers work-load post job-logs rerun-red work-fresh offer offer-recovery store-round-trips',
+  post: 'job-needs workers work-load post job-logs rerun-red work-fresh offer offer-recovery store-round-trips',
   postgres: 'postgres doctor replica',
   'process-signal': 'orphan interrupt host-workers',
   'process-table-linux': 'linux linux-unreaped',
@@ -73,13 +75,14 @@ const represents: Record<string, string> = {
   record: 'contested',
   rekey: 'rekey',
   'run-admission':
-    'immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room work-load offer offer-recovery',
+    'immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room job-needs work-load offer offer-recovery',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
-  'run-options': 'background-runs immediate-runs jobs sets offer offer-recovery',
+  'run-options':
+    'background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
   'run-process': 'interrupt jobs-interrupt orphan reap task-memory timeout',
   'run-task':
     'contested delivered job-logs rerun-red fresh-run provider-wait strict-inputs offer offer-recovery',
-  run: 'background-runs immediate-runs contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips',
+  run: 'job-needs work-room background-runs immediate-runs contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips',
   sandbox: 'sandbox sandbox-cleanup sandbox-pool workspace-sandbox symlinked-links delivered',
   scan: 'imports import-types',
   scratch: 'provider-records reap sandbox-cleanup',
@@ -95,7 +98,7 @@ const represents: Record<string, string> = {
   unkeyed: 'unkeyed super-only',
   why: 'why why-postgres',
   'worker-setup': 'work-setup',
-  work: 'background-runs work-load work work-setup work-recovery work-fresh work-room workers',
+  work: 'background-runs work-load work work-setup work-recovery work-fresh work-room workers job-needs container-memory',
   workspaces: 'workspaces workspace-sandbox',
   'yaml-keys': 'declarations host-workers',
 };
