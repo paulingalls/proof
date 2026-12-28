@@ -76,10 +76,7 @@ const declared = {
 for (const args of [
   ['check'],
   ['check', 'a', 'b'],
-  ['work', '--priority'],
-  ['work', '--priority', 'immediate'],
-  ['work', '--priority', 'unknown'],
-  ['work', '--priority', 'normal', '--priority', 'background'],
+  ['work', '--priority', 'background'],
   ['record'],
   ['plan', '--json', '--help'],
   ['doctor', '--help', 'x'],

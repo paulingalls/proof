@@ -211,7 +211,7 @@ export class ContainerMemory {
           if (row.run === this.run || processAlive(row.owner)) rows.push(row);
           else db.query('DELETE FROM reservations WHERE run = ?').run(row.run);
         let mine = rows.find((row) => row.run === this.run);
-        let background = priority === 'background' && (this.worker || !mine || mine.held === 1);
+        let background = priority === 'background' && (!mine || mine.held === 1);
         const waiting: BackgroundRow[] = [];
         if (background) {
           for (const row of db
@@ -221,7 +221,7 @@ export class ContainerMemory {
             else db.query('DELETE FROM background_reservations WHERE run = ?').run(row.run);
           }
           const queued = waiting.find((row) => row.run === this.run);
-          if (!this.worker && queued && Date.now() - queued.asked >= backgroundPromotionMs) {
+          if (queued && Date.now() - queued.asked >= backgroundPromotionMs) {
             const inserted = db
               .query(
                 'INSERT INTO reservations (run, project, owner, gb, held) VALUES (?, ?, ?, ?, 0)',
