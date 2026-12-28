@@ -85,7 +85,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.55.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.57.0"
 bunx proof --version
 ```
 
@@ -711,7 +711,7 @@ Both print the same usage and description; `proof run -h` also works. Every comm
 these help forms.
 
 `plan`, `run`, `why`, `status`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`,
-`doctor`, `rekey`, `post`, `work` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
+`doctor`, `rekey`, `post`, `work`, `host` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
 
 `proof post` asks a worker to run unproven tasks declaring `platforms`. The field accepts a
 nonempty list of `darwin` and/or `linux`, without repeats. It is scheduling metadata, never
@@ -900,14 +900,13 @@ pre-push hook, move it to the landing or merge step first; this repository's
   and nothing a run wrote survives it. Supply transient service state through a
   [provider](#providers) that creates and cleans it with its run. Installed dependencies,
   preparation records and proof records keep their own lifetimes.
-- The worker takes its turn in the host's core budget with every other proof run there.
-  proof does not keep the worker running; configure the host's service manager to restart
-  the worker on exit. A worker runs the proof version it was started with. When started
-  from this checkout's installed proof, it exits 2 if setup installs another version,
-  naming both and asking you to start the worker again. It leaves jobs open without a
-  lease lapse or task result. Successful setup is remembered, so restarting through the
-  checkout's install skips setup and continues with the installed version. A global install
-  or separate source checkout is not compared: restarting it would keep the same version.
+- Put each clone in `host.yaml` and run `proof host` from a separate stable install.
+  It runs each clone's pinned proof and restarts it on every exit. The worker takes its
+  turn in the host's core budget with every other proof run there. When setup replaces
+  its installed version, or a job changes proof's own source-checkout package version,
+  the worker exits 2 before claiming jobs and the host starts the new version. Successful
+  setup is remembered. A global install or separate source checkout is not compared.
+  Use the service examples below to keep the host process running across login sessions.
 - An ordinary post skips a PROVEN task; a fresh post requests execution through a fresh worker.
 - Tools a task finds on `PATH` are the worker host's own. Versions and the operating system
   are not in a key unless the task declares a dimension for them, so a green from one
@@ -1090,3 +1089,98 @@ bin starts with `env -S`, which BusyBox (Alpine) lacks.
 - [Requirements](docs/2026-10-30-proof-requirements.md): the owner's decisions. Where the other docs conflict with these, these win.
 - [Design](docs/2026-10-29-test-proof-design.md): inventory, measurements, model, CLI, and build-vs-adopt.
 - [Adversarial review](docs/2026-10-29-test-proof-design-answers.md): answers to the design's open questions.
+
+
+### Keeping a host's workers running
+
+Run `proof host` from any directory, using an install no worker checks out. Clone and
+install each project once first; supply keys, tunnels and system packages yourself.
+The command neither fetches nor follows branches. Each worker already checks out the
+posted commit and runs its declared setup.
+
+Create `$XDG_CONFIG_HOME/proof/host.yaml`, or `$HOME/.config/proof/host.yaml` when
+XDG_CONFIG_HOME is unset or empty, beside the store file:
+
+```yaml
+workers:
+  project:
+    path: /srv/project
+    env:
+      PATH: /opt/bun/bin:/usr/bin:/bin
+      TOKEN: ''
+```
+
+`workers` maps names to `{path, fresh?, env?}`. `fresh: true` runs `proof work --fresh`,
+so a clone that takes fresh jobs is a second entry with its own path. Paths are absolute git checkout roots (linked
+worktrees work). Env maps names to strings, including empty strings, added to the
+host's own environment; PATH is inherited unless overridden. `PROOF_HOST_PID` is
+reserved for the host. Missing or malformed files, duplicate keys, unknown fields,
+invalid entries, missing installed proof or a nonempty `.env` fail with entry context
+and exit 2 before any worker starts. Only `.env` metadata is inspected, never its content.
+
+Each child runs `node_modules/.bin/proof work` in its clone, with `--fresh` when asked. Proof's own clone uses
+`bun --no-env-file src/cli.ts`, even when its development dependencies contain a different
+proof executable. Every stdout/stderr line carries `[name]`, including a final line
+without a newline. Each exit reports the name and code or signal and restarts only that
+worker, resolving its executable again. A worker running less than 30 seconds waits
+1, 2, 4, 8, 16, then 30 seconds between restarts, capped at 30. A run lasting at least
+30 seconds resets that count and restarts immediately. The delay is printed.
+
+SIGINT/SIGTERM to the host sends SIGTERM once to every live child, cancels restart
+waits and waits for all workers to return jobs and stop. The host exits 130/143 for
+the first signal; another signal still waits. Stop a foreground host with SIGTERM: Ctrl-C also
+reaches its workers directly, and a busy worker kills its tasks on a second signal. From 0.57.0, hosted workers check parent
+loss every second and stop as on SIGTERM after an outright host kill. Older pinned
+workers do not notice host death; service-manager process cleanup remains useful.
+Workers started without a host do not poll. The host marker is removed before setup,
+generation, providers or tasks run.
+
+Service managers keep the host running; the host keeps workers running. Adjust all
+absolute paths, HOME and PATH below for the machine. The host install must be separate
+from the worker checkouts, so their installs and checkouts cannot replace its files.
+Use `--no-env-file` so the host does not inherit a working directory's `.env`.
+These are examples to install and enable yourself; `proof host` installs no service.
+
+launchd: save as `~/Library/LaunchAgents/dev.proof.host.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.proof.host</string>
+  <key>ProgramArguments</key><array>
+    <string>/opt/bun/bin/bun</string><string>--no-env-file</string>
+    <string>/opt/proof/node_modules/@pi-innovations/proof/src/cli.ts</string><string>host</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>HOME</key><string>/Users/worker</string>
+    <key>PATH</key><string>/opt/bun/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>KeepAlive</key><true/>
+  <key>ExitTimeOut</key><integer>300</integer>
+  <key>StandardOutPath</key><string>/Users/worker/proof-host.log</string>
+  <key>StandardErrorPath</key><string>/Users/worker/proof-host.err</string>
+</dict></plist>
+```
+
+systemd: save as `~/.config/systemd/user/proof-host.service`:
+
+```ini
+[Unit]
+Description=Proof host workers
+[Service]
+ExecStart=/opt/bun/bin/bun --no-env-file /opt/proof/node_modules/@pi-innovations/proof/src/cli.ts host
+Environment=HOME=/home/worker
+Environment=PATH=/opt/bun/bin:/usr/bin:/bin
+Restart=always
+KillMode=mixed
+TimeoutStopSec=infinity
+[Install]
+WantedBy=default.target
+```
+
+`KillMode=mixed` lets the host forward SIGTERM and wait for worker cleanup;
+`TimeoutStopSec=infinity` leaves that wait to proof. launchd kills a job 20 seconds after
+SIGTERM unless `ExitTimeOut` gives it longer; 0 would let one stop block a shutdown. Enable user lingering if this
+Linux user service must survive logout. Logs go to the journal (systemd) or the
+explicit output paths (launchd).

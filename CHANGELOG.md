@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.57.0
+
+- `proof host` reads `host.yaml` beside the store file and keeps each clone's pinned
+  worker running (`fresh: true` for a fresh worker), with named
+  output, capped restart delays and graceful host shutdown.
+  Startup validates every entry before starting any worker; nonempty clone `.env` files
+  are refused by metadata only. README and command help include launchd and systemd examples.
+- Hosted workers notice a lost host each second and stop as on SIGTERM. Older pinned
+  workers do not have this protection. Workers started by hand are unaffected.
+- Workers running from proof's own source checkout also stop before claiming jobs when
+  preparation changes their package version, so the host starts the checked-out release.
+
 ## 0.56.0
 
 - `post --fresh` sends even proven platform tasks through the existing jobs and lease system.
