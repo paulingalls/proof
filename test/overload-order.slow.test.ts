@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { command, seed } from './support/budget';
-import { fixture, spawn, stop, task, until, wait } from './support/jobs';
+import { command, launch as localLaunch, seed } from './support/budget';
+import { fixture, stop, task, until, wait } from './support/jobs';
 import { Postgres, waitFor } from './support/postgres';
 import { gated, launch, loaded, setup, task as workTask } from './support/work';
 
@@ -32,7 +32,7 @@ test('an overloaded worker starts shortest normal jobs before unknown and backgr
       (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
       VALUES ('work', ${id}, 'history', 'green', ${duration}, ${duration}, 'host', 'commit', 0, ${new Date().toISOString()})`;
   host.set(9);
-  const worker = launch(f.worker, ['work', '--once', '--jobs', '4'], {
+  const worker = launch(f.worker, ['work', '--once'], {
     ...f.workerEnv,
     ...host.env,
   });
@@ -72,14 +72,13 @@ test('an overloaded run bypasses a saturated lane for the shortest eligible task
   for (const [id, duration] of Object.entries({ starter: 1, blocked: 2, long: 8, short: 3 }))
     seed(f, id, [1], duration);
   Object.assign(f.env, host.env);
-  const run = spawn(f, '--jobs', '4');
+  const run = localLaunch(f, f.env, '--jobs', '4');
   try {
     await until(
       () => f.has('provider') || f.has('long') || f.has('short') || run.child.exitCode !== null,
     );
     if (run.child.exitCode !== null) {
-      const [out, err] = await run.output;
-      throw new Error(out + err);
+      throw new Error(run.text() + (await run.errors));
     }
     expect(f.has('provider')).toBe(true);
     await until(() => f.has('short') || f.has('long'));
@@ -96,7 +95,9 @@ test('an overloaded run bypasses a saturated lane for the shortest eligible task
     f.mark('release-starter');
     await until(() => f.has('blocked'));
     f.mark('release-blocked');
-    expect(await run.child.exited).toBe(0);
+    await run.green();
+  } catch (error) {
+    throw new Error(`${error}\n${run.text()}`);
   } finally {
     for (const id of [
       'ready',
@@ -107,6 +108,6 @@ test('an overloaded run bypasses a saturated lane for the shortest eligible task
     ])
       f.mark(id);
     await stop(run.child);
-    await run.output;
+    await run.errors;
   }
 }, 30000);
