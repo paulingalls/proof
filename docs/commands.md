@@ -1409,7 +1409,13 @@ can write jobs can have workers run a repository's commands at a commit. Workers
 
 ## Work
 
-Run in a worker-owned checkout of the project with the shared store configured:
+For a by-hand run, first post in the poster checkout with the shared store configured:
+
+```sh
+proof post
+```
+
+Then run in a worker-owned checkout of the project using that store:
 
 ```sh
 proof work --once
@@ -1480,6 +1486,17 @@ partially replaced dependencies. Only successful execution and log finalization 
 new record atomically. The next start retries, including when returning to the old identity.
 Malformed or unreadable records fail loudly rather than skipping preparation.
 
+A worker runs the proof version it was started with. At startup it checks whether this
+checkout's `node_modules/@pi-innovations/proof` resolves to its running package. If so,
+after preparation it reads the installed version again through that checkout path. A changed
+version exits 2 naming both versions and telling the operator to start the worker again,
+before reading declarations or running any generator, provider or task. Every held job is
+returned without a lease lapse or result. Successful preparation is already recorded: restart
+through the checkout's install to claim those jobs again, skip setup and run the new version.
+A worker started from a global install or a separate source checkout makes no comparison,
+because restarting that executable would keep its version. Configure a service manager to
+restart the worker on exit. A pin older than this check restarts into a worker without it.
+
 The ordinary run path owns sandboxes, host core budget, lanes, providers, logs and result
 publication. It executes only the posted task IDs. Ordinary eligibility applies: a newly
 PROVEN job finishes green naming its proving host; an unchanged red finishes red without
@@ -1497,7 +1514,8 @@ working. SQL and transport failures outside the renewal retry remain operational
 
 `--once` exits after no job it can take remains: 0 when all outcomes are green (including
 an empty queue, only key declines or takeovers), 1 for non-green or unconfirmed outcomes, 2 for
-operational failures. A room-blocked job remains eligible: `--once` waits and retries until
+operational failures. An empty queue exits at once: post before `work --once` for a by-hand
+run. A room-blocked job remains eligible: `--once` waits and retries until
 there is room. Without it, work polls for more jobs. Finished jobs print
 `finished job <id>: <task> <outcome> on <host>`; returned jobs stay open for another worker.
 
