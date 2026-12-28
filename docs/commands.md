@@ -539,11 +539,13 @@ the budget and the task records incomplete with exit 129/130/143. Timers are cle
 `timeout` does not enter keys, except that editing a selected declaration file changes its
 input bytes as usual.
 
-An optional `max-gb: 1` caps task RSS at one binary GB (2^30 bytes). It accepts positive
+An optional `max-gb: 1` caps task memory at one binary GB (2^30 bytes). It accepts positive
 whole numbers, has no default, and does not enter keys or change carry policy. A shared
-sampler runs once a second only while task commands run, reading parent, process group
-and resident bytes with `proc_pidinfo(PROC_PIDTASKALLINFO)` on macOS, or `/proc/<pid>/stat`
-and `VmRSS` in `/proc/<pid>/status` on Linux (kB converted to bytes). It spawns
+sampler runs once a second only while task commands run. On macOS it reads parent and process
+group with `proc_pidinfo(PROC_PIDTASKALLINFO)` and the physical footprint with
+`proc_pid_rusage`; on Linux, `/proc/<pid>/stat`, and `VmRSS` plus `VmSwap` in
+`/proc/<pid>/status` (kB converted to bytes). Both count memory the system has compressed or
+swapped out: resident size alone falls as memory runs short, when a cap matters most. It spawns
 no subprocess. It sums process-group members and descendants and retains
 live tracked PIDs even after group changes or reparenting. Exceeding the cap takes the same
 SIGKILL, drain and marker cleanup path as timeout. The task records red, siblings continue,
@@ -553,7 +555,7 @@ with a task-memory sampler diagnostic.
 
 Each executed task's result includes `; peak <n.n> GB; cores <n.n>` before diagnostics and log paths.
 It describes the attempt whose log is printed, including on retries. It is the larger of
-the highest sampled total RSS and the child's `resourceUsage().maxRSS` in bytes (including
+the highest sampled total memory and the child's `resourceUsage().maxRSS` in bytes (including
 waited grandchildren), so commands shorter than a sampling interval still report a peak.
 Peaks are printed, not stored, on every platform. Proven, unreached and refused tasks have none.
 Use the printed peaks to choose caps.

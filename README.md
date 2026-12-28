@@ -632,7 +632,7 @@ folder until the reused pid exits.
 On macOS and Linux, proof also kills processes a task command left behind that escaped its
 process group (Playwright's `webServer`, for one); see [run output](docs/commands.md#provider-environment).
 macOS uses native process reads through Bun's built-in FFI. Linux reads parent and group from
-`/proc/<pid>/stat`, resident bytes from `status`, and task markers from `environ`; neither uses `ps`.
+`/proc/<pid>/stat`, resident and swapped bytes from `status`, and task markers from `environ`; neither uses `ps`.
 Processes that exit mid-read and unreadable non-own environments are skipped. Other users' and
 setuid descendants' environments may be hidden, letting those descendants escape marker cleanup.
 Failed enumeration, unreadable proof process data, and other Linux read errors fail loudly with
