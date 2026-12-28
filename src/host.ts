@@ -78,6 +78,19 @@ function launch(path: string) {
   }
   return { command: [bin, 'work'], version };
 }
+/** Checked at every launch, for one worker: a clone changes after the host starts. */
+function checkClone(path: string) {
+  const git = Bun.spawnSync(['git', '-C', path, 'rev-parse', '--show-toplevel']);
+  if (git.exitCode || realpathSync(git.stdout.toString().trim()) !== realpathSync(path))
+    throw new Error('path must be a git checkout root');
+  try {
+    const metadata = statSync(join(path, '.env'));
+    if (!metadata.isFile() || metadata.size > 0) throw new Error('nonempty or non-file');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+      throw new Error('.env must be an empty regular file or absent');
+  }
+}
 function workers(): Worker[] {
   const file = configPath('host.yaml');
   if (!file) throw new Error('host.yaml: set XDG_CONFIG_HOME or HOME');
@@ -109,16 +122,6 @@ function workers(): Worker[] {
         const path = entry.path;
         if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0'))
           throw new Error('path must be an absolute clone path');
-        const git = Bun.spawnSync(['git', '-C', path, 'rev-parse', '--show-toplevel']);
-        if (git.exitCode || realpathSync(git.stdout.toString().trim()) !== realpathSync(path))
-          throw new Error('path must be a git checkout root');
-        try {
-          const metadata = statSync(join(path, '.env'));
-          if (!metadata.isFile() || metadata.size > 0) throw new Error('nonempty or non-file');
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
-            throw new Error('.env must be an empty regular file or absent');
-        }
         const env: Record<string, string> = Object.create(null);
         for (const [key, value] of Object.entries(
           entry.env === undefined ? {} : mapping(entry.env),
@@ -129,7 +132,6 @@ function workers(): Worker[] {
             throw new Error(`env '${key}': expected a string without NUL`);
           env[key] = value;
         }
-        launch(path);
         return { name, path, fresh, quiet, env };
       } catch (error) {
         throw new Error(`${name}: ${(error as Error).message}`);
@@ -253,8 +255,17 @@ export async function host(args: string[]) {
       const started = performance.now();
       let status: string;
       let drained = false;
+      let problem = '';
       try {
-        const { command, version } = launch(entry.path);
+        let launcher: ReturnType<typeof launch>;
+        try {
+          checkClone(entry.path);
+          launcher = launch(entry.path);
+        } catch (error) {
+          problem = (error as Error).message;
+          throw error;
+        }
+        const { command, version } = launcher;
         const child = Bun.spawn([...command, ...(entry.fresh ? ['--fresh'] : [])], {
           cwd: entry.path,
           env: { ...process.env, ...entry.env, PROOF_HOST_PID: String(process.pid) },
@@ -283,7 +294,7 @@ export async function host(args: string[]) {
         }
       } catch {
         // Spawn errors can contain environment values; report only the worker and operation.
-        status = 'launch failed (check clone and installed proof)';
+        status = `launch failed: ${problem || 'check clone and installed proof'}`;
       }
       if (drained && !interrupted) {
         failures = 0;

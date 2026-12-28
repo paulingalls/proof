@@ -1295,9 +1295,10 @@ host's own environment; PATH is inherited unless overridden. `PROOF_HOST_PID` is
 reserved for the host. `quiet: ['06:15-08:15']` lists daily windows, in the host's local time, in
 which that worker is stopped; one may cross midnight. A busy worker returns its jobs unfinished
 when a window starts, and the host starts it again within five seconds of the end.
-Missing or malformed files, duplicate keys, unknown fields,
-invalid entries, missing installed proof or a nonempty `.env` fail with entry context
-and exit 2 before any worker starts. Only `.env` metadata is inspected, never its content.
+A missing or malformed file, duplicate keys, unknown fields
+and invalid entries fail with entry context and exit 2 before any worker starts. A clone that is not
+a checkout root, lacks its installed proof or has a nonempty `.env` holds back only its own worker,
+which says so and tries again at least every 30 seconds. Only `.env` metadata is inspected, never its content.
 
 Each child runs `node_modules/.bin/proof work` in its clone, with `--fresh` when asked. Proof's own clone uses
 `bun --no-env-file src/cli.ts`, even when its development dependencies contain a different
