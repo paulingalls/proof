@@ -593,7 +593,8 @@ use at once, image builds included. A task declares it for containers it starts 
 providers' numbers. Fractions are fine, and it never changes a proof key by itself. Where Docker
 runs in a VM (any host but Linux), a run reserves, before its first container, what its
 providers need, times the lane slots it can use, plus its largest task. Reservations on one host share
-three quarters of Docker's memory, or `PROOF_CONTAINER_GB`, and are granted in order of arrival. A run
+three quarters of Docker's memory, or `PROOF_CONTAINER_GB`, and are granted in order of arrival
+within each priority. Waiting normal runs pass waiting background runs; held reservations stay held. A run
 that needs more than all of it runs alone. Tasks that declare no containers do not wait, and a share
 returns when its provider stops. A worker leaves a job that does not fit for other hosts. The line
 `container memory: holding a; needs 6.0 of 14.6 GB; reserved: site pid 812 12.0 GB` names what it
@@ -864,6 +865,18 @@ Then, in the worker checkout, drain posted work:
 proof work --once
 ```
 
+Workers use each job's posted class on the accepting host. A background job yields to normal
+work there and ranks as normal ten minutes after posting. Older jobs run as normal with
+unknown needs. To post background work, then drain it in the worker checkout:
+
+```sh
+proof post --priority background
+proof work --once
+```
+
+Workers never wait in the container line: a job that does not fit stays open for other hosts.
+The ten-minute container promotion applies to waiting local runs.
+
 A running worker registers its host, project, platform, capacity (`PROOF_CPUS`), installed
 proof version and sampled host-wide claimed cores, even when idle. `proof doctor` lists this
 project's workers, including lost rows and their last seen times. Registration refreshes
@@ -874,21 +887,30 @@ workers register without a reason and read as having room.
 
 A host is overloaded while its one-minute load is 1.5 per CPU or more (`PROOF_MAX_LOAD`) and less
 than 10% of its CPU was idle over the last seconds. It then starts no task, from any run or worker,
-while another proof task runs there; with none running, the first in line starts. Who asked
-for a task and where makes no difference. Jobs it cannot start stay open for any host with room.
+while another proof task runs there; with none running, its shortest eligible task starts (unknown
+durations last), after solo precedence and within its priority class. Normal work goes
+ahead of waiting background work; neither interrupts a running task. Jobs it cannot start stay open
+for any host with room.
 
 Workers sharing a host, project and kind share one row; stopping one removes that kind
 until a survivor's next tick. Ordinary and fresh registrations remain independent. Use the same
 state directory for local runs and workers to share host accounting.
 
-The worker lists this host's eligible jobs for one commit at a time in posting order,
-fetches and prepares that commit, then uses ordinary run admission. For each task it reserves
-cores first and atomically claims that one job. Jobs waiting for cores stay open for other
-workers, and freed cores can start another job while a long sibling still runs. Current
-history and needed providers determine the price; an empty budget admits one oversized job.
-Posting still writes prices for 0.52 workers; this version does not read them.
-One checkout serves one commit, so another commit waits for this run to end. Consecutive runs of the prepared
-commit reuse checkout and preparation. A job taken meanwhile starts nothing
+The worker chooses among this host's open jobs: normal before background (background
+counts as normal after ten minutes), then the oldest commit with a fitting job, otherwise
+the oldest commit. Posted needs guide placement through the host budget and container
+capacity; each unknown dimension is unconstrained. An empty core ledger admits one oversized
+job. A job older than ten minutes takes precedence over fit, and that worker starts nothing
+newer until it has started the old job or finds it taken.
+
+After checkout and preparation, ordinary run admission uses current history and provider
+costs. An idle worker with no fitting listed job checks for another commit every quarter
+second; this check keeps its run and admission turn when the choice stays the same.
+Admission can also return idle provider memory that would block the work it waits for. Running jobs and
+provider startup retain the checkout. Switching commits waits for provider teardown.
+Openness is refreshed before reservation attempts, at most once per quarter second; a job
+already taken is dropped without reserving room. The atomic claim remains authoritative
+for a takeover after that read. A job taken meanwhile starts nothing
 and contributes no result. During shared provider startup only its initiating job is held;
 other dependents stay open. Each completed job reports its result immediately and
 finishes green only with a confirmed shared proof. Ordinary jobs may reuse another host's
@@ -1020,10 +1042,14 @@ and effective limit, even for empty selections or limits above the task count.
 Tasks declaring the reserved `lane: solo` run first, alone, in declared order. The rest
 start by lane pressure (pending median time divided by lane capacity; unlaned tasks divided
 by `--jobs`), then longest median, then declared order, so the longest lane starts first.
+On an overloaded host, non-solo tasks instead start by shortest median, unknown last, with
+ties in declared order. Normal tasks precede background tasks and lanes at capacity still wait.
+The first such start prints `admission: overloaded host; shortest eligible task first (unknown last): <task>`
+once per run; solo starts do not consume that explanation.
 Every run, including `--jobs 1`, records claims in an atomic core budget shared by runs
-using the same state directory. Normal-priority tasks wait for admission. A task pays the highest cores of its last ten greens (one without history, minimum 0.1)
+using the same state directory. Normal and background tasks wait for admission. A task pays the highest cores of its last ten greens (one without history, minimum 0.1)
 plus the declared `cores` of every provider it needs. The hold line names the held task
-with this full price. Refused runs take turns by arrival, giving up their place on each
+with this full price. Refused runs take turns by arrival within their priority, giving up their place on each
 admission. Long holds report again about once a minute. Jobs, lanes and solo precedence
 still apply. On completion, positive waiting appends `; held <n.n>s` after cores in the
 summary and is stored as `held_seconds`. It measures wall time from the first refused
@@ -1035,7 +1061,7 @@ overlapping tasks each count, so sums are task time, not elapsed time.
 See the [command reference](docs/commands.md) for pricing, waiter expiry,
 provider claims, oversized tasks and mixed-version limits.
 
-`proof run --staged` defaults to `--priority immediate`; other runs and workers default to
+`proof run --staged` defaults to `--priority immediate`; other local runs default to
 `normal`. Immediate tasks start without waiting for overload, cores, task memory or the
 normal waiter line. Their claims still count against other runs, and they leave waiting
 runs' places unchanged. The first line includes `; priority immediate`. Jobs, lanes and
@@ -1047,8 +1073,29 @@ proof run --priority immediate --tasks lint
 proof run --staged --priority normal
 ```
 
-`--priority` accepts only `immediate|normal`; unknown, missing or repeated values exit 2.
-`--priority immediate` with `--offer`, and any `--priority` on `post`, exit 2.
+`proof run --priority background` waits behind normal work for cores and for container
+reservations that are still waiting. A held reservation stays held, and running tasks continue.
+Within either class, runs keep arrival order. After ten minutes of waiting, a background run
+joins the end of the normal line, ahead of later normal arrivals. The age starts at its first
+request, not its latest retry. A background hold appends `; behind normal work`, and the first
+run line names `priority background`. If everything fits, both classes start without a hold.
+`--fresh` does not change class. For a declared task `a`:
+
+```sh
+proof run --priority background --tasks a
+proof run --fresh --priority background --tasks a
+```
+
+`--priority` accepts `immediate|normal|background`; unknown, missing or repeated values exit 2.
+Immediate with `--offer` or on `post` exits 2. Post and offer accept normal (the default)
+or background and store the class per job. A normal post or offer promotes a shared,
+unclaimed background job; background never demotes it, and claimed jobs keep their class.
+Workers retain one provider lifetime and container reservation across mixed job classes.
+`scripts/nightly` uses `--fresh --offer --priority background`.
+
+```sh
+proof run --fresh --offer --priority background
+```
 
 Run mode (`--fresh`, `--staged` or `--since <ref>`), `--strict-inputs`, `--jobs N`
 and `--set <name>` may appear in any order, for example

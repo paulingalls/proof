@@ -1,4 +1,5 @@
 import type { CoreUsage } from './core-budget';
+import type { JobNeeds } from './job-needs';
 import type { Backend, Outcome, Query } from './store';
 
 const leaseSeconds = 90;
@@ -20,6 +21,11 @@ export type Job = {
   task: string;
   key: string;
   price: number | null;
+  class: 'normal' | 'background' | null;
+  expected_seconds: number | null;
+  peak_gb: number | null;
+  task_container_gb: number | null;
+  container_gb: number | null;
   platforms: string;
   poster_host: string;
   posted_at: string;
@@ -72,65 +78,10 @@ function decodeJob(row: StoredJob): Job {
   };
 }
 
-export async function initializeJobs(query: Query) {
-  await query(`CREATE TABLE IF NOT EXISTS workers (
-    project TEXT NOT NULL, host TEXT NOT NULL, platform TEXT NOT NULL,
-    capacity BIGINT NOT NULL CHECK (capacity > 0),
-    claimed DOUBLE PRECISION NOT NULL CHECK (claimed >= 0),
-    proof_version TEXT NOT NULL, seen_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (project, host)
-  )`);
-  const room = await query(
-    "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'workers' AND column_name = 'no_room'",
-  );
-  if (!room.length) await query('ALTER TABLE workers ADD COLUMN no_room TEXT');
-  await query(
-    'CREATE TABLE IF NOT EXISTS log_readers (public_key TEXT PRIMARY KEY, host TEXT NOT NULL)',
-  );
-  await query(`CREATE TABLE IF NOT EXISTS jobs (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    project TEXT NOT NULL, "commit" TEXT NOT NULL, task TEXT NOT NULL, key TEXT NOT NULL,
-    platforms TEXT NOT NULL, poster_host TEXT NOT NULL, posted_at TEXT NOT NULL,
-    claim_host TEXT, claimed_at TEXT,
-    outcome TEXT CHECK (outcome IN ('green', 'red', 'incomplete')),
-    finishing_host TEXT, finished_at TEXT,
-    CHECK ((outcome IS NULL AND finishing_host IS NULL AND finished_at IS NULL) OR
-      (outcome IS NOT NULL AND finishing_host IS NOT NULL AND finished_at IS NOT NULL))
-  )`);
-  const existing = await query<{ column_name: string }>(
-    "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'jobs'",
-  );
-  const additions = {
-    log_public_key: 'TEXT',
-    tail_payload: 'TEXT',
-    tail_created_at: 'TIMESTAMPTZ',
-    tail_reason: 'TEXT',
-    tail_path: 'TEXT',
-    claim_token: 'TEXT',
-    rerun_reason: 'TEXT',
-    price: 'DOUBLE PRECISION',
-    generated: 'TEXT',
-    renewed_at: 'TIMESTAMPTZ',
-    lease_lapses: 'INTEGER NOT NULL DEFAULT 0 CHECK (lease_lapses >= 0)',
-  };
-  for (const [column, definition] of Object.entries(additions))
-    if (!existing.some((row) => row.column_name === column))
-      await query(`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS ${column} ${definition}`);
-  const expired =
-    "tail_created_at < clock_timestamp() - interval '7 days' AND tail_payload IS NOT NULL";
-  // Avoid a write lock on every open while the schema advisory lock is held.
-  if ((await query(`SELECT id FROM jobs WHERE ${expired} LIMIT 1`)).length)
-    await query(`UPDATE jobs SET tail_payload = NULL, tail_path = NULL, tail_reason = 'expired'
-      WHERE ${expired}`);
-  const index = await query(
-    "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'jobs_open_key'",
-  );
-  if (!index.length)
-    await query('CREATE UNIQUE INDEX jobs_open_key ON jobs (project, key) WHERE outcome IS NULL');
-}
+export { initializeJobs } from './jobs-schema';
 
 const columns =
-  'id::text AS id, project, "commit", task, key, price, platforms, poster_host, posted_at, log_public_key, tail_payload, tail_created_at::text AS tail_created_at, tail_reason, tail_path, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at, generated';
+  'id::text AS id, project, "commit", task, key, price, class, expected_seconds, peak_gb, task_container_gb, container_gb, platforms, poster_host, posted_at, log_public_key, tail_payload, tail_created_at::text AS tail_created_at, tail_reason, tail_path, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at, generated';
 
 function eligibility(
   project: string,
@@ -158,7 +109,6 @@ export class Jobs {
     this.query = backend.query;
   }
 
-  /** Failed jobs' log tails can be read with this key from now on. */
   async addLogReader(host: string, publicKey: string) {
     await this.query(
       'INSERT INTO log_readers (public_key, host) VALUES (?, ?) ON CONFLICT DO NOTHING',
@@ -248,13 +198,12 @@ export class Jobs {
     project: string,
     commit: string,
     host: string,
-    candidates: {
+    candidates: ({
       task: string;
       key: string;
       platforms: string[];
       reason?: string;
-      price?: number;
-    }[],
+    } & JobNeeds)[],
     publicKey?: string,
     kind: JobKind = 'ordinary',
     generated?: string,
@@ -262,7 +211,7 @@ export class Jobs {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       // The connection keeps their order, so ids still follow the declarations.
       return Promise.all(
-        candidates.map(({ task, key, platforms, reason: rerunReason, price }) =>
+        candidates.map(({ task, key, platforms, reason: rerunReason, ...needs }) =>
           this.postOne(
             query,
             project,
@@ -272,7 +221,7 @@ export class Jobs {
             platforms.map((platform) => encode(platform, kind)),
             host,
             rerunReason,
-            price,
+            needs,
             publicKey,
             generated,
           ),
@@ -290,14 +239,14 @@ export class Jobs {
     platforms: string[],
     host: string,
     rerunReason?: string,
-    price?: number,
+    needs: JobNeeds = {},
     publicKey?: string,
     generated?: string,
   ) {
     const declared = JSON.stringify([...platforms].sort());
     const [created] = await query<StoredJob>(
-      `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price, log_public_key, generated)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price, log_public_key, generated, class, expected_seconds, peak_gb, task_container_gb, container_gb)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (project, key) WHERE outcome IS NULL DO NOTHING RETURNING ${columns}`,
       project,
       commit,
@@ -307,9 +256,14 @@ export class Jobs {
       host,
       new Date().toISOString(),
       rerunReason ?? null,
-      price ?? null,
+      needs.price ?? null,
       publicKey ?? null,
       generated ?? null,
+      needs.class ?? null,
+      needs.expected_seconds ?? null,
+      needs.peak_gb ?? null,
+      needs.task_container_gb ?? null,
+      needs.container_gb ?? null,
     );
     if (created) return { job: decodeJob(created), created: true, reasonApplied: true };
     let [job] = await query<StoredJob>(
@@ -327,6 +281,15 @@ export class Jobs {
       declared,
     );
     job = moved ?? job;
+    if (needs.class === 'normal') {
+      const [promoted] = await query<StoredJob>(
+        `UPDATE jobs SET class = 'normal' WHERE id = ? AND outcome IS NULL
+         AND class = 'background' AND claim_host IS NULL AND claim_token IS NULL
+         RETURNING ${columns}`,
+        job.id,
+      );
+      job = promoted ?? job;
+    }
     if (rerunReason !== undefined) {
       if (job.claim_host || job.claim_token)
         return { job: decodeJob(job), created: false, reasonApplied: false };
@@ -341,34 +304,13 @@ export class Jobs {
     return { job: decodeJob(job), created: false, reasonApplied: true };
   }
 
-  async list(
-    project: string,
-    platform: string,
-    declined: string[],
-    commit?: string,
-    kind: JobKind = 'ordinary',
-  ) {
+  async list(project: string, platform: string, declined: string[], kind: JobKind = 'ordinary') {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       await this.expire(query, 'project = ?', [project]);
       const { predicate, values } = eligibility(project, platform, declined, kind);
-      if (commit) {
-        const current = await query<StoredJob>(
-          `SELECT ${columns} FROM jobs WHERE ${predicate} AND "commit" = ? ORDER BY posted_at, id`,
-          ...values,
-          commit,
-        );
-        if (current.length) return current.map(decodeJob);
-      }
-      const [oldest] = await query<{ commit: string }>(
-        `SELECT "commit" FROM jobs WHERE ${predicate}
-         GROUP BY "commit" ORDER BY MIN(posted_at), MIN(id) LIMIT 1`,
-        ...values,
-      );
-      if (!oldest) return [];
       const rows = await query<StoredJob>(
-        `SELECT ${columns} FROM jobs WHERE ${predicate} AND "commit" = ? ORDER BY posted_at, id`,
+        `SELECT ${columns} FROM jobs WHERE ${predicate} ORDER BY posted_at, id`,
         ...values,
-        oldest.commit,
       );
       return rows.map(decodeJob);
     });

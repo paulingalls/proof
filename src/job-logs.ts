@@ -22,7 +22,6 @@ import { join } from 'node:path';
 import { statePath } from './config';
 import type { Job } from './jobs';
 
-/** What a job that is not green sends to its poster: a log file, under a line saying whose it is. */
 export type PostedLog = { heading?: string; path?: string; error?: string };
 
 const byteCap = 65536;
@@ -31,7 +30,6 @@ const identityPath = () => join(statePath(), 'job-logs', 'private.pem');
 const publicPem = (key: ReturnType<typeof createPrivateKey>) =>
   createPublicKey(key).export({ type: 'spki', format: 'pem' }).toString();
 
-/** This host's key for reading log tails, made on first use. */
 export function logPublicKey() {
   const directory = join(statePath(), 'job-logs');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -82,9 +80,8 @@ export function postedLogTail(path: string) {
 
 const fingerprint = (publicKey: string) => createHash('sha256').update(publicKey).digest('hex');
 
-/** `key` is the poster's; `readers` holds the same secret for each other registered host. */
 export function encryptJobTail(
-  publicKey: string,
+  posterKey: string,
   readers: string[],
   tail: { text: string; cut: boolean },
 ) {
@@ -95,7 +92,7 @@ export function encryptJobTail(
   const wrap = (key: string) =>
     publicEncrypt({ key, oaepHash: 'sha256' }, secret).toString('base64');
   return JSON.stringify({
-    key: wrap(publicKey),
+    key: wrap(posterKey),
     readers: Object.fromEntries(readers.map((reader) => [fingerprint(reader), wrap(reader)])),
     nonce: nonce.toString('base64'),
     tag: cipher.getAuthTag().toString('base64'),

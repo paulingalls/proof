@@ -22,14 +22,15 @@ test('a fresh offered run without workers executes proven tasks here and leaves 
   expect(f.post('--tasks', 'a').code).toBe(0);
   for (const id of ['a', 'local'])
     expect(f.poster.cli(['record', id, '--outcome', 'green'], f.env).code).toBe(0);
-  const result = f.poster.cli(['run', '--fresh', '--offer'], f.env);
+  const result = f.poster.cli(['run', '--fresh', '--offer', '--priority', 'background'], f.env);
   expect(result.code, result.err).toBe(0);
   expect(result.out).toContain('summary: green 2');
   for (const id of ['a', 'local']) expect(readFileSync(join(control, id), 'utf8')).toBe('hit\n');
-  const jobs = await f.sql`SELECT key LIKE 'fresh:%' AS fresh, outcome FROM jobs ORDER BY id`;
+  const jobs =
+    await f.sql`SELECT key LIKE 'fresh:%' AS fresh, outcome, class FROM jobs ORDER BY id`;
   expect(jobs).toEqual([
-    { fresh: false, outcome: null },
-    { fresh: true, outcome: 'green' },
+    { fresh: false, outcome: null, class: 'normal' },
+    { fresh: true, outcome: 'green', class: 'background' },
   ]);
 });
 

@@ -10,7 +10,8 @@ review alongside it in `docs/`.
 **Stack**: TypeScript on Bun (>= 1.5.0), zero runtime dependencies. Tests are
 Bun tests run only as proof tasks (`bun --no-env-file src/cli.ts run --tasks ...`; a bare
 `bun test` is refused). `tsc --noEmit`, Biome for lint and format. Store: Postgres in a pinned Docker
-image (`Bun.sql`), with a local `bun:sqlite` replica.
+image (`Bun.sql`), with a local `bun:sqlite` replica. A test run never passes `--priority
+immediate`: that class is for a commit's own checks, and a held run waits or is offered.
 
 **Surfaces & acceptance**: CLI only (`proof plan|run|why|status|record|invalidate|
 flakes|stats|check|lint|doctor`, `plan --json`). Acceptance spawns the CLI as a

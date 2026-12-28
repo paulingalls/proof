@@ -38,6 +38,15 @@ export function storeConfig(project: string): { url?: string; excluded?: string 
   }
 }
 
+export function positiveDecimal(name: string) {
+  const value = process.env[name];
+  if (value === undefined) return undefined;
+  const number = Number(value);
+  if (!/^\d+(\.\d+)?$/.test(value) || !(number > 0) || !Number.isFinite(number))
+    throw new Error(`${name} must be a positive decimal number`);
+  return number;
+}
+
 export function statePath() {
   const { PROOF_STATE_DIR, XDG_STATE_HOME, HOME } = process.env;
   const base =

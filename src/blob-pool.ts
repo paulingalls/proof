@@ -6,9 +6,8 @@ import { reclaim } from './memory';
 import { Scratch, warn } from './scratch';
 
 type Blob = { path: string; digest: string };
-/** Regular committed files by path. */
-export type Files = Map<string, { blob: string; executable: boolean }>;
-type Base = { files: Files; scratch: Scratch; ready: Promise<void>; users: number };
+export type RegularFiles = Map<string, { blob: string; executable: boolean }>;
+type Base = { files: RegularFiles; scratch: Scratch; ready: Promise<void>; users: number };
 
 const maximumBases = 8;
 
@@ -26,8 +25,7 @@ export class BlobPool {
   private scratch?: Scratch;
   private readonly blobs = new Map<string, Blob>();
   private pending: Promise<void> = Promise.resolve();
-  /** Folders to clone, most recently used last. */
-  private bases: Base[] = [];
+  private basesByLastUse: Base[] = [];
 
   ensure(ids: Iterable<string>) {
     const requested = [...new Set(ids)];
@@ -57,7 +55,7 @@ export class BlobPool {
     return blob;
   }
 
-  private async place(files: Files, directory: string, paths: Iterable<string>) {
+  private async place(files: RegularFiles, directory: string, paths: Iterable<string>) {
     const made = new Set<string>();
     await each(paths, async (path) => {
       const { blob, executable } = files.get(path) as { blob: string; executable: boolean };
@@ -73,9 +71,9 @@ export class BlobPool {
     });
   }
 
-  private base(files: Files) {
+  private base(files: RegularFiles) {
     let best: { base: Base; stale: string[]; missing: string[] } | undefined;
-    for (const base of this.bases) {
+    for (const base of this.basesByLastUse) {
       const same = (path: string) => {
         const [a, b] = [files.get(path), base.files.get(path)];
         return a !== undefined && a.blob === b?.blob && a.executable === b.executable;
@@ -93,7 +91,7 @@ export class BlobPool {
       best = { base: { files, scratch, ready, users: 0 }, stale: [], missing: [] };
     }
     const { base } = best;
-    this.bases = [...this.bases.filter((other) => other !== base), base];
+    this.basesByLastUse = [...this.basesByLastUse.filter((other) => other !== base), base];
     return best;
   }
 
@@ -101,7 +99,7 @@ export class BlobPool {
    * Fills an empty directory. macOS clones a whole folder for a twentieth of the CPU that its files
    * cost one by one, and most tasks of a project select nearly the same files.
    */
-  async fill(directory: string, files: Files) {
+  async fill(directory: string, files: RegularFiles) {
     if (!files.size) return;
     const { base, stale, missing } = this.base(files);
     base.users++;
@@ -122,14 +120,14 @@ export class BlobPool {
       await this.place(files, directory, missing);
     } catch (error) {
       // A folder that could not be built must not fail the tasks after this one.
-      this.bases = this.bases.filter((other) => other !== base);
+      this.basesByLastUse = this.basesByLastUse.filter((other) => other !== base);
       throw error;
     } finally {
       base.users--;
-      while (this.bases.length > maximumBases) {
-        const idle = this.bases.find(({ users }) => !users);
+      while (this.basesByLastUse.length > maximumBases) {
+        const idle = this.basesByLastUse.find(({ users }) => !users);
         if (!idle) break;
-        this.bases = this.bases.filter((other) => other !== idle);
+        this.basesByLastUse = this.basesByLastUse.filter((other) => other !== idle);
         await this.discard(idle.scratch);
       }
     }
@@ -145,7 +143,7 @@ export class BlobPool {
 
   async close() {
     await this.pending.catch(() => {});
-    for (const { scratch, ready } of this.bases.splice(0)) {
+    for (const { scratch, ready } of this.basesByLastUse.splice(0)) {
       await ready.catch(() => {});
       await this.discard(scratch);
     }

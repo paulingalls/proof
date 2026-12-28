@@ -2,7 +2,7 @@ import { Database, SQLiteError } from 'bun:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { availableParallelism, totalmem } from 'node:os';
 import { join } from 'node:path';
-import { statePath } from './config';
+import { positiveDecimal, statePath } from './config';
 import type { Provider, Task } from './declarations';
 import { maximumLoad, overload } from './host-load';
 import { groupAlive, processAlive } from './process-table';
@@ -32,12 +32,7 @@ function freeMemory() {
 
 /** The rest is for the system and for containers, whose memory no task's peak includes. */
 export function hostMemory() {
-  const value = process.env.PROOF_MEMORY_GB;
-  if (value === undefined) return (totalmem() / 2 ** 30) * 0.75;
-  const gb = Number(value);
-  if (!/^\d+(\.\d+)?$/.test(value) || !(gb > 0) || !Number.isFinite(gb))
-    throw new Error('PROOF_MEMORY_GB must be a positive decimal number');
-  return gb;
+  return positiveDecimal('PROOF_MEMORY_GB') ?? (totalmem() / 2 ** 30) * 0.75;
 }
 
 export function taskPrices(
@@ -69,10 +64,20 @@ export type CoreUsage = {
 const roomInMemory = (usage: CoreUsage, gb: number) =>
   usage.memory + gb <= usage.memoryCapacity && gb <= usage.free;
 
-function fits(usage: CoreUsage, price: number, gb: number) {
+/** What a task claims here. Without a VM its own containers take the host's memory, which its
+ * recorded peak misses. Providers' do too, but tasks share those, and the free memory shows what is
+ * running. Null when nothing is known of the task. */
+export function taskMemory(peak: number | null, ownContainerGb: number | null) {
+  const containers = process.platform === 'linux' ? (ownContainerGb ?? 0) : 0;
+  return peak === null && !containers ? null : (peak ?? 0) + containers;
+}
+
+export function fits(usage: CoreUsage, price: number | null, gb: number | null) {
   return (
     usage.count === 0 ||
-    (!usage.overload && usage.claimed + price <= usage.capacity && roomInMemory(usage, gb))
+    (!usage.overload &&
+      (price === null || usage.claimed + price <= usage.capacity) &&
+      (gb === null || roomInMemory(usage, gb)))
   );
 }
 
@@ -90,13 +95,22 @@ type Waiter = { run: string; owner: number; requested: number };
 const busy = (error: unknown) =>
   error instanceof SQLiteError && error.code?.startsWith('SQLITE_BUSY') === true;
 
-export type RunPriority = 'immediate' | 'normal';
+export const backgroundPromotionMs = 600_000;
+
+export function jobPriority(job: { class: 'normal' | 'background' | null; posted_at: string }) {
+  return job.class === 'background' &&
+    Date.now() - Date.parse(job.posted_at) < backgroundPromotionMs
+    ? 'background'
+    : 'normal';
+}
+
+export type RunPriority = 'immediate' | 'normal' | 'background';
 
 export class CoreBudget {
   private readonly db: Database;
   private readonly path: string;
   /** What this pass last read; a task it already rules out is refused without another write. */
-  private refusal: { usage?: CoreUsage; earlier: number } | undefined;
+  private readonly refusal = new Map<RunPriority, { usage?: CoreUsage; earlier: number }>();
   private elsewhere: boolean | undefined;
   private alone = false;
   private readonly run = crypto.randomUUID();
@@ -129,6 +143,10 @@ export class CoreBudget {
           sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
           owner INTEGER NOT NULL, requested INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS background_waiters (
+          sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
+          owner INTEGER NOT NULL, requested INTEGER NOT NULL, asked INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS solos (run TEXT PRIMARY KEY, owner INTEGER NOT NULL)`),
       );
       const known = this.db
@@ -150,12 +168,11 @@ export class CoreBudget {
     providers: Map<string, Provider>,
   ) {
     const results = Map.groupBy(rows, (row) => row.task);
-    for (const [id, task] of tasks) {
-      // Without a VM a task's containers take the host's memory, which its recorded peak misses.
-      // Providers' do too, but tasks share those, and the free memory shows what is running.
-      const containers = process.platform === 'linux' ? (task.containerGb ?? 0) : 0;
-      this.memories.set(id, (memory(results.get(id) ?? []) ?? 0) + containers);
-    }
+    for (const [id, task] of tasks)
+      this.memories.set(
+        id,
+        taskMemory(memory(results.get(id) ?? []), task.containerGb ?? null) ?? 0,
+      );
     this.prices = taskPrices(rows, tasks, providers);
   }
 
@@ -205,13 +222,19 @@ export class CoreBudget {
     return this.write('reading claims', () => this.liveUsage());
   }
 
-  /** Starts a pass over the waiting tasks, which reads the ledger afresh. */
+  placement() {
+    return { ...this.snapshot(), overload: overload(this.maximumLoad) };
+  }
+
+  fits(id: string, usage: CoreUsage) {
+    return fits(usage, this.prices.get(id) ?? 1, this.memoryOf(id));
+  }
+
   pass() {
-    this.refusal = undefined;
+    this.refusal.clear();
     this.elsewhere = undefined;
   }
 
-  /** Tells this host's workers that a run has a task which must run alone. */
   solo(alone: boolean) {
     if (alone === this.alone) return;
     this.write('marking a solo task', () =>
@@ -249,25 +272,28 @@ export class CoreBudget {
     return this.waitingSince.has(id) ? null : (this.waited.get(id) ?? 0);
   }
 
-  claim(id: string) {
+  claim(id: string, jobClass?: RunPriority) {
+    const priority = jobClass ?? this.priority;
     if (this.owns(id)) return true;
     const price = this.prices.get(id) ?? 1;
-    if (this.priority === 'immediate') {
+    if (priority === 'immediate') {
       this.write(`claiming '${id}'`, () => this.insertClaim(id, price));
     } else {
-      const known = this.refusal;
+      const known = this.refusal.get(priority);
       if (known && (!known.usage || known.earlier || !fits(known.usage, price, this.memoryOf(id))))
-        return this.refuse(id, price, known);
+        return this.refuse(id, price, known, priority);
       let reading: { usage: CoreUsage; earlier: number; admitted: boolean };
       try {
         // Read before the ledger is locked: it can take a moment.
         const full = overload(this.maximumLoad);
-        reading = this.transact(() => this.reserve(id, price, full));
+        reading = this.transact(() =>
+          this.reserve(id, price, full, priority, jobClass !== undefined),
+        );
       } catch (error) {
         if (!busy(error)) throw error;
-        return this.refuse(id, price, { earlier: 0 });
+        return this.refuse(id, price, { earlier: 0 }, priority);
       }
-      if (!reading.admitted) return this.refuse(id, price, reading);
+      if (!reading.admitted) return this.refuse(id, price, reading, priority);
     }
     const since = this.waitingSince.get(id);
     if (since !== undefined) {
@@ -276,7 +302,7 @@ export class CoreBudget {
     }
     this.claims.add(id);
     this.reportedAt = undefined;
-    this.refusal = undefined;
+    this.refusal.clear();
     return true;
   }
 
@@ -290,7 +316,13 @@ export class CoreBudget {
       .run(this.run, id, process.pid, price, this.memoryOf(id));
   }
 
-  private reserve(id: string, price: number, full: string | undefined) {
+  private reserve(
+    id: string,
+    price: number,
+    full: string | undefined,
+    priority: RunPriority,
+    posted: boolean,
+  ) {
     const now = Date.now();
     const usage = { ...this.liveUsage(), overload: full };
     const live: Waiter[] = [];
@@ -301,12 +333,45 @@ export class CoreBudget {
         this.db.query('DELETE FROM waiters WHERE run = ?').run(waiter.run);
       else live.push(waiter);
     }
+    // Older binaries read only waiters: putting background rows there would deadlock both lines.
+    let background =
+      priority === 'background' && (posted || !live.some((row) => row.run === this.run));
+    const waiting: (Waiter & { asked: number })[] = [];
+    if (background) {
+      for (const row of this.db
+        .query<Waiter & { asked: number }, []>('SELECT * FROM background_waiters ORDER BY sequence')
+        .all()) {
+        if (now - row.requested >= 2000 || !processAlive(row.owner))
+          this.db.query('DELETE FROM background_waiters WHERE run = ?').run(row.run);
+        else waiting.push(row);
+      }
+      const mine = waiting.find((row) => row.run === this.run);
+      if (!posted && mine && now - mine.asked >= backgroundPromotionMs) {
+        this.db.query('DELETE FROM background_waiters WHERE run = ?').run(this.run);
+        this.db
+          .query('INSERT INTO waiters (run, owner, requested) VALUES (?, ?, ?)')
+          .run(this.run, process.pid, now);
+        live.push(mine);
+        background = false;
+      }
+    }
     const position = live.findIndex((waiter) => waiter.run === this.run);
-    const earlier = position < 0 ? live.length : position;
+    const backgroundPosition = waiting.findIndex((row) => row.run === this.run);
+    const earlier = background
+      ? live.length + (backgroundPosition < 0 ? waiting.length : backgroundPosition)
+      : position < 0
+        ? live.length
+        : position;
+    const table = background ? 'background_waiters' : 'waiters';
     const admitted = earlier === 0 && fits(usage, price, this.memoryOf(id));
     if (admitted) {
       this.insertClaim(id, price);
-      this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
+      this.db.query(`DELETE FROM ${table} WHERE run = ?`).run(this.run);
+    } else if (background) {
+      this.db
+        .query(`INSERT INTO background_waiters (run, owner, requested, asked) VALUES (?, ?, ?, ?)
+        ON CONFLICT(run) DO UPDATE SET requested = excluded.requested`)
+        .run(this.run, process.pid, now, now);
     } else {
       this.db
         .query(`INSERT INTO waiters (run, owner, requested) VALUES (?, ?, ?)
@@ -316,8 +381,13 @@ export class CoreBudget {
     return { usage, earlier, admitted };
   }
 
-  private refuse(id: string, price: number, reading: { usage?: CoreUsage; earlier: number }) {
-    this.refusal = reading;
+  private refuse(
+    id: string,
+    price: number,
+    reading: { usage?: CoreUsage; earlier: number },
+    priority: RunPriority,
+  ) {
+    this.refusal.set(priority, reading);
     if (!this.waitingSince.has(id)) this.waitingSince.set(id, performance.now());
     const now = Date.now();
     if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
@@ -325,7 +395,9 @@ export class CoreBudget {
       const state = usage
         ? `claimed ${usage.claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}${this.shortage(usage, id)}${usage.overload ? `; ${usage.overload}` : ''}`
         : `${this.path} is locked`;
-      console.log(`core budget: holding ${id}; price ${price.toFixed(1)} cores; ${state}`);
+      console.log(
+        `core budget: holding ${id}; price ${price.toFixed(1)} cores; ${state}${priority === 'background' ? '; behind normal work' : ''}`,
+      );
       this.reportedAt = now;
     }
     return false;
@@ -359,12 +431,13 @@ export class CoreBudget {
       this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(this.run, id);
     });
     this.claims.delete(id);
-    this.refusal = undefined;
+    this.refusal.clear();
   }
 
   close() {
     try {
       this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
+      this.db.query('DELETE FROM background_waiters WHERE run = ?').run(this.run);
       this.db.query('DELETE FROM solos WHERE run = ?').run(this.run);
     } catch (error) {
       // Other runs drop these rows once this one is gone, so a busy ledger costs it nothing.

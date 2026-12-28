@@ -1,4 +1,5 @@
 import { availableParallelism, cpus, loadavg } from 'node:os';
+import { positiveDecimal } from './config';
 
 const spare = 0.1;
 let samples: { at: number; idle: number; total: number }[] = [];
@@ -12,7 +13,6 @@ function sample() {
   return now;
 }
 
-/** Idle share of the CPU over the last ten seconds, or a quarter of one when nothing is known. */
 export function idleShare() {
   samples = samples.filter(({ at }) => performance.now() - at < 10_000);
   if (!samples.length) samples.push(sample());
@@ -36,10 +36,5 @@ export function overload(maximum: number) {
 }
 
 export function maximumLoad() {
-  const value = process.env.PROOF_MAX_LOAD;
-  if (value === undefined) return 1.5;
-  const maximum = Number(value);
-  if (!/^\d+(\.\d+)?$/.test(value) || !(maximum > 0) || !Number.isFinite(maximum))
-    throw new Error('PROOF_MAX_LOAD must be a positive decimal number');
-  return maximum;
+  return positiveDecimal('PROOF_MAX_LOAD') ?? 1.5;
 }

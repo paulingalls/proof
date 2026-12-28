@@ -82,9 +82,7 @@ export async function planTree(
   } catch (error) {
     try {
       await store.close();
-    } catch {
-      /* Preserve the command failure. */
-    }
+    } catch {}
     throw error;
   } finally {
     await store.close();
@@ -109,7 +107,6 @@ export function inspectTaskLinks(
   );
 }
 
-/** Walks each set of linked folders once for all the tasks decided together. */
 export function linkInspector(tree: RefTree, dirty: string[]) {
   const inspections = new Map<string, ReturnType<typeof inspectTaskLinks>>();
   return (task: Task) => {

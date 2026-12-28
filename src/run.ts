@@ -216,6 +216,7 @@ export async function executeRun({
         refresh,
         () => processes.cancelled,
         fresh,
+        priority === 'background' ? 'background' : 'normal',
       );
       source = offering?.source;
     }
@@ -233,6 +234,7 @@ export async function executeRun({
       () => selected,
       lanes,
       source?.worker === true,
+      priority,
     );
     reservation = containers;
     const startProvider: Providers['start'] = (name, declaration, slot) => {
@@ -362,7 +364,6 @@ export async function executeRun({
       providers,
       processes,
       view: () => selected,
-      expectedKeys,
       startProvider,
       execute,
       fail: (error) => {
@@ -403,9 +404,7 @@ export async function executeRun({
     try {
       await providers.stopExcept(new Set());
       console.log([...summary, ...providers.failures()].join('\n'));
-    } catch {
-      /* Preserve the command failure. */
-    }
+    } catch {}
     throw error;
   } finally {
     try {

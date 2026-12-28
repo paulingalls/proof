@@ -2,7 +2,6 @@ import { hostname } from 'node:os';
 import pkg from '../package.json';
 import { CoreBudget } from './core-budget';
 import type { Beat, BeatEvent } from './heartbeat';
-import { maximumLoad, overload } from './host-load';
 import { Jobs } from './jobs';
 import { postgres, UnreachableStore } from './postgres';
 
@@ -16,15 +15,16 @@ async function run({ url, project, capacity, kind, every }: Beat, stopped: Promi
   let beating: Promise<void> | undefined;
   async function beat() {
     try {
+      const usage = budget.placement();
       await jobs.registerWorker(
         project,
         hostname(),
         process.platform,
         pkg.version,
-        budget.snapshot(),
+        usage,
         kind,
         // For people to read: beats are so far apart that each measures only a quarter second.
-        overload(maximumLoad()),
+        usage.overload,
       );
       warned = false;
     } catch (error) {

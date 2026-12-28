@@ -1,4 +1,4 @@
-import type { CoreBudget } from './core-budget';
+import type { CoreBudget, RunPriority } from './core-budget';
 import type { Lanes } from './lanes';
 
 type Pending = { index: number; id: string; lane?: string };
@@ -11,6 +11,7 @@ export function admission(
   prices: Map<string, number>,
   longest: number,
   excluded: Set<string> = new Set(),
+  overloaded = false,
 ) {
   if (active.some(({ lane }) => lane === 'solo')) return -1;
   const solo = pending.findIndex(({ lane }) => lane === 'solo');
@@ -31,6 +32,13 @@ export function admission(
     )
       continue;
     const previous = pending[next];
+    if (overloaded) {
+      const time = prices.get(entry.id) ?? Infinity;
+      const prior = previous ? (prices.get(previous.id) ?? Infinity) : Infinity;
+      if (!previous || time < prior || (time === prior && entry.index < previous.index))
+        next = index;
+      continue;
+    }
     const difference = previous ? pressure(entry) - pressure(previous) : 0;
     if (
       !previous ||
@@ -88,13 +96,13 @@ export class Admissions {
       this.notify();
     });
   }
-  resumeReady(cancelled: boolean) {
+  resumeReady(cancelled: boolean, priority?: (id: string) => RunPriority) {
     let held = false;
     for (const [, entry] of [...this.active].sort(([a], [b]) => a - b)) {
       if (!entry.resume) continue;
       if (!cancelled) {
         if (!entry.ownsJob && this.count() >= this.jobs) continue;
-        if (!this.budget.claim(entry.id)) {
+        if (!this.budget.claim(entry.id, priority?.(entry.id))) {
           held = true;
           continue;
         }

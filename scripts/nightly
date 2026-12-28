@@ -6,7 +6,7 @@ set -u
 
 bun install --frozen-lockfile || exit 2
 echo "nightly: $(git rev-parse HEAD) started $(date)"
-bun --no-env-file src/cli.ts run --fresh --offer --jobs 4 --set merge
+bun --no-env-file src/cli.ts run --fresh --offer --priority background --jobs 4 --set merge
 result=$?
 echo "nightly: exit $result, finished $(date)"
 exit "$result"

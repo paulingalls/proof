@@ -2,9 +2,10 @@ import { availableParallelism } from 'node:os';
 import type { RunPriority } from './core-budget';
 
 export const runUsage =
-  'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal]';
+  'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]';
 
-export const priorityUsage = 'priority applies to local run: --priority immediate|normal';
+export const priorityUsage =
+  '--priority: run accepts immediate|normal|background; post and offer accept normal|background';
 
 export function runOptions(args: string[]) {
   let explicitPriority: RunPriority | undefined;
@@ -13,7 +14,7 @@ export function runOptions(args: string[]) {
     const value = args[priorityAt + 1];
     if (
       args.lastIndexOf('--priority') !== priorityAt ||
-      (value !== 'immediate' && value !== 'normal')
+      (value !== 'immediate' && value !== 'normal' && value !== 'background')
     )
       throw new Error(priorityUsage);
     explicitPriority = value;

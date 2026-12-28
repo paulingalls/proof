@@ -21,13 +21,13 @@ afterAll(() => {
 
 const usages: Record<string, string> = {
   check: 'usage: proof check <cases.yaml>',
-  post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--fresh | --rerun-red <reason>]',
+  post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--priority normal|background] [--fresh | --rerun-red <reason>]',
   work: 'usage: proof work [--once] [--fresh]',
   host: 'usage: proof host [--drain | --stop | --start [<worker>...]]',
   plan: 'usage: proof plan [--since <ref>] [--set <name>] [--json]',
   record: 'usage: proof record <task> --outcome green|red|incomplete [--seconds N]',
   lint: 'usage: proof lint',
-  run: 'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal]',
+  run: 'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]',
   doctor: 'usage: proof doctor',
   status: 'usage: proof status --ref <ref> [--set <name>] [--json]',
   why: 'usage: proof why <task>',
@@ -75,6 +75,7 @@ const declared = {
 for (const args of [
   ['check'],
   ['check', 'a', 'b'],
+  ['work', '--priority', 'background'],
   ['record'],
   ['plan', '--json', '--help'],
   ['doctor', '--help', 'x'],
@@ -92,17 +93,18 @@ for (const args of [
 for (const args of [
   ['run', '--priority'],
   ['run', '--priority', 'immediate', '--priority', 'normal'],
-  ...['1', 'urgent', 'background'].map((value) => ['run', '--priority', value]),
+  ...['1', 'urgent'].map((value) => ['run', '--priority', value]),
   ['run', '--priority', 'immediate', '--offer'],
   ['run', '--offer', '--priority', 'immediate'],
   ['post', '--priority', 'immediate'],
-  ['post', '--tasks', 'a', '--priority', 'normal'],
 ]) {
   test(`priority error before task work: ${args.join(' ')}`, () => {
     const result = repo.cli(args);
     expect(result.code).toBe(2);
     expect(result.out).toBe('');
-    expect(result.err).toBe('proof: priority applies to local run: --priority immediate|normal\n');
+    expect(result.err).toBe(
+      'proof: --priority: run accepts immediate|normal|background; post and offer accept normal|background\n',
+    );
   });
 }
 
@@ -234,7 +236,7 @@ test('run help describes shared core admission at every job count', () => {
   expect(out).not.toContain('Above 1, host CPU');
   expect(out).toContain('PROOF_CPUS');
   expect(out).toContain('--offer');
-  expect(out).toContain('--priority immediate|normal');
+  expect(out).toContain('--priority immediate|normal|background');
   expect(out).toContain('--staged defaults to immediate');
   expect(out).toContain('container reservations');
   expect(out).toContain('waits for claimed tasks');

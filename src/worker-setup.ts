@@ -2,7 +2,7 @@ import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fields, mapping, text } from './declarations';
 import { gitDirectory, type RefTree } from './git';
-import { select } from './key';
+import { select, selectionIdentity } from './key';
 import { logSuffix } from './logs';
 import { RunProcesses } from './run-process';
 
@@ -24,18 +24,7 @@ export function workerDeclaration(value: unknown, tree: RefTree, context: string
   const selected = select({ run: setup, inputs }, tree);
   if (selected.reason) throw new Error(`${label}: ${selected.reason}`);
   if (!selected.paths.size) throw new Error(`${label}: inputs match no files`);
-  const identity = new Bun.CryptoHasher('sha256')
-    .update(
-      JSON.stringify([
-        1,
-        setup,
-        inputs,
-        [...selected.paths]
-          .sort()
-          .map((path) => [path, tree.entry(path).mode, tree.entry(path).blob]),
-      ]),
-    )
-    .digest('hex');
+  const identity = selectionIdentity([setup, inputs], selected.paths, tree);
   return { setup, inputs, identity };
 }
 

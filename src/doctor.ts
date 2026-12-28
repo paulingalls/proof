@@ -64,9 +64,7 @@ async function diagnose(project: string) {
     else {
       try {
         await backend.close();
-      } catch {
-        /* Preserve the diagnostic failure. */
-      }
+      } catch {}
       throw error;
     }
   }

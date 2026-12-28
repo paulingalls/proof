@@ -22,7 +22,7 @@ proof post [--set <name> | --tasks <id> ...] [--wait]  ask workers to run unprov
 proof plan [--since <ref>] [--set <name>] [--json]  what must run, and why
 proof why <task>            current key parts and changes since the newest proof
 proof status --ref <ref> [--set <name>] [--json]  proof state at a committed ref
-proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal]  run tasks and record each result
+proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]  run tasks and record each result
 proof record <task> --outcome green|red|incomplete [--seconds N]
 proof invalidate --task <t> [--key k | --all]  delete proofs with a manual audit
 proof flakes [--since Nd]    tasks ranked by ordinary contradictions
@@ -124,7 +124,7 @@ SIGINT/SIGTERM drain local tasks and providers, stop renewal, and return only th
 when the store is healthy; jobs remain posted. The exit codes are 130/143. During an outage,
 claims remain for lease expiry and the same signal status wins. Remote red/incomplete outcomes
 exit 1 as local ones do, and repeat after the run as `<outcome> <task>; ran on <host>; job <id>`.
-`--offer` with `--staged`, `--strict-inputs` or `--priority immediate`, or a duplicate `--offer`, is a usage error
+`--offer` with `--staged`, `--strict-inputs`, `--priority immediate`, or a duplicate `--offer`, is a usage error
 (exit 2). With `--since <ref>` only the tasks it would run are posted; UNREACHED ones are not.
 
 `proof run --fresh --offer` is a shared nightly: every selected task executes, proven or not.
@@ -153,7 +153,7 @@ and unknown arguments exit 2 with usage. For example, with a declared `commit` s
 proof run --fresh --set commit --jobs 1
 ```
 
-`--priority immediate|normal` selects local admission. The default is `normal`, except
+`--priority immediate|normal|background` selects local admission. The default is `normal`, except
 `--staged` defaults to `immediate`. An explicit value overrides that default:
 
 ```sh
@@ -168,13 +168,38 @@ unchanged. Their ordinary core and memory claims remain visible until cleanup, s
 runs count this ambient load. The first line appends `; priority immediate`. Jobs, lanes
 and `lane: solo` still apply inside the run. Declared containers still reserve memory;
 a commit hook starting containers is outside the intent of checks lasting at most 60 seconds.
-Proven tasks claim nothing and sample no host load. Unknown values (including `background`
-and numbers), missing values and duplicate flags exit 2 naming `immediate|normal`.
-`--priority immediate` with `--offer`, and every `--priority` on `post`, also exit 2:
-immediate work runs locally; the job queue has no immediate class.
+Proven tasks claim nothing and sample no host load.
+
+Background tasks wait behind normal work in the core line and for container reservations
+that are still waiting. Held reservations remain held, and running tasks continue.
+Within either class, arrival order is preserved. After ten minutes from its first request,
+a background waiter joins the end of the normal line; normal runs already waiting stay ahead,
+and later arrivals go behind it. Retries refresh liveness without resetting age. Admission
+gives up the place and age. Background workers never queue for container memory, so container
+promotion covers waiting local runs only. With room for both classes, neither waits.
+The first line appends `; priority background`; background hold lines append `; behind normal work`.
+`--fresh` does not change priority. With a declared task `a`:
+
+```sh
+proof run --priority background --tasks a
+proof run --fresh --priority background --tasks a
+```
+
+Unknown values (including numbers), missing values and duplicate flags exit 2 naming
+`immediate|normal|background`. Immediate with `--offer` or on `post` also exits 2.
+Post and offer accept normal (the default) or background and store that class per job.
+A normal post or offer promotes a shared unclaimed background job; background never demotes,
+and a claimed job keeps its class. The accepting host uses each job's class for cores and
+unheld container reservations. A background job ranks as normal ten minutes after posting;
+older null-class jobs run as normal with unknown needs. Mixed jobs retain one worker run,
+provider lifetime and container reservation. `scripts/nightly` uses background:
+
+```sh
+proof run --fresh --offer --priority background
+```
 
 Every run, including `--jobs 1`, records claims in an atomic core budget with runs using the same
-state directory. The admission rules below apply to normal priority. A task's estimated price
+state directory. The resource rules below apply to normal and background priority. A task's estimated price
 is the highest cores of its last ten timed green results across hosts, or of all it has when fewer,
 with one core for missing history and a minimum of 0.1 cores,
 plus the declared `cores` of every provider it needs, each added once. Provider `cores`
@@ -196,7 +221,7 @@ host's memory, so containers and other programs count; the hold then ends ` and 
 There a task's own `container-gb` adds to its claim, because its recorded peak leaves containers out.
 An invalid value exits 2 before work starts, even with an empty selection.
 
-A refused run joins a shared queue in arrival order. Retries refresh its place; each
+A refused run joins its priority line in arrival order. Retries refresh liveness, not order; each
 successful task admission, including provider reacquisition, gives up that place. A later
 refusal joins the back. Earlier live waiters block other runs even when a later task would
 fit: free cores accumulate for the oldest waiter. Within that run, a cheaper eligible task
@@ -220,9 +245,9 @@ This budget estimates proof task demand; it does not measure unrelated host work
 work inside Docker; provider declarations supply the costs outside task process trees.
 A host is overloaded while its one-minute load is at or above `PROOF_MAX_LOAD` per CPU (default 1.5; a
 positive decimal number, else exit 2) and under 10% of its CPU was idle over the last seconds. Then no
-normal-priority run or worker starts a task there while another proof task runs, and the `core budget: holding`
-line ends with the load and idle share. With none running, the first in line starts, so nothing waits
-forever. For normal priority, who asked for a task, and on which host, makes no difference. Tasks already running continue,
+normal or background run or worker starts a task there while another proof task runs, and the `core budget: holding`
+line ends with the load and idle share. With none running, the shortest eligible task starts
+(unknown durations last), within the existing priority class and after solo precedence. For normal priority, who asked for a task, and on which host, makes no difference. Tasks already running continue,
 and posted jobs stay open for other hosts. The load lags behind tasks that just started; the core budget
 covers them.
 
@@ -589,7 +614,13 @@ capacity are skipped. Tasks waiting before admission for unlaned providers still
 toward pending lane pressure. Prices are frozen at run start and use the same all-time, all-host
 timed-green medians as `plan`. A task without a median counts as the longest known median
 across the project, or zero with no history. With no history, non-solo tasks retain declared
-order. RUN previews remain in declared order.
+order. On an overloaded host, non-solo admission instead selects the smallest known median,
+then unknown durations, breaking ties in declared order. Normal work still precedes background
+work, solo tasks still go first and alone, and saturated lanes are still skipped. This applies to
+plain runs and workers alike. After successful admission, the first non-solo start chosen by this
+rule prints `admission: overloaded host; shortest eligible task first (unknown last): <task>` once
+per run. Solo, proven and held tasks do not consume the explanation. RUN previews remain in
+declared order.
 
 `solo` is reserved and needs no declaration. Declaring it in root `lanes`, naming an undeclared lane, or
 using a limit other than a positive safe integer is a declaration error (exit 2).
@@ -1417,7 +1448,8 @@ proof post --tasks a b --wait
 
 Without a selector, `post` selects all declared tasks. `--set` and `--tasks` are alternatives;
 explicit IDs retain declaration order and repeats collapse. `--wait` may precede or follow
-the selector, as may `--fresh`. Unknown tasks/sets and invalid options exit 2.
+the selector, as may `--fresh` and `--priority normal|background`. The default class is normal;
+immediate is refused. Unknown tasks/sets and invalid options exit 2.
 
 Post requires a shared store enabled for the project, a clean tree (including untracked files),
 and HEAD contained in a remote-tracking branch. An ancestor is sufficient; no upstream is
@@ -1547,7 +1579,16 @@ proof work --once
 ```
 
 `work` takes ordinary jobs only; `work --fresh` takes fresh jobs only. `--fresh` and `--once`
-may appear in either order, once each. To drain fresh jobs after posting them:
+may appear in either order, once each. Each job's posted class controls admission on this
+host; `work` takes no priority flag. To post background jobs, then drain them in the worker
+checkout:
+
+```sh
+proof post --priority background
+proof work --once
+```
+
+To drain fresh jobs after posting them:
 
 ```sh
 proof work --fresh --once
@@ -1583,30 +1624,49 @@ the migrated store. Doctor's local
 SQLite diagnostics are unchanged when no shared store is configured.
 
 The checkout must be clean, including staged and untracked files. Missing, excluded or
-unreachable sharing refuses startup with exit 2 before claiming. Work lists open jobs of one
-eligible commit, earliest posting first, scoped to the project and this host's declared
-platform. Listing assigns no token. After checkout and preparation it gives that fixed roster
-to the ordinary run loop. Each task reserves cores through the host budget, then atomically
-claims its own job under the project lock. Capacity uses `PROOF_CPUS` or the ordinary host
-default; current history and provider costs determine prices as for `run`. Posted prices,
-including legacy NULLs, do not size admission in this version. Post still writes them for
-0.52 workers. An empty core ledger admits one oversized task.
+unreachable sharing refuses startup with exit 2 before claiming. Work lists all open jobs
+scoped to the project, kind and this host's declared platform. Listing assigns no token.
+Selection prefers normal jobs over background; background counts as normal ten minutes after
+posting. Within that class it chooses the oldest commit with a fitting job, otherwise the
+oldest commit, breaking posting-time ties by numeric job ID. A commit's age comes from its
+oldest eligible job in the preferred class; its full eligible list shares providers.
+
+Posted core, peak-memory and container needs guide placement using the resource owners'
+pruned snapshots, including overload. NULL dimensions are unconstrained. An empty core ledger
+admits one oversized task; oversized container demand clamps to the existing limit and waits
+for exclusive capacity. Published `no_room` is diagnostic only. See the
+[posted needs definition](store.md#shared-job-registry) for the stored memory figures and accepting-host calculation.
+After preparation each task reserves room using current history and provider costs, then
+atomically claims its own job under the project lock. Capacity uses `PROOF_CPUS` or the
+ordinary host default; posted estimates never size the actual reservation.
+
+A job posted over ten minutes ago wins oldest-first ahead of fit. Its selecting worker takes
+nothing else until it starts or is no longer open, retaining its core turn and using the
+container owner's waiting line. The empty-ledger and oversized-container rules allow it alone.
 
 Jobs waiting for room stay open for another worker. When a short task finishes, freed cores
 can start another without waiting for a long sibling. If another worker takes a listed job
-before its claim, work returns its cores and drops it without a task, provider, result or
-exit-code change. Once a run cannot reach the shared store it claims no more jobs, because
+before reservation, a batched eligibility refresh drops it without reserving room or
+losing the worker's waiter turn. This read runs at most every 250 ms, with a fresh first pass.
+A takeover after that read is still resolved by the atomic claim: work returns its cores and
+drops it without a task, provider, result or exit-code change. Once a run cannot reach the shared store it claims no more jobs, because
 their results could not be published; if a claim met the outage, it prints
 `claim unavailable; this run claims no more jobs: <message>`. Running jobs finish, and work lists
 the remaining jobs again with a new connection. During an unlaned provider's startup, only the job that initiated it is
 held; other dependents stay open until startup settles. This includes laned tasks needing an
 unlaned provider. Providers start only for held jobs.
 
-One checkout serves one commit: jobs of another commit wait until this run ends. Work lists
-the same commit again before taking the next earliest eligible commit. Jobs from a later
-`post` during a run wait for that run to end; they do not join its provider lifetime. One
-`post` publishes all its jobs in one transaction, so a waiting worker lists all of them or
-none. Each completed job is finished or returned immediately while siblings continue.
+One checkout serves one commit. Running jobs or provider startup keep that checkout. With
+nothing running and no listed job fitting current execution needs, the worker reconsiders
+open jobs every 250 ms. If selection still chooses this commit, the run retains its turn and
+holding diagnostic. Admission can also end an idle run to return provider memory that would
+block the work it waits for. If selection chooses another commit, pending jobs stay open and providers stop before
+the switch. An old-job intent keeps waiting instead of yielding. A draining worker never
+lists again after giving its list back and exits after held work finishes.
+
+Jobs from a later `post` do not join a running list's provider lifetime. One `post` publishes
+all its jobs in one transaction, so a waiting worker lists all of them or none. Each completed
+job is finished or returned immediately while siblings continue.
 Every claimed job has its own identity. Work renews held claims every 20 seconds during
 execution, provider teardown and reporting. After 90 seconds without renewal, a claim is open
 again to another worker. The third lapse finishes the job `incomplete`, naming the last claimant's host;

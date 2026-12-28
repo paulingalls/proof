@@ -438,7 +438,31 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   waiter places unchanged. Container reservations and within-run solo ordering still apply.
   The first line names immediate. Unknown priorities, immediate with `--offer`, and priority
   on `post` exit 2; the queue has no immediate class. Commit hooks should last at most
-  60 seconds and mostly skip proven tasks. Background priority belongs to a later sprint.
+  60 seconds and mostly skip proven tasks.
+  **Amendment, Paul, 2026-12-28 — background local work:** "we should make nightlies probably
+  a lower priority vs wait on/live runs". `run --priority background` and
+  `work --priority normal|background` select local admission; workers default to normal and
+  refuse immediate. Normal core waiters pass background waiters; normal waiting container
+  reservations pass background waiting reservations, never held ones. Running tasks continue.
+  Arrival order holds within a class. After ten minutes from its first request, a background
+  waiter joins the end of the normal line, ahead of later arrivals. Retries do not reset age.
+  Workers never queue for container memory, so that line's promotion applies to local runs.
+  `--fresh` implies no class. Background run and hold lines name the class and that it is behind
+  normal work. With room for everything neither class waits. Background with `--offer` or on
+  `post` exits 2 until posted-job priority ships; the offered nightly script stays normal.
+  **Amendment, Paul, 2026-12-28 — posted class and needs:** "we should make nightlies probably
+  a lower priority vs wait on/live runs"; "good plan" for promotion by a normal post.
+  Posted-job priority now ships, superseding the temporary post/offer restrictions and worker
+  flag above. Post and offer accept normal (default) or background; immediate stays refused.
+  Each job stores nullable class, expected median seconds, measured peak GB plus its own
+  container GB, and container GB for itself plus one instance of each needed provider.
+  Missing figures are unknown. One calculation serves both posters. Older rows run as normal
+  with unknown needs; older workers continue to list and claim. A normal post or offer promotes
+  a shared unclaimed background job atomically; nothing demotes it and a claimed job keeps its
+  class. Each candidate uses its own class in the accepting host's core and container lines,
+  with one budget, reservation and provider lifetime per worker run. A background candidate
+  ranks as normal ten minutes after posting. Held reservations stay held. Delete the unreleased
+  work priority flag: it decides no job's class. The offered nightly now passes background.
   **Amendment, Paul, 2026-12-27 — claim sizing:** a worker claims only the jobs its host
   has room to start. The poster stores each job's existing budget price using the committed
   declarations and history available at posting, including needed providers.
@@ -462,6 +486,32 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   ordinary execution still controls admission. Scan fitting jobs within the earliest eligible
   commit and wait there if none fits, without bypassing it for another commit. `--once`
   waits for room while eligible jobs remain.
+
+  **Amendment, Paul, 2026-12-28 — work that fits:** "I don't remember talking about
+  batches, lets just be smart about how we schedule things ... scheduling them each as
+  their own proof job". This supersedes the fixed-roster/prepared-commit preference and
+  ignoring posted estimates in the 2026-12-27 claiming-per-job amendment above. Choose
+  among open eligible jobs: normal before background (background counts as normal after
+  ten minutes), then the oldest commit having a job that fits, otherwise the oldest commit.
+  Fit uses the core budget's own pruned snapshot rule, including overload and admitting one
+  oversized job on an empty ledger, and the existing container capacity owner. Unknown
+  dimensions are unconstrained. Posted needs guide placement; current history and provider
+  costs still control admission.
+  **Amendment, Paul, 2026-12-28 — a job is judged by what the accepting host will claim:**
+  approved. The row carries the measured peak GB and the task's own container GB apart, replacing
+  the combined peak above; each host adds the containers by its own rule, on Linux only, through
+  the function its budget uses. A Mac no longer passes over a job it has room for.
+  A job older than ten minutes wins oldest-first ahead of fit on a host that can run it
+  alone under those same oversized rules. Its worker takes nothing else until it starts
+  or ceases to be open, retaining its turns in the core and container lines.
+  Keep the checkout and providers while a job runs or a listed job fits. When idle with
+  none fitting, reconsider open jobs at most every quarter second; yield for a different
+  commit, otherwise retain the run and its waiter turn. Provider teardown finishes before
+  switching. Refresh eligibility in one batch before reservation attempts, at most every
+  quarter second, with a fresh first pass; already-taken jobs cost no room or waiter turn.
+  The conditional claim remains the authority for a takeover after that read. Published
+  `no_room` is measured over a quarter second and is diagnostic only. A draining worker
+  claims nothing more, does not list again after yielding, and exits after held jobs finish.
 
   **Amendment, lead slate review, 2026-12-27 — checkout preparation:** root-only
   `worker: {setup: <command>, inputs: [<patterns>]}` prepares a claimed commit before

@@ -1,8 +1,8 @@
 import { hostname } from 'node:os';
 import { storeConfig } from './config';
-import { taskPrices } from './core-budget';
 import { heldClaims } from './held-claims';
 import { logPublicKey } from './job-logs';
+import { jobNeeds } from './job-needs';
 import { type Job, type JobKind, Jobs } from './jobs';
 import { key } from './key';
 import type { currentTree, decide } from './plan';
@@ -11,7 +11,7 @@ import { UnreachableStore } from './postgres';
 import type { ClaimSource, Observation } from './run-admission';
 import type { TaskResult } from './run-task';
 import { shareGenerated } from './shared-generation';
-import { localDay, type Store } from './store';
+import type { Store } from './store';
 
 export async function prepareOffer(
   view: ReturnType<typeof currentTree>,
@@ -20,6 +20,7 @@ export async function prepareOffer(
   refresh: () => ReturnType<typeof currentTree>,
   cancelled: () => boolean,
   fresh: boolean,
+  priority: 'normal' | 'background',
 ) {
   const kind: JobKind = fresh ? 'fresh' : 'ordinary';
   const { commit, problem } = postingHead();
@@ -49,10 +50,10 @@ export async function prepareOffer(
       reason: fresh ? undefined : decision.rerunReason,
     });
   }
-  const today = localDay();
-  const prices = taskPrices(
-    (await store.history(view.project, today, today, { tasks: eligible.map(({ task }) => task) }))
-      .results,
+  const needs = await jobNeeds(
+    store,
+    view.project,
+    eligible.map(({ task }) => task),
     view.tasks,
     view.providers,
   );
@@ -72,7 +73,7 @@ export async function prepareOffer(
       view.project,
       commit,
       hostname(),
-      eligible.map((task) => ({ ...task, price: prices.get(task.task) })),
+      eligible.map((task) => ({ ...task, ...needs.get(task.task), class: priority })),
       logPublicKey(),
       kind,
       view.generatedIdentity,

@@ -29,9 +29,7 @@ export async function flakes(args: string[]) {
   } catch (error) {
     try {
       await store.close();
-    } catch {
-      /* Preserve the report failure. */
-    }
+    } catch {}
     throw error;
   } finally {
     await store.close();

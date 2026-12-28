@@ -1,4 +1,4 @@
-// One task per slow test file, so a red or an edited support file reruns only what it touches.
+// Keep slow files independently provable; platform-sensitive placement needs both hosts.
 import { join } from 'node:path';
 
 const out = process.env.PROOF_DECLARATIONS;
@@ -24,15 +24,15 @@ const bothPlatforms = ['jobs', 'linux-unreaped', 'orphan', 'task-cores', 'task-m
 // them for any edit. test-fast, lint and typecheck still rerun for every file, and the fresh run
 // executes everything. When a slow test catches what a file's tests here missed, add it.
 const represents: Record<string, string> = {
-  admission: 'admission task-cores',
+  admission: 'overload-order admission task-cores work-room job-needs',
   'blob-pool': 'sandbox-pool sandbox-memory',
   check: 'declarations',
   cli: 'sets jobs',
-  'container-memory': 'container-memory',
+  'container-memory': 'work-fit background-runs container-memory work-room job-needs',
   config: 'postgres host-workers',
   'host-load': 'work-load',
   'core-budget':
-    'immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room',
+    'overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
   declarations: 'container-memory declarations generate lanes providers sets unkeyed',
   dimensions: 'dimensions',
   doctor: 'doctor workers work-load',
@@ -51,7 +51,10 @@ const represents: Record<string, string> = {
   imports: 'imports import-types workspaces closure-manifests',
   invalidate: 'flakes',
   'job-logs': 'job-logs offer offer-recovery',
-  jobs: 'workers work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips',
+  'job-choice': 'work-fit',
+  'job-needs': 'job-needs offer offer-fresh',
+  'jobs-schema': 'job-needs workers work post offer store-round-trips',
+  jobs: 'work-fit job-needs workers work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips',
   'key-parts': 'version-key closure-manifests why unkeyed',
   key: 'generated-input version-key imports',
   lanes: 'lanes lane-providers',
@@ -60,7 +63,7 @@ const represents: Record<string, string> = {
   maestro: 'maestro',
   memory: 'sandbox-memory',
   plan: 'since contested plan-links sets store-round-trips',
-  post: 'workers work-load post job-logs rerun-red work-fresh offer offer-recovery store-round-trips',
+  post: 'job-needs workers work-load post job-logs rerun-red work-fresh offer offer-recovery store-round-trips',
   postgres: 'postgres doctor replica',
   'process-signal': 'orphan interrupt host-workers',
   'process-table-linux': 'linux linux-unreaped',
@@ -72,13 +75,14 @@ const represents: Record<string, string> = {
   python: 'python-imports',
   record: 'contested',
   'run-admission':
-    'immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room work-load work-drain offer offer-recovery',
+    'overload-order work-fit immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room job-needs work-load work-drain offer offer-recovery',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
-  'run-options': 'immediate-runs jobs sets offer offer-recovery',
+  'run-options':
+    'background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
   'run-process': 'interrupt jobs-interrupt orphan reap task-memory timeout',
   'run-task':
     'contested delivered job-logs rerun-red fresh-run provider-wait strict-inputs offer offer-recovery',
-  run: 'immediate-runs contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips',
+  run: 'job-needs work-room background-runs immediate-runs contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips',
   sandbox: 'sandbox sandbox-cleanup sandbox-pool workspace-sandbox symlinked-links delivered',
   scan: 'imports import-types',
   scratch: 'provider-records reap sandbox-cleanup',
@@ -90,11 +94,11 @@ const represents: Record<string, string> = {
   store: 'contested replica fresh-run stats store-list offer offer-recovery',
   'task-memory': 'task-memory',
   'task-options': 'container-memory declarations jobs',
-  timing: 'provider-times task-cores work-room',
+  timing: 'provider-times provider-cores task-cores work-room',
   unkeyed: 'unkeyed super-only',
   why: 'why why-postgres',
   'worker-setup': 'work-setup',
-  work: 'work-load work work-setup work-recovery work-fresh work-room work-drain workers',
+  work: 'work-fit background-runs work-load work work-setup work-recovery work-fresh work-room work-drain workers job-needs container-memory',
   workspaces: 'workspaces workspace-sandbox',
   'yaml-keys': 'declarations host-workers',
 };
@@ -112,8 +116,9 @@ const tasks: Record<string, unknown> = {};
 for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()) {
   const name = file.slice('test/'.length, -'.slow.test.ts'.length);
   const text = await Bun.file(file).text();
-  const mac = macCases.test(text) || bothPlatforms.includes(name);
-  tasks[`slow:${name}`] = {
+  const split = name === 'work-fit';
+  const mac = split || macCases.test(text) || bothPlatforms.includes(name);
+  const declaration = {
     run: `scripts/guarded --timeout 600 --max-gb 8 -- bun test --timeout=60000 ${file}`,
     links: ['node_modules'],
     keyed: keyed.get(name) ?? [],
@@ -128,7 +133,15 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
     ],
     sets: ['merge'],
     platforms: mac ? ['darwin'] : ['darwin', 'linux'],
+    ...(split ? { dimensions: ['work-fit-mac'] } : {}),
   };
+  tasks[`slow:${name}`] = declaration;
+  if (split)
+    tasks[`slow:${name}-linux`] = {
+      ...declaration,
+      platforms: ['linux'],
+      dimensions: ['work-fit-linux'],
+    };
 }
 for (const name of [...Object.keys(reads), ...bothPlatforms, ...keyed.keys()])
   if (!tasks[`slow:${name}`]) throw new Error(`no slow test file for '${name}'`);

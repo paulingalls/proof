@@ -1,7 +1,6 @@
 import { type Admissions, admission } from './admission';
 import type { ContainerMemory } from './container-memory';
-import type { CoreBudget } from './core-budget';
-import { key } from './key';
+import type { CoreBudget, RunPriority } from './core-budget';
 import type { Lanes } from './lanes';
 import type { currentTree } from './plan';
 import type { Providers } from './providers';
@@ -17,7 +16,12 @@ export type Observation =
 export interface ClaimSource {
   observe?: () => Promise<Observation[]>;
   worker?: boolean;
-  /** Set when a worker is to finish what it holds and start nothing else. */
+  exclusive?: () => string | undefined;
+  refresh?: (
+    ids: string[],
+    reconsider: boolean,
+  ) => Promise<{ open: string[]; yielded: boolean } | { unavailable: string }>;
+  priority?: (id: string) => RunPriority;
   draining?: () => boolean;
   posted?: (id: string) => boolean;
   claim(
@@ -42,7 +46,6 @@ export async function dispatch({
   providers,
   processes,
   view,
-  expectedKeys,
   startProvider,
   execute,
   fail,
@@ -64,7 +67,6 @@ export async function dispatch({
   providers: Providers;
   processes: RunProcesses;
   view: () => ReturnType<typeof currentTree>;
-  expectedKeys?: Map<string, string>;
   startProvider: Providers['start'];
   execute: (index: number, id: string, lane?: string, rerunReason?: string) => Promise<void>;
   source?: ClaimSource;
@@ -80,6 +82,8 @@ export async function dispatch({
   let starting: Promise<void> | undefined;
   const watched = new Map<string, Candidate>();
   let soloReportedAt = -Infinity;
+  let refreshedAt = -Infinity;
+  let shortestReported = false;
   while (pending.length || active.size || starting || watched.size) {
     admissions.listen();
     budget.pass();
@@ -110,7 +114,7 @@ export async function dispatch({
         await demandChanged?.(new Set(watched.keys()));
       }
       processes.memory.check();
-      held = admissions.resumeReady(processes.cancelled);
+      held = admissions.resumeReady(processes.cancelled, source?.priority);
     } catch (error) {
       fail(error);
     }
@@ -121,6 +125,34 @@ export async function dispatch({
     let gated = false;
     const excluded = new Set<string>();
     try {
+      if (source?.refresh && pending.length && performance.now() - refreshedAt >= 250) {
+        const idle = !active.size && !starting;
+        let reconsider = false;
+        if (idle && !source.exclusive?.()) {
+          const usage = budget.placement();
+          const containerRoom = containers.fitting(pending.map(({ id }) => id));
+          reconsider = !pending.some(({ id }) => budget.fits(id, usage) && containerRoom.has(id));
+        }
+        const current = await source.refresh(
+          pending.map(({ id }) => id),
+          reconsider,
+        );
+        refreshedAt = performance.now();
+        if ('unavailable' in current) {
+          console.error(`claim unavailable; this run claims no more jobs: ${current.unavailable}`);
+          for (const { id } of pending.splice(0)) dropped(id);
+        } else {
+          const open = new Set(current.open);
+          for (let at = pending.length - 1; at >= 0; at--) {
+            const entry = pending[at] as Candidate;
+            if (current.yielded || source.draining?.() || !open.has(entry.id)) {
+              pending.splice(at, 1);
+              dropped(entry.id);
+            }
+          }
+        }
+      }
+      const overloaded = budget.overloaded();
       while (
         pending.length &&
         jobCount() < jobs &&
@@ -128,15 +160,34 @@ export async function dispatch({
         !(source?.worker && processes.cancelled) &&
         !(processes.interrupted && !providers.live())
       ) {
-        const next = admission(
-          pending,
+        const exclusive = source?.exclusive?.();
+        const eligible = exclusive ? pending.filter(({ id }) => id === exclusive) : pending;
+        const normal = eligible.filter(({ id }) => source?.priority?.(id) !== 'background');
+        const preferred = admission(
+          normal,
           [...active.values()],
           jobs,
           lanes,
           prices,
           longest,
           excluded,
+          overloaded,
         );
+        const next =
+          preferred < 0
+            ? ((at) => (at < 0 ? -1 : pending.indexOf(eligible[at] as Candidate)))(
+                admission(
+                  eligible,
+                  [...active.values()],
+                  jobs,
+                  lanes,
+                  prices,
+                  longest,
+                  excluded,
+                  overloaded,
+                ),
+              )
+            : pending.indexOf(normal[preferred] as Candidate);
         if (next < 0) break;
         const candidate = pending[next] as (typeof pending)[number];
         const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
@@ -145,20 +196,25 @@ export async function dispatch({
           let room = !soloElsewhere;
           // Asked before memory is reserved: an overloaded host can hold a task for minutes. The
           // claim is kept, since giving it back would cost the run its place in line.
-          if (room && containers.declares(candidate.id) && budget.overloaded())
-            room = budget.claim(candidate.id);
+          if (room && containers.declares(candidate.id) && overloaded)
+            room = budget.claim(candidate.id, source?.priority?.(candidate.id));
           if (soloElsewhere && performance.now() - soloReportedAt >= 60_000) {
             console.log('work: no room; a solo task is running on this host');
             soloReportedAt = performance.now();
           }
           if (
             !room ||
-            !containers.admit(candidate.id, {
-              waiting: pending
-                .map(({ id }) => id)
-                .filter((id) => preview.get(id)?.startsWith('RUN ')),
-              active: [...active.values()].map(({ id }) => id),
-            })
+            !containers.admit(
+              candidate.id,
+              {
+                waiting: pending
+                  .map(({ id }) => id)
+                  .filter((id) => preview.get(id)?.startsWith('RUN ')),
+                active: [...active.values()].map(({ id }) => id),
+              },
+              source?.priority?.(candidate.id),
+              exclusive === candidate.id,
+            )
           ) {
             gated = true;
             excluded.add(candidate.id);
@@ -166,7 +222,7 @@ export async function dispatch({
             // The run holding the memory may be waiting for this host's solo turn.
             if (!active.size) budget.solo(false);
             // Memory kept for jobs that cannot start would hold up the run they wait for.
-            if (source?.worker && !active.size && containers.holding) {
+            if (source?.worker && !exclusive && !active.size && containers.holding) {
               for (const { id } of pending.splice(0)) dropped(id);
               break;
             }
@@ -203,12 +259,7 @@ export async function dispatch({
           const waiting = task.needs?.find(
             (name) => providers.lane(name) === undefined && !providers.settled(name),
           );
-          const expected = expectedKeys?.get(candidate.id);
-          const matchesPosted =
-            expected === undefined ||
-            (!view().declaration &&
-              key(candidate.id, task, view().tree, view().dirty).key === expected);
-          if (waiting !== undefined && matchesPosted) {
+          if (waiting !== undefined) {
             excluded.add(candidate.id);
             budget.release(candidate.id);
             if (!starting && !providers.startingUnlaned()) {
@@ -229,7 +280,11 @@ export async function dispatch({
             continue;
           }
         }
-        if (!proven && !processes.cancelled && !budget.claim(candidate.id)) {
+        if (
+          !proven &&
+          !processes.cancelled &&
+          !budget.claim(candidate.id, source?.priority?.(candidate.id))
+        ) {
           gated = true;
           excluded.add(candidate.id);
           continue;
@@ -273,6 +328,18 @@ export async function dispatch({
         }
         pending.splice(next, 1);
         if (!proven) containers.started(entry.id);
+        if (
+          !proven &&
+          !processes.cancelled &&
+          overloaded &&
+          entry.lane !== 'solo' &&
+          !shortestReported
+        ) {
+          console.log(
+            `admission: overloaded host; shortest eligible task first (unknown last): ${entry.id}`,
+          );
+          shortestReported = true;
+        }
         running.done = execute(entry.index, entry.id, entry.lane, rerunReason).finally(() => {
           active.delete(entry.index);
           notify();
