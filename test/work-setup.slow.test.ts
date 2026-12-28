@@ -183,7 +183,9 @@ YAML
     const control = join(f.source.path, '.git');
     f.poster.commit({
       'proof.yaml': document(
-        { setup: `touch '${control}/setup-ready'; sleep 100`, inputs: ['dependency'] },
+        // exec: a signal sent as the marker appears would otherwise race the shell's fork of
+        // sleep, and a member the group signal missed keeps the run draining for 100 s.
+        { setup: `touch '${control}/setup-ready'; exec sleep 100`, inputs: ['dependency'] },
         { tasks: { a: task(`touch '${control}/task-ran'`) } },
       ),
     });
