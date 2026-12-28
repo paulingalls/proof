@@ -43,6 +43,7 @@ type Context = {
   staged: boolean;
   parent?: string;
   startProvider: Providers['start'];
+  heldSeconds: () => number | null;
   store: Store;
   summary: string[];
   preview: Map<string, string>;
@@ -73,6 +74,7 @@ export async function runTask(
     staged,
     parent,
     startProvider,
+    heldSeconds,
     store,
     summary,
     preview,
@@ -255,7 +257,12 @@ export async function runTask(
           }
         }
       }
-      const { outcome, unbuilt, log } = result;
+      const { outcome, unbuilt } = result;
+      const held = heldSeconds();
+      const suffix = held !== null && held > 0 ? `; held ${held.toFixed(1)}s` : '';
+      const log = /; cores [0-9.]+/.test(result.log)
+        ? result.log.replace(/; cores [0-9.]+/, `$&${suffix}`)
+        : suffix + result.log;
       if (outcome !== 'green') fail();
       const after = refresh();
       let unpublished = input.reason;
@@ -305,6 +312,7 @@ export async function runTask(
             fresh ? 'super' : 'ordinary',
             decision.rerunReason,
             recorded.cpuSeconds,
+            recorded === flake ? null : held,
           );
           sharing = stored.sharing;
           if (stored.deletedLocal) summary.push(`deleted proof local ${id} ${current.key}`);

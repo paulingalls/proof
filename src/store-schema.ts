@@ -21,6 +21,7 @@ export async function initialize(backend: Backend) {
     for (const [name, type] of [
       ['rerun_reason', 'TEXT'],
       ['cpu_seconds', 'DOUBLE PRECISION'],
+      ['held_seconds', 'DOUBLE PRECISION'],
     ]) {
       const column = await query(
         backend.remote

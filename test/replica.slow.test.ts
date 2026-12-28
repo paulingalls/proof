@@ -70,12 +70,17 @@ test('online record and run survive an outage without importing another machineâ
   expect(clone.cli(['plan'], b).out.match(/^PROVEN /gm)).toHaveLength(2);
   expect(
     rows(
-      'SELECT task, outcome, host, "commit", finished_at, seconds, cpu_seconds FROM results ORDER BY id',
+      'SELECT task, outcome, host, "commit", finished_at, seconds, cpu_seconds, held_seconds FROM results ORDER BY id',
     ),
   ).toEqual(
-    await sql`SELECT task, outcome, host, "commit", finished_at, seconds, cpu_seconds FROM results ORDER BY id`,
+    await sql`SELECT task, outcome, host, "commit", finished_at, seconds, cpu_seconds, held_seconds FROM results ORDER BY id`,
   );
-  const [check] = await sql`SELECT seconds, cpu_seconds FROM results WHERE task = 'check'`;
+  const [check] =
+    await sql`SELECT seconds, cpu_seconds, held_seconds FROM results WHERE task = 'check'`;
+  expect(check.held_seconds).toBe(0);
+  expect(await sql`SELECT held_seconds FROM results WHERE task = 'lint'`).toEqual([
+    { held_seconds: null },
+  ]);
   expect(typeof check.cpu_seconds).toBe('number');
   expect(Number.isFinite(check.cpu_seconds)).toBe(true);
   expect(check.cpu_seconds).toBeGreaterThanOrEqual(0);
