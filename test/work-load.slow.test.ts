@@ -15,7 +15,7 @@ afterAll(async () => {
 
 const lines = (text: string) => text.match(/work: no room; .*/g) ?? [];
 
-test('an overloaded host starts one task at a time, whoever asked, until its CPU has room', async () => {
+test('an overloaded host starts one normal-priority task at a time until its CPU has room', async () => {
   const host = loaded();
   const ids = ['a', 'b', 'own', 'other'];
   const f = await setup(

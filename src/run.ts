@@ -25,6 +25,7 @@ export async function run(args: string[]) {
 }
 
 export async function executeRun({
+  priority,
   offer,
   strictInputs,
   mode,
@@ -140,8 +141,10 @@ export async function executeRun({
   const providerMismatches = new Map<string, string>();
   try {
     await recoverProviders(processes, selected.project, process.cwd());
-    budget = new CoreBudget(capacity);
-    console.log(`run: ${ids.length} tasks, jobs ${jobs}`);
+    budget = new CoreBudget(capacity, priority);
+    console.log(
+      `run: ${ids.length} tasks, jobs ${jobs}${priority === 'normal' ? '' : `; priority ${priority}`}`,
+    );
     const preview = new Map<string, string>();
     const decisions = new Map<string, Awaited<ReturnType<typeof decide>>>();
     const initial = selected;

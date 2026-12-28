@@ -21,7 +21,7 @@ proof post [--set <name> | --tasks <id> ...] [--wait]  ask workers to run unprov
 proof plan [--since <ref>] [--set <name>] [--json]  what must run, and why
 proof why <task>            current key parts and changes since the newest proof
 proof status --ref <ref> [--set <name>] [--json]  proof state at a committed ref
-proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer]  run tasks and record each result
+proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal]  run tasks and record each result
 proof record <task> --outcome green|red|incomplete [--seconds N]
 proof invalidate --task <t> [--key k | --all]  delete proofs with a manual audit
 proof flakes [--since Nd]    tasks ranked by ordinary contradictions
@@ -123,7 +123,7 @@ SIGINT/SIGTERM drain local tasks and providers, stop renewal, and return only th
 when the store is healthy; jobs remain posted. The exit codes are 130/143. During an outage,
 claims remain for lease expiry and the same signal status wins. Remote red/incomplete outcomes
 exit 1 as local ones do, and repeat after the run as `<outcome> <task>; ran on <host>; job <id>`.
-`--offer` with `--staged` or `--strict-inputs`, or a duplicate `--offer`, is a usage error
+`--offer` with `--staged`, `--strict-inputs` or `--priority immediate`, or a duplicate `--offer`, is a usage error
 (exit 2). With `--since <ref>` only the tasks it would run are posted; UNREACHED ones are not.
 
 `proof run --fresh --offer` is a shared nightly: every selected task executes, proven or not.
@@ -144,17 +144,37 @@ shared budget. At most N task commands run concurrently with `--jobs N`. A `solo
 `--jobs 1` preserves serial execution and live output.
 `--jobs` accepts a positive safe integer. The mode (`--fresh`, `--staged` or `--since <ref>`),
 `--strict-inputs`, `--jobs N` and `--set <name>` may appear in any order.
-`--tasks <id> ...` consumes the remaining task IDs and must come last; `--strict-inputs`
-is also accepted after it. Repeated flags, conflicting modes, both selectors, missing values
+`--tasks <id> ...` consumes the remaining task IDs and must come last;
+`--strict-inputs`, `--offer` and `--priority` are also accepted after it. Repeated flags, conflicting modes, both selectors, missing values
 and unknown arguments exit 2 with usage. For example, with a declared `commit` set:
 
 ```sh
 proof run --fresh --set commit --jobs 1
 ```
 
-Every run, including `--jobs 1`, shares an atomic core budget with runs using the same
-state directory. A task's estimated price is its all-time p90 cores from timed green
-results across hosts, with one core for missing history and a minimum of 0.1 cores,
+`--priority immediate|normal` selects local admission. The default is `normal`, except
+`--staged` defaults to `immediate`. An explicit value overrides that default:
+
+```sh
+proof run --staged
+proof run --priority immediate --tasks lint
+proof run --staged --priority normal
+```
+
+Immediate tasks enter the host ledger at once, without waiting for overload, claimed cores,
+task memory or earlier waiting runs. They join no waiter line and leave other runs' order
+unchanged. Their ordinary core and memory claims remain visible until cleanup, so normal
+runs count this ambient load. The first line appends `; priority immediate`. Jobs, lanes
+and `lane: solo` still apply inside the run. Declared containers still reserve memory;
+a commit hook starting containers is outside the intent of checks lasting at most 60 seconds.
+Proven tasks claim nothing and sample no host load. Unknown values (including `background`
+and numbers), missing values and duplicate flags exit 2 naming `immediate|normal`.
+`--priority immediate` with `--offer`, and every `--priority` on `post`, also exit 2:
+immediate work runs locally; the job queue has no immediate class.
+
+Every run, including `--jobs 1`, records claims in an atomic core budget with runs using the same
+state directory. The admission rules below apply to normal priority. A task's estimated price
+is its all-time p90 cores from timed green results across hosts, with one core for missing history and a minimum of 0.1 cores,
 plus the declared `cores` of every provider it needs, each added once. Provider `cores`
 is optional and accepts positive finite numbers, including fractions. A provider shared by
 tasks running at once declares each task's share. Without `cores`, its added cost is zero.
@@ -197,9 +217,9 @@ This budget estimates proof task demand; it does not measure unrelated host work
 work inside Docker; provider declarations supply the costs outside task process trees.
 A host is overloaded while its one-minute load is at or above `PROOF_MAX_LOAD` per CPU (default 1.5; a
 positive decimal number, else exit 2) and under 10% of its CPU was idle over the last seconds. Then no
-run or worker starts a task there while another proof task runs, and the `core budget: holding`
+normal-priority run or worker starts a task there while another proof task runs, and the `core budget: holding`
 line ends with the load and idle share. With none running, the first in line starts, so nothing waits
-forever. Who asked for a task, and on which host, makes no difference. Tasks already running continue,
+forever. For normal priority, who asked for a task, and on which host, makes no difference. Tasks already running continue,
 and posted jobs stay open for other hosts. The load lags behind tasks that just started; the core budget
 covers them.
 
@@ -217,7 +237,9 @@ reporting; provider starts and PROVEN skips do not.
 Each pass over the waiting tasks reads the ledger once and asks again only for a task that
 reading leaves room for. A ledger that another process keeps locked holds the task, with
 `; <file> is locked` in place of the claimed cores. Recording a started or finished task
-retries a locked ledger for about a minute, then fails the run by file and operation.
+retries a locked ledger for about a minute, then fails the run by file and operation. Immediate
+admission uses that same bounded write retry, fails loudly if it cannot record the claim,
+and prints no budget holding line.
 
 A task's held time is wall time from its first refused core claim to admission, summed
 over reacquisitions after provider waits. Jobs and lanes before the first refusal and
@@ -700,7 +722,8 @@ records that task incomplete and finishes the remaining tasks. A sandbox that ca
 adds a warning naming the task and the path left behind to the summary; it preserves
 task outcomes, earlier errors and the task-derived exit status, and other tasks continue.
 
-`proof run --staged` captures the index once. Declarations, includes, task selection, keys,
+`proof run --staged` captures the index once and defaults to immediate priority. Use
+`proof run --staged --priority normal` to wait for ordinary host admission. Declarations, includes, task selection, keys,
 workspace resolution and sandbox inputs all use that snapshot. Unstaged and untracked files
 neither enter the sandbox nor block publication, with one exception: a provider runs in the
 checkout and can see unstaged bytes, so a task with `needs` publishes nothing when a selected

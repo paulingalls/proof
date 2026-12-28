@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.70.0
+
+- Commit checks (`run --staged`) default to immediate admission: host overload, claimed cores,
+  task memory and waiting runs no longer hold them. Their claims still count as ambient load,
+  and waiting runs keep their places. Container reservations still apply.
+- `run --priority immediate|normal` selects local admission explicitly; `--staged --priority normal`
+  restores ordinary turns. Immediate runs name their class on the first line. Immediate with
+  `--offer`, and priority on `post`, are refused; workers and plain runs retain normal admission.
+- On Linux a task's own `container-gb` is added to the memory it claims, because its recorded
+  peak leaves containers out. A provider's number is still not charged there: its running
+  containers lower the free memory that every start checks.
+
 ## 0.69.0
 
 - On a Mac a sandbox is cloned as one folder and corrected for the task's own files, not copied file

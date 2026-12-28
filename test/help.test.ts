@@ -28,7 +28,7 @@ const usages: Record<string, string> = {
   record: 'usage: proof record <task> --outcome green|red|incomplete [--seconds N]',
   rekey: 'usage: proof rekey [--apply]',
   lint: 'usage: proof lint',
-  run: 'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer]',
+  run: 'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal]',
   doctor: 'usage: proof doctor',
   status: 'usage: proof status --ref <ref> [--set <name>] [--json]',
   why: 'usage: proof why <task>',
@@ -87,6 +87,23 @@ for (const args of [
 ]) {
   test(`preserves usage error: ${args.join(' ')}`, () => {
     expect(repo.cli(args)).toEqual({ code: 2, out: '', err: `proof: ${usages[args[0] ?? '']}\n` });
+  });
+}
+
+for (const args of [
+  ['run', '--priority'],
+  ['run', '--priority', 'immediate', '--priority', 'normal'],
+  ...['1', 'urgent', 'background'].map((value) => ['run', '--priority', value]),
+  ['run', '--priority', 'immediate', '--offer'],
+  ['run', '--offer', '--priority', 'immediate'],
+  ['post', '--priority', 'immediate'],
+  ['post', '--tasks', 'a', '--priority', 'normal'],
+]) {
+  test(`priority error before task work: ${args.join(' ')}`, () => {
+    const result = repo.cli(args);
+    expect(result.code).toBe(2);
+    expect(result.out).toBe('');
+    expect(result.err).toBe('proof: priority applies to local run: --priority immediate|normal\n');
   });
 }
 
@@ -225,6 +242,9 @@ test('run help describes shared core admission at every job count', () => {
   expect(out).not.toContain('Above 1, host CPU');
   expect(out).toContain('PROOF_CPUS');
   expect(out).toContain('--offer');
+  expect(out).toContain('--priority immediate|normal');
+  expect(out).toContain('--staged defaults to immediate');
+  expect(out).toContain('container reservations');
   expect(out).toContain('waits for claimed tasks');
 });
 

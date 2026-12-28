@@ -1,9 +1,24 @@
 import { availableParallelism } from 'node:os';
+import type { RunPriority } from './core-budget';
 
 export const runUsage =
-  'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer]';
+  'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal]';
+
+export const priorityUsage = 'priority applies to local run: --priority immediate|normal';
 
 export function runOptions(args: string[]) {
+  let explicitPriority: RunPriority | undefined;
+  const priorityAt = args.indexOf('--priority');
+  if (priorityAt >= 0) {
+    const value = args[priorityAt + 1];
+    if (
+      args.lastIndexOf('--priority') !== priorityAt ||
+      (value !== 'immediate' && value !== 'normal')
+    )
+      throw new Error(priorityUsage);
+    explicitPriority = value;
+    args = args.toSpliced(priorityAt, 2);
+  }
   const offer = args.includes('--offer');
   if (args.filter((arg) => arg === '--offer').length > 1) throw new Error(runUsage);
   args = args.filter((arg) => arg !== '--offer');
@@ -46,8 +61,10 @@ export function runOptions(args: string[]) {
     } else throw new Error(runUsage);
   }
   if (mode === '--fresh' && rerunReason !== undefined) throw new Error(runUsage);
+  const priority = explicitPriority ?? (mode === '--staged' ? 'immediate' : 'normal');
+  if (offer && explicitPriority === 'immediate') throw new Error(priorityUsage);
   if (offer && (mode === '--staged' || strictInputs)) throw new Error(runUsage);
-  return { offer, strictInputs, mode, sinceRef, rerunReason, jobs, set, requested };
+  return { priority, offer, strictInputs, mode, sinceRef, rerunReason, jobs, set, requested };
 }
 
 export function validateRerunReason(value: string, usage: string) {

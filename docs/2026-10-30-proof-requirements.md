@@ -423,6 +423,16 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   overloaded when its load is over the maximum and under a tenth of its CPU is idle, since
   simulators raise load without using the CPU. It then starts a task only when no proof task runs
   there, so nothing waits forever.
+  **Amendment, Paul, 2026-12-28 — immediate local checks:** "commit hooks run all the time,
+  we should just let them run locally and be part of the ambient load"; "if we block commits
+  we block everything". This is the immediate exception to the one load rule above.
+  `run --priority immediate|normal` defaults to normal, except `--staged` defaults to immediate;
+  an explicit priority overrides that default. Immediate tasks start without overload, core,
+  task-memory or waiter-order holds, record their ordinary claims, and leave other runs'
+  waiter places unchanged. Container reservations and within-run solo ordering still apply.
+  The first line names immediate. Unknown priorities, immediate with `--offer`, and priority
+  on `post` exit 2; the queue has no immediate class. Commit hooks should last at most
+  60 seconds and mostly skip proven tasks. Background priority belongs to a later sprint.
   **Amendment, Paul, 2026-12-27 — claim sizing:** a worker claims only the jobs its host
   has room to start. The poster stores each job's existing budget price using the committed
   declarations and all-time history available at posting, including needed providers.
