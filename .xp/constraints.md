@@ -41,7 +41,8 @@ copy: delete it.
     one. Never read `.env*` files. No load or stress runs without asking. Check
     Docker compose project labels before touching any container.
     Every test run goes through `scripts/guarded`, never `timeout`: the
-    `test-fast`/`test-slow` scripts already do; by hand, `scripts/guarded
+    repo's proof tasks already do, and keep the proof: `bun src/cli.ts run --tasks
+    slow:<file>`, also a card's Acceptance; else `scripts/guarded
     --timeout 300 --max-gb 8 -- bun test <one file>`, one at a time. No mutation
     sweeps; one fault injection per new guard (item 6). 2026-11-29: a sweep
     under `timeout` orphaned proof runs to ~220 GB and panicked this Mac.

@@ -3,6 +3,9 @@ project: proof
 worker:
   setup: bun install --frozen-lockfile
   inputs: [package.json, bun.lock]
+generate:
+  run: bun --no-env-file scripts/generate-tasks.ts
+  inputs: [scripts/generate-tasks.ts, test/*.slow.test.ts]
 inputs:
   code:
     - src/**
@@ -35,23 +38,6 @@ tasks:
       - tsconfig.json
       - proof.yaml
     sets: [commit, push]
-  test-slow:
-    run: bun run test-slow
-    links: [node_modules]
-    inputs:
-      - scripts/**
-      - src/**
-      - test/**/*.slow.test.ts
-      - test/support/repo.ts
-      - test/support/postgres.ts
-      - test/support/jobs.ts
-      - test/support/budget.ts
-      - test/support/work.ts
-      - test/support/imports.ts
-      - package.json
-      - tsconfig.json
-      - docs/store.md
-    sets: [push]
   test-linux:
     run: bun run test-linux
     inputs:
