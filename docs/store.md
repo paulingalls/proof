@@ -361,7 +361,12 @@ finishing host/time carry the worker lifecycle. Outcome is `green`, `red` or `in
 terminal rows require finishing host and time, while open rows carry neither. Open means
 outcome is NULL, including claimed jobs. A unique partial index on project/key prevents
 concurrent posters creating a second open job. Existing rows retain their identity, commit,
-platforms and poster; terminal attempts do not prevent a later post.
+platforms, price and poster; terminal attempts do not prevent a later post.
+Opening an older registry adds nullable `price DOUBLE PRECISION` without a schema-version
+change or backfill. Post stores the ordinary core-budget price, including needed providers,
+using committed declarations and all-time shared history available then. Older writers omit
+price; workers count only NULL as the legacy one-core price. Reposting retains the original
+price even when history has changed.
 
 `post` uses the shared store directly and refuses missing/excluded configuration or failed
 initialization/proof reads instead of falling back. Its local replica still supplies the
@@ -374,12 +379,19 @@ publish proof through the existing result store.
 
 
 Workers claim a project's eligible commit batch under the existing backend's transaction
-lock, ordered by earliest posting. Nullable `claim_token` identifies each grant, including
+lock, ordered by earliest posting. Each claim uses a fresh, pruned snapshot of the host's
+existing SQLite core ledger. The earliest eligible commit's candidates are scanned in
+posting/id order; each selected price adds to the snapshot's claimed cores. The ordinary
+budget fit rule limits the grant, including admitting one oversized job to an empty ledger.
+Nonfitting jobs stay open, and a completely blocked commit is not bypassed for a later one.
+The snapshot reserves no host cores; ordinary execution still acquires its own claims.
+Nullable `claim_token` identifies each grant, including
 distinct jobs in the same batch or repeated grants on the same hostname. Finish, release
 and renewal require both the job ID and token while still open.
 Transactions end before execution starts. A release clears claim host, token, grant and renewal times;
 finishing records the per-task outcome and finishing host/time. An invocation remembers
-returned jobs so it cannot immediately reclaim them. Dimension values reset at each batch.
+returned jobs so it cannot immediately reclaim them. Consecutive grants reuse the successfully
+prepared commit in that invocation; dimension values reset per commit.
 
 Jobs use a required shared Store; execution opens its own ordinary Store so local fallback
 continues to retain results during an outage. A green result acknowledgement is insufficient:

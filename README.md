@@ -749,9 +749,12 @@ Then drain posted work:
 proof work --once
 ```
 
-It atomically takes this host's eligible jobs, one commit at a time in posting order,
-fetches that commit and leaves the checkout detached there. It uses the ordinary run path
-and publishes ordinary results/proofs. A job finishes green only with a confirmed shared
+It atomically takes a batch of this host's eligible jobs that fits its current core budget,
+one commit at a time in posting order. Posting stores the ordinary budget price, including
+needed providers; older jobs without a price count as one core. An empty budget admits one
+oversized job. The worker fetches and prepares each commit once across consecutive batches,
+leaving the checkout detached there. It uses the ordinary run path and publishes ordinary
+results/proofs. A job finishes green only with a confirmed shared
 proof; changed or unavailable keys and unshared results are returned for another worker.
 Workers renew every held claim every 20 seconds. After 90 seconds without renewal, another
 worker can take the job. Its third lapsed lease finishes `incomplete`, so `post --wait` exits 1
@@ -784,7 +787,9 @@ Without `worker`, install linked dependencies yourself; no setup runs.
 - A task that is already PROVEN at the commit posts nothing.
 
 `--once` drains eligible work and exits 0 for green, 1 for other outcomes, or 2 for an
-operational error. Omit it to wait for more jobs. See [command details](docs/commands.md#work).
+operational error. It waits when eligible jobs exist but the host has no room, reporting
+required cores and claimed/capacity once per wait. Omit it to wait for more jobs.
+See [command details](docs/commands.md#work).
 
 `proof run` defaults to the machine’s `os.availableParallelism()` concurrent tasks.
 Use `proof run --jobs 2` to set a positive safe integer limit, or `proof run --jobs 1`

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Workers claim only the jobs that fit their host's current core budget, leaving the rest
+  available to another worker. Posting stores the ordinary task-plus-provider core price;
+  older jobs without a price count as one. An empty ledger admits one oversized job.
+- `work --once` waits for room when eligible work remains, reporting required and claimed
+  cores once per wait. Consecutive grants of one commit reuse checkout and preparation,
+  and dimensions reset once per commit. Claim sizing uses a snapshot; ordinary execution
+  still controls task admission.
+
 ## 0.50.1
 
 - Incomplete tasks name the signal that ended their command in the result line and
