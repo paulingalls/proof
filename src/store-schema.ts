@@ -1,4 +1,5 @@
 import { initializeJobs } from './jobs';
+import { initializeGenerated } from './shared-generation';
 import type { Backend } from './store';
 
 export async function initialize(backend: Backend) {
@@ -70,7 +71,10 @@ export async function initialize(backend: Backend) {
       project TEXT NOT NULL, task TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL,
       PRIMARY KEY (project, task, day)
     )`);
-    if (backend.remote) await initializeJobs(query);
+    if (backend.remote) {
+      await initializeJobs(query);
+      await initializeGenerated(query);
+    }
     if (!row) await query('INSERT INTO schema_version (singleton, version) VALUES (1, 2)');
     else if (row.version === 1) await query('UPDATE schema_version SET version = 2');
     return 2;

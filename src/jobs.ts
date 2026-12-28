@@ -37,6 +37,7 @@ export type Job = {
   outcome: Outcome | null;
   finishing_host: string | null;
   finished_at: string | null;
+  generated: string | null;
 };
 
 export type Worker = {
@@ -105,6 +106,7 @@ export async function initializeJobs(query: Query) {
     claim_token: 'TEXT',
     rerun_reason: 'TEXT',
     price: 'DOUBLE PRECISION',
+    generated: 'TEXT',
     renewed_at: 'TIMESTAMPTZ',
     lease_lapses: 'INTEGER NOT NULL DEFAULT 0 CHECK (lease_lapses >= 0)',
   };
@@ -125,7 +127,7 @@ export async function initializeJobs(query: Query) {
 }
 
 const columns =
-  'id::text AS id, project, "commit", task, key, price, platforms, poster_host, posted_at, log_public_key, tail_payload, tail_created_at::text AS tail_created_at, tail_reason, tail_path, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
+  'id::text AS id, project, "commit", task, key, price, platforms, poster_host, posted_at, log_public_key, tail_payload, tail_created_at::text AS tail_created_at, tail_reason, tail_path, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at, generated';
 
 function eligibility(
   project: string,
@@ -217,6 +219,7 @@ export class Jobs {
     }[],
     publicKey?: string,
     kind: JobKind = 'ordinary',
+    generated?: string,
   ) {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       // The connection keeps their order, so ids still follow the declarations.
@@ -233,6 +236,7 @@ export class Jobs {
             rerunReason,
             price,
             publicKey,
+            generated,
           ),
         ),
       );
@@ -250,11 +254,12 @@ export class Jobs {
     rerunReason?: string,
     price?: number,
     publicKey?: string,
+    generated?: string,
   ) {
     const declared = JSON.stringify([...platforms].sort());
     const [created] = await query<StoredJob>(
-      `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price, log_public_key)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price, log_public_key, generated)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (project, key) WHERE outcome IS NULL DO NOTHING RETURNING ${columns}`,
       project,
       commit,
@@ -266,6 +271,7 @@ export class Jobs {
       rerunReason ?? null,
       price ?? null,
       publicKey ?? null,
+      generated ?? null,
     );
     if (created) return { job: decodeJob(created), created: true, reasonApplied: true };
     let [job] = await query<StoredJob>(

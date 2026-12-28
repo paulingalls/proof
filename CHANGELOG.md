@@ -1,11 +1,33 @@
 # Changelog
 
-## 0.61.2
+## 0.62.2
 
 - `post --wait` explains unclaimed platform groups each minute: which matching workers
   have no room and why, or that no live worker takes them. `doctor` shows the same reason,
   refreshed with the worker heartbeat. Ordinary and fresh workers remain separate.
 - Existing workers and posters keep working against the additive worker-reason column.
+
+## 0.62.1
+
+- `run --offer` accepts `--since <ref>` and posts only the tasks that run would execute.
+
+## 0.62.0
+
+- A worker uses the declarations its poster generated instead of generating them again. On one
+  project that took 88 s on a slower host, longer than another host needed for the whole batch.
+
+## 0.61.1
+
+- A worker claims nothing while another run on its host has a `solo` task running or more to come.
+  `solo` held only inside one run, so a worker could load a host under a task that must run alone.
+
+## 0.61.0
+
+- `run --fresh --offer` reruns a whole set, proven or not, and shares it with `work --fresh` workers:
+  one command for a nightly. What no worker takes runs here.
+  `scripts/nightly` uses it.
+- A red or incomplete that ran on another host also prints after the run, as
+  `red <task>; ran on <host>; job <id>`.
 
 ## 0.60.2
 

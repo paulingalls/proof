@@ -116,8 +116,14 @@ shared proof; changed keys leave the original posted job open for its original c
 SIGINT/SIGTERM drain local tasks and providers, stop renewal, and return only this run's claims
 when the store is healthy; jobs remain posted. The exit codes are 130/143. During an outage,
 claims remain for lease expiry and the same signal status wins. Remote red/incomplete outcomes
-exit 1 as local ones do. `--offer` with `--fresh`, `--staged`, `--since` or `--strict-inputs`, or a
-duplicate `--offer`, is a usage error (exit 2).
+exit 1 as local ones do, and repeat after the run as `<outcome> <task>; ran on <host>; job <id>`.
+`--offer` with `--staged` or `--strict-inputs`, or a duplicate `--offer`, is a usage error
+(exit 2). With `--since <ref>` only the tasks it would run are posted; UNREACHED ones are not.
+
+`proof run --fresh --offer` is a shared nightly: every selected task executes, proven or not.
+Tasks declaring `platforms` are posted as fresh jobs, which only `proof work --fresh` takes; the
+rest, and whatever no fresh worker claims, run here. A fresh job already open for the same content
+is joined. An ordinary job never stands in for a fresh one.
 
 `proof run` defaults to `os.availableParallelism()` concurrent tasks on this machine.
 `proof run --jobs 2` overrides that limit to two; resource lane limits still apply within it.
@@ -182,6 +188,12 @@ already runs continue, and the open job stays available to other hosts. It print
 `work: no room; load <n> on <C> CPUs; maximum <m> per CPU`, repeated about once a minute.
 After five minutes without room it claims one job anyway, so a job no other host can run
 still finishes. The load lags behind tasks that just started; the core budget covers them.
+
+While another run on the host sharing its state directory has a `solo` task running, or more to
+come after one, a worker claims nothing, its own host's jobs included, and prints
+`work: no room; a solo task is running on this host` about once a minute. Jobs it already runs
+finish, and other runs are not held.
+
 A hold prints `core budget: holding <task>; price <p> cores; claimed <c> of <capacity> cores`,
 with the held task's full price (including needed providers) and claimed cores to one decimal.
 When earlier waiters block admission it appends `; behind <n> earlier runs`. A persistent hold repeats about once a minute with
@@ -1317,6 +1329,16 @@ Failed runs, missing inputs and unparsable output exit 2 naming `proof.yaml gene
 local generator log under the state directory's `logs/<project>/generators/generate`. No cached or
 committed fallback is used. Merged declaration errors also exit 2 and name the generator; cache hits
 need no execution log. Generator logs never reach the stores.
+
+`post` and `run --offer` also store the output, compressed, in the shared store and name it on
+each job. A worker without that entry reads it before its first job at a commit and prints
+`work: using the declarations its poster generated`. It still computes the identity itself, and
+generates when the store has no matching entry. The store keeps each project's 32 most recently used.
+Output must therefore not depend on the host that generates it.
+Installed packages are not in the identity. A generator that imports from them shares whatever
+the posting checkout has installed, and a worker no longer declines by generating something else.
+List the lockfile in `generate.inputs`, and install from it before `post` or `run --offer`: a stale
+install beside a new lockfile still generates from the old packages.
 
 See the [runnable README example](../README.md). Run `proof check` whenever the generator changes.
 proof cannot detect a generator bug that omits an input; shell and Dockerfile tracing stay in the

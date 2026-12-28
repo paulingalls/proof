@@ -82,9 +82,7 @@ for (const args of [
   ['check', '-h', 'x'],
   ['run', '--tasks', '--help'],
   ['run', '--offer', '--offer'],
-  ['run', '--offer', '--fresh'],
   ['run', '--offer', '--staged'],
-  ['run', '--offer', '--since', 'HEAD'],
   ['run', '--offer', '--strict-inputs'],
 ]) {
   test(`preserves usage error: ${args.join(' ')}`, () => {

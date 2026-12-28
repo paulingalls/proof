@@ -48,6 +48,8 @@ export class CoreBudget {
   private readonly path: string;
   /** What this pass last read; a task it already rules out is refused without another write. */
   private refusal: { usage?: CoreUsage; earlier: number } | undefined;
+  private elsewhere: boolean | undefined;
+  private alone = false;
   private readonly run = crypto.randomUUID();
   private readonly claims = new Set<string>();
   private prices = new Map<string, number>();
@@ -70,7 +72,8 @@ export class CoreBudget {
         CREATE TABLE IF NOT EXISTS waiters (
           sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
           owner INTEGER NOT NULL, requested INTEGER NOT NULL
-        )`),
+        );
+        CREATE TABLE IF NOT EXISTS solos (run TEXT PRIMARY KEY, owner INTEGER NOT NULL)`),
       );
     } catch (error) {
       this.db.close();
@@ -132,6 +135,33 @@ export class CoreBudget {
   /** Starts a pass over the waiting tasks, which reads the ledger afresh. */
   pass() {
     this.refusal = undefined;
+    this.elsewhere = undefined;
+  }
+
+  /** Tells this host's workers that a run has a task which must run alone. */
+  solo(alone: boolean) {
+    if (alone === this.alone) return;
+    this.write('marking a solo task', () =>
+      alone
+        ? this.db.query('INSERT INTO solos (run, owner) VALUES (?, ?)').run(this.run, process.pid)
+        : this.db.query('DELETE FROM solos WHERE run = ?').run(this.run),
+    );
+    this.alone = alone;
+  }
+
+  soloElsewhere() {
+    if (this.elsewhere === undefined) {
+      const rows = this.db
+        .query<{ run: string; owner: number }, [string]>('SELECT * FROM solos WHERE run <> ?')
+        .all(this.run);
+      const gone = rows.filter(({ owner }) => !processAlive(owner));
+      if (gone.length)
+        this.write('dropping ended solo runs', () => {
+          for (const { run } of gone) this.db.query('DELETE FROM solos WHERE run = ?').run(run);
+        });
+      this.elsewhere = gone.length < rows.length;
+    }
+    return this.elsewhere;
   }
 
   owns(id: string) {
@@ -237,8 +267,9 @@ export class CoreBudget {
   close() {
     try {
       this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
+      this.db.query('DELETE FROM solos WHERE run = ?').run(this.run);
     } catch (error) {
-      // Other runs drop this row within two seconds, so a busy ledger costs a finished run nothing.
+      // Other runs drop these rows once this one is gone, so a busy ledger costs it nothing.
       if (!busy(error)) throw error;
     } finally {
       this.db.close();

@@ -363,7 +363,7 @@ uploaded retroactively, including after a host move.
 
 ## Shared job registry
 
-Opening a shared store adds `jobs` and `workers` in place in the existing schema transaction.
+Opening a shared store adds `jobs`, `workers` and `generated` in place in the existing schema transaction.
 Schema version stays 2; schema-2 clients such as v0.14.1 can still read and record results using
 syntax they understand. Older parsers do not accept the new `platforms` declaration field.
 SQLite replicas hold neither jobs nor workers. Opening a pre-registration registry adds

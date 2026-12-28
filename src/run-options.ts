@@ -46,7 +46,7 @@ export function runOptions(args: string[]) {
     } else throw new Error(runUsage);
   }
   if (mode === '--fresh' && rerunReason !== undefined) throw new Error(runUsage);
-  if (offer && (mode !== undefined || strictInputs)) throw new Error(runUsage);
+  if (offer && (mode === '--staged' || strictInputs)) throw new Error(runUsage);
   return { offer, strictInputs, mode, sinceRef, rerunReason, jobs, set, requested };
 }
 

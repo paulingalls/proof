@@ -160,6 +160,7 @@ ln -s "../proof-$(cat pin)" node_modules/${pkg.name}
       ...(sourceMode ? { 'package.json': JSON.stringify({ ...pkg, version: versions[1] }) } : {}),
     });
     f.post();
+    await f.sql`DELETE FROM generated`; // The worker has to generate for itself.
     const ids = await f.sql`SELECT id FROM jobs WHERE "commit" = ${changedCommit} ORDER BY id`;
     expect(ids).toHaveLength(2);
     for (const marker of markers) rmSync(marker, { force: true });

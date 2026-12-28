@@ -3,13 +3,14 @@ import { storeConfig } from './config';
 import { taskPrices } from './core-budget';
 import { heldClaims } from './held-claims';
 import { postingPublicKey } from './job-logs';
-import { type Job, Jobs } from './jobs';
+import { type Job, type JobKind, Jobs } from './jobs';
 import { key } from './key';
 import type { currentTree, decide } from './plan';
 import { postingHead, printJobOutcome } from './post';
 import { UnreachableStore } from './postgres';
 import type { ClaimSource, Observation } from './run-admission';
 import type { TaskResult } from './run-task';
+import { shareGenerated } from './shared-generation';
 import { localDay, type Store } from './store';
 
 export async function prepareOffer(
@@ -18,7 +19,9 @@ export async function prepareOffer(
   store: Store,
   refresh: () => ReturnType<typeof currentTree>,
   cancelled: () => boolean,
+  fresh: boolean,
 ) {
+  const kind: JobKind = fresh ? 'fresh' : 'ordinary';
   const { commit, problem } = postingHead();
   const config = storeConfig(view.project);
   const reason =
@@ -43,7 +46,7 @@ export async function prepareOffer(
       task: id,
       key: decision.key,
       platforms: task.platforms,
-      reason: decision.rerunReason,
+      reason: fresh ? undefined : decision.rerunReason,
     });
   }
   const today = localDay();
@@ -58,12 +61,19 @@ export async function prepareOffer(
   }
   let posted: Awaited<ReturnType<Jobs['post']>>;
   try {
+    if (eligible.length && view.generatedIdentity)
+      await shareGenerated(store.shared, view.project, {
+        identity: view.generatedIdentity,
+        files: view.generated,
+      });
     posted = await jobs.post(
       view.project,
       commit,
       hostname(),
       eligible.map((task) => ({ ...task, price: prices.get(task.task) })),
       postingPublicKey(),
+      kind,
+      view.generatedIdentity,
     );
   } catch (error) {
     if (!(error instanceof UnreachableStore)) throw error;
@@ -95,7 +105,7 @@ export async function prepareOffer(
     reopen: async () => {
       throw new Error('offer store cannot reconnect');
     },
-    fresh: false,
+    fresh,
     verifyKey: true,
     inactive: () => local,
     unavailable: (error) => fallback(error.message),
@@ -155,7 +165,12 @@ export async function prepareOffer(
             events.push({
               id: job.task,
               state: 'done',
-              result: { outcome: job.outcome, key: job.key, notRecorded: false },
+              result: {
+                outcome: job.outcome,
+                key: job.key,
+                notRecorded: false,
+                ranElsewhere: `ran on ${job.finishing_host}; job ${job.id}`,
+              },
             });
           }
         } else if (job.claim_host) {
@@ -178,7 +193,7 @@ export async function prepareOffer(
       if (local || !candidate) return { state: 'local' };
       let job: Job | undefined;
       try {
-        job = await jobs.claim(view.project, undefined, hostname(), [], candidate.id);
+        job = await jobs.claim(view.project, undefined, hostname(), [], candidate.id, kind);
       } catch (error) {
         if (!(error instanceof UnreachableStore)) throw error;
         fallback(error.message);

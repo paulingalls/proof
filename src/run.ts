@@ -204,7 +204,14 @@ export async function executeRun({
         );
     }
     if (offer) {
-      offering = await prepareOffer(selected, decisions, store, refresh, () => processes.cancelled);
+      offering = await prepareOffer(
+        selected,
+        decisions,
+        store,
+        refresh,
+        () => processes.cancelled,
+        fresh,
+      );
       source = offering?.source;
     }
     const today = localDay(new Date());
@@ -314,7 +321,10 @@ export async function executeRun({
       pending,
       source,
       remoteCompleted: async (id, result) => {
-        if (result.outcome !== 'green') failed = true;
+        if (result.outcome !== 'green') {
+          failed = true;
+          summary.push(`${result.outcome} ${id}; ${result.ranElsewhere}`);
+        }
         await complete(id, result);
       },
       demandChanged: async (ids) => {

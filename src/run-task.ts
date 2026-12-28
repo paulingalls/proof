@@ -24,6 +24,7 @@ export type TaskResult = {
   key?: string;
   sharing?: Sharing;
   proofHost?: string;
+  ranElsewhere?: string;
   quiet?: boolean;
   retained?: PostedLog;
   gaps?: string[];
