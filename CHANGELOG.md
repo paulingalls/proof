@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.61.0
+
+- `run --fresh --offer` reruns a whole set, proven or not, and shares it with `work --fresh` workers:
+  one command for a nightly. What no worker takes runs here.
+- A red or incomplete that ran on another host also prints after the run, as
+  `red <task>; ran on <host>; job <id>`.
+
 ## 0.60.2
 
 - Posting a job that is still waiting gives it the new commit's `platforms`. It kept the old
