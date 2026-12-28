@@ -2,9 +2,9 @@ import { lookup, newestResult, type Proof } from './store-proof';
 
 export { lookup } from './store-proof';
 
-import { redacted, storeConfig } from './config';
+import { storeConfig } from './config';
 import { postgres, UnreachableStore } from './postgres';
-import { sqlite, sqlitePath } from './sqlite';
+import { sqlite } from './sqlite';
 import { initialize } from './store-schema';
 
 export type Sharing = 'local' | 'shared' | 'not shared' | 'sharing uncertain';
@@ -41,37 +41,6 @@ export class Store {
     private readonly remote?: Backend,
     private readonly requiredShared = false,
   ) {}
-
-  static async diagnose(project: string) {
-    const { url, excluded } = storeConfig(project);
-    const backend = url ? postgres(url) : sqlite();
-    let version: number | undefined;
-    let reason: string | undefined;
-    try {
-      version = await initialize(backend);
-    } catch (error) {
-      if (error instanceof UnreachableStore) reason = error.message;
-      else {
-        try {
-          await backend.close();
-        } catch {
-          /* Preserve the diagnostic failure. */
-        }
-        throw error;
-      }
-    }
-    try {
-      await backend.close();
-    } catch (error) {
-      if (!(reason && error instanceof UnreachableStore)) throw error;
-    }
-    return {
-      store: excluded ?? (url ? redacted(url) : sqlitePath()),
-      replica: sqlitePath(),
-      version,
-      reason,
-    };
-  }
 
   static async open(project: string, requiredShared = false, command = 'post') {
     const { url, excluded } = storeConfig(project);
