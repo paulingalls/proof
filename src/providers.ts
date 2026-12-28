@@ -2,6 +2,7 @@ import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path';
 import { statePath } from './config';
 import type { Provider, Task } from './declarations';
+import type { PostedLog } from './job-logs';
 import { type LogResult, logSuffix, logTail } from './logs';
 import { providerProcessEnv, recordProvider, removeProviderRecord } from './provider-records';
 
@@ -137,8 +138,9 @@ export class Providers {
     }
   }
 
-  blockedReason(id: string, needs: string[], slot?: number, exhausted = false) {
+  blockedBy(id: string, needs: string[], slot?: number, exhausted = false) {
     const names: string[] = [];
+    let retained: PostedLog = {};
     for (const name of needs) {
       const instances = this.attempts.get(name);
       const failed = [...(instances?.values() ?? [])].find(
@@ -150,8 +152,18 @@ export class Providers {
       tasks.add(id);
       this.blocked.set(name, tasks);
       names.push(`provider '${exhausted ? name : this.display(failed)}'`);
+      if (!retained.heading && failed.failure)
+        retained = {
+          heading: this.startFailure(failed, failed.failure),
+          path: failed.failure.path,
+          error: failed.failure.error,
+        };
     }
-    return names.length ? `; blocked by ${names.join(', ')}` : '';
+    return { reason: names.length ? `; blocked by ${names.join(', ')}` : '', retained };
+  }
+
+  private startFailure(attempt: Attempt, failure: NonNullable<Attempt['failure']>) {
+    return `provider '${this.display(attempt)}' start failed: ${failure.problem ?? `exit ${failure.code}`}`;
   }
 
   failures() {
@@ -163,9 +175,7 @@ export class Providers {
       for (const attempt of failed) {
         const failure = attempt.failure;
         if (!failure) continue;
-        lines.push(
-          `provider '${this.display(attempt)}' start failed: ${failure.problem ?? `exit ${failure.code}`}${logSuffix(failure)}`,
-        );
+        lines.push(`${this.startFailure(attempt, failure)}${logSuffix(failure)}`);
         if (failure.path) lines.push(...logTail(failure.path));
       }
     }

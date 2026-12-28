@@ -21,6 +21,9 @@ import { join } from 'node:path';
 import { statePath } from './config';
 import type { Job } from './jobs';
 
+/** What a job that is not green sends to its poster: a log file, under a line saying whose it is. */
+export type PostedLog = { heading?: string; path?: string; error?: string };
+
 const byteCap = 65536;
 const marker = '[log tail cut]\n';
 const identityPath = () => join(statePath(), 'job-logs', 'private.pem');
@@ -88,16 +91,14 @@ export function encryptJobTail(publicKey: string, tail: { text: string; cut: boo
   });
 }
 
-export function prepareJobTail(
-  job: Job,
-  policy: 'local' | undefined,
-  retained?: { path?: string; error?: string },
-) {
+export function prepareJobTail(job: Job, policy: 'local' | undefined, retained?: PostedLog) {
   if (policy === 'local') return { reason: 'local', path: retained?.path };
   if (!job.log_public_key) return { reason: 'no-key' };
   if (retained?.error) throw new Error(`posted job log capture failed: ${retained.error}`);
-  if (!retained?.path) return { reason: 'no-capture' };
-  return { payload: encryptJobTail(job.log_public_key, postedLogTail(retained.path)) };
+  if (!retained?.path && !retained?.heading) return { reason: 'no-capture' };
+  const tail = retained.path ? postedLogTail(retained.path) : { text: '', cut: false };
+  if (retained.heading) tail.text = `${retained.heading}\n${tail.text}`;
+  return { payload: encryptJobTail(job.log_public_key, tail) };
 }
 
 export async function readAndDecryptJobTail(

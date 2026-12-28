@@ -112,6 +112,22 @@ test('opening the shared store expires only old tails by database time', async (
   expect(rows[1].tail_reason).toBe('expired');
 });
 
+test('a job blocked by a provider returns what the provider printed', async () => {
+  const f = await setup(
+    postgres,
+    { a: task('true', { needs: ['db'] }) },
+    { providers: { db: { start: 'echo missing-tool-marker >&2; exit 3', stop: 'true' } } },
+  );
+  expect(f.post().code).toBe(0);
+  const waiter = await waiting(f.poster, f.env);
+  expect(f.work().code).toBe(1);
+  const result = await waiter.done;
+  expect(result.code, result.err).toBe(1);
+  expect(result.out).toMatch(
+    /finished job \d+: a incomplete on [^\n]+\nprovider 'db' start failed: exit 3\n(?:.*\n)*missing-tool-marker\n/,
+  );
+});
+
 test('failed posted task prints its bounded private tail; green stores nothing', async () => {
   const f = await setup(postgres, {
     a: task('seq 1 230; echo private-tail-marker >&2; exit 1'),
