@@ -23,6 +23,7 @@ const usages: Record<string, string> = {
   check: 'usage: proof check <cases.yaml>',
   post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--fresh | --rerun-red <reason>]',
   work: 'usage: proof work [--once] [--fresh]',
+  host: 'usage: proof host',
   plan: 'usage: proof plan [--since <ref>] [--set <name>] [--json]',
   record: 'usage: proof record <task> --outcome green|red|incomplete [--seconds N]',
   rekey: 'usage: proof rekey [--apply]',
@@ -236,4 +237,28 @@ test('work help describes preparation before generation and retry after failure'
   expect(help).toContain('worker.setup');
   expect(help).toContain('before generated declarations');
   expect(help).toContain('retry after failure');
+});
+
+test('host help describes configuration, restart and service examples', () => {
+  const result = repo.cli(['host', '--help'], {}, outside);
+  expect(result.code).toBe(0);
+  for (const text of [
+    'host.yaml',
+    'workers:',
+    'path:',
+    'env:',
+    'XDG_CONFIG_HOME',
+    'HOME/.config',
+    '30 seconds',
+    '1, 2, 4, 8, 16, 30',
+    'SIGTERM',
+    'SIGINT',
+    'older',
+    'launchd',
+    'systemd',
+    'ProgramArguments',
+    'ExecStart=',
+    '--no-env-file',
+  ])
+    expect(result.out).toContain(text);
 });

@@ -100,7 +100,10 @@ describe('worker preparation', () => {
     return { source, poster, worker, sql, env, workerEnv, post, work };
   }
 
-  test('restarts a checkout-installed worker after setup replaces its version', async () => {
+  test.each([
+    'installed',
+    'source',
+  ])('restarts a checkout-%s worker after preparation changes its version', async (mode) => {
     const f = await fixture();
     const control = join(f.source.path, '.git');
     const markers = ['generator', 'provider', 'a', 'b'].map((name) => join(control, name));
@@ -116,7 +119,15 @@ describe('worker preparation', () => {
     }
     mkdirSync(dirname(install), { recursive: true });
     symlinkSync(join(f.worker.path, 'node_modules/proof-0.0.1'), install);
-    const cli = join(install, 'src/cli.ts');
+    const sourceMode = mode === 'source';
+    if (sourceMode) {
+      cpSync(new URL('../src', import.meta.url), join(f.poster.path, 'src'), { recursive: true });
+      f.poster.commit({ 'package.json': JSON.stringify({ ...pkg, version: versions[0] }) });
+      f.poster.git('push', 'origin', 'HEAD:refs/heads/initial');
+      f.worker.git('fetch', 'origin');
+      f.worker.git('checkout', '--detach', 'origin/initial');
+    }
+    const cli = sourceMode ? join(f.worker.path, 'src/cli.ts') : join(install, 'src/cli.ts');
     const worker = { setup: 'sh setup.sh', inputs: ['setup.sh', 'pin'] };
     const extra = {
       tasks: Object.fromEntries(
@@ -143,7 +154,11 @@ ln -s "../proof-$(cat pin)" node_modules/${pkg.name}
     expect(bytes(f.worker, '.prepared/count')).toBe('setup\n');
     expect(await f.sql`SELECT outcome FROM jobs`).toEqual(Array(2).fill({ outcome: 'green' }));
 
-    const changedCommit = f.poster.commit({ pin: versions[1] as string, input: 'changed' });
+    const changedCommit = f.poster.commit({
+      pin: versions[1] as string,
+      input: 'changed',
+      ...(sourceMode ? { 'package.json': JSON.stringify({ ...pkg, version: versions[1] }) } : {}),
+    });
     f.post();
     const ids = await f.sql`SELECT id FROM jobs WHERE "commit" = ${changedCommit} ORDER BY id`;
     expect(ids).toHaveLength(2);

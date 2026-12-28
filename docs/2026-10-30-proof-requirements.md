@@ -436,6 +436,9 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     plus the newest retained matching local red log when present. Plan counts REFUSED;
     `--since` UNREACHED wins. `--rerun-red` does not force PROVEN or UNREACHED work;
     invalid reasons or combining it with `--fresh` are usage errors.
+  - **Amendment, Paul, 2026-12-27:** `proof host` reads `host.yaml` beside the store
+    configuration and keeps one `proof work` (or `work --fresh`) running per listed clone, restarting it on
+    exit, including version changes. It does not clone, install, fetch or follow branches.
 - **R17. Concurrency across clones and hosts:** two runs of the same key may both execute, and the store keeps
   both results. A proof is written atomically, and readers never see a half-written one.
 
