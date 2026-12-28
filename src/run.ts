@@ -7,6 +7,7 @@ import { key } from './key';
 import { Lanes } from './lanes';
 import { currentTree, decide, inspectTaskLinks, renderDecision, Since } from './plan';
 import { providerMismatch } from './provider-inputs';
+import { recoverProviders } from './provider-records';
 import { Providers } from './providers';
 import { type ClaimSource, dispatch } from './run-admission';
 import { runOptions } from './run-options';
@@ -133,6 +134,7 @@ export async function executeRun({
   );
   const providerMismatches = new Map<string, string>();
   try {
+    await recoverProviders(processes, selected.project, process.cwd());
     budget = new CoreBudget(capacity);
     console.log(`run: ${ids.length} tasks, jobs ${jobs}`);
     const preview = new Map<string, string>();

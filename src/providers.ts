@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { statePath } from './config';
 import type { Provider, Task } from './declarations';
 import { type LogResult, logSuffix, logTail } from './logs';
+import { providerProcessEnv, recordProvider, removeProviderRecord } from './provider-records';
 
 export const BASE_ENV = ['PATH', 'HOME', 'TMPDIR'];
 const CHANNEL = 'PROOF_PROVIDER_ENV';
@@ -24,6 +25,7 @@ type Attempt = {
   settled: boolean;
   failure?: LogResult & { code?: number; problem?: string };
   stopped: boolean;
+  record?: string;
   starting: Promise<boolean>;
 };
 
@@ -105,15 +107,6 @@ export class Providers {
     return attempt.slot === undefined ? attempt.name : `${attempt.name}[${attempt.slot}]`;
   }
 
-  private processEnv(attempt: Attempt) {
-    const env = { ...process.env };
-    env.PROOF_RUN_PID = String(process.pid);
-    delete env.PROOF_LANE_SLOT;
-    delete env[CHANNEL];
-    if (attempt.slot !== undefined) env.PROOF_LANE_SLOT = String(attempt.slot);
-    return env;
-  }
-
   private async startAttempt(name: string, attempt: Attempt) {
     let directory: string | undefined;
     try {
@@ -126,8 +119,10 @@ export class Providers {
         attempt.failure = { problem: 'cannot create environment channel' };
         return false;
       }
+      if (attempt.declaration.stop)
+        attempt.record = recordProvider(name, attempt.declaration.stop, attempt.slot);
       const result = await this.execute(attempt.declaration.start, false, name, {
-        env: { ...this.processEnv(attempt), [CHANNEL]: path },
+        env: { ...providerProcessEnv(process.pid, attempt.slot), [CHANNEL]: path },
         accept: () => this.accept(attempt.name, attempt, path),
       });
       attempt.ready = result.ready;
@@ -244,7 +239,7 @@ export class Providers {
         if (
           (
             await this.execute(attempt.declaration.stop, true, name, {
-              env: this.processEnv(attempt),
+              env: providerProcessEnv(process.pid, attempt.slot),
               accept: () => undefined,
             })
           ).ready
@@ -253,6 +248,8 @@ export class Providers {
       } catch (error) {
         this.report(`provider '${name}' stop failed: ${error}`);
         continue;
+      } finally {
+        removeProviderRecord(attempt.record);
       }
       this.report(`provider '${name}' stop failed`);
     }

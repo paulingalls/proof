@@ -399,13 +399,30 @@ A failed start retains its log under
 `logs/<project>/providers/<name>/`, with its own ten-log budget. Laned instances use
 `stack[0]`, `stack[1]`, etc. in diagnostics, headers and encoded log paths;
 a ready start deletes its capture. Background processes left by provider starts no longer
-send output to the terminal after startup finishes. Provider stops keep their inherited streams.
+send output to the terminal after startup finishes. Ordinary provider stops keep their inherited
+streams. Recovery stops capture output using the same provider log layout and retention;
+successful recovery deletes its capture.
 
 ### Provider environment
 
-Provider `start` and `stop` receive `PROOF_RUN_PID`, the invoking proof process's pid,
+Provider `start` and ordinary `stop` receive `PROOF_RUN_PID`, the invoking proof process's pid,
 overriding any inherited value. That process stays alive while the provider is in use.
-Tasks do not receive `PROOF_RUN_PID`.
+A recovery stop receives the original dead owner's pid and recorded `PROOF_LANE_SLOT`, using
+its recorded checkout and command with the new caller's environment. Tasks do not receive
+`PROOF_RUN_PID`.
+
+`stop` may run in a later proof process than `start`, after a start that did not finish,
+and must succeed when there is nothing left to stop. Before attempting a start with a stop,
+proof writes a private record under `<state>/provider-records/` with the checkout, owner pid,
+provider display name, slot and stop command, never provider exports. Ordinary stop removes
+its record after it runs, including on failure. At run entry, before starting providers,
+proof atomically claims and replays records from dead owners in that checkout. Signal-0
+permission errors mean alive; only no-such-process means dead. Other existing checkouts are
+left alone. A missing checkout is reported by provider and directory once, then discarded
+without executing its stop. Failed recovery prints the provider, dead run and retained log
+path, keeps the record for retry at every entry, and continues with this run's tasks; the
+tasks determine the exit status. There is no age-based expiry. A killed recovery process's
+claim can be taken by a later entry when its claimant is dead.
 
 A provider's `start` receives `PROOF_PROVIDER_ENV`, an absolute path to a precreated mode-600
 file in a private mode-700 directory under the state directory. To hand an address to its tasks:

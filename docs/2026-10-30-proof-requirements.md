@@ -169,6 +169,13 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   build and the web export. They start only when some RUN task needs them. A task's key holds the task's own
   inputs, never a provider's whole input set. A stack gate's inputs include a coarse named set `$stack` (the
   backend source it exercises). Environment values do not enter keys.
+  - **Amendment, Paul, 2026-12-27:** `stop` may run in a later proof process than
+    `start`, may run after a start that did not finish, and must succeed when there is
+    nothing left to stop. Before an attempted start, proof records any stop locally,
+    without provider exports. The next run in that checkout retries dead owners' stops
+    before starting providers, supplying the original owner pid and lane slot. Failed
+    recovery is reported with its log and retained for retry; missing checkouts are
+    reported once and discarded without executing their commands.
   - **Amendment, Paul, 2026-12-27:** a provider may declare `cores`, a positive finite number,
     including fractions. Each task that needs it adds that cost, once per needed provider,
     to its own R13 historical CPU price (one core without history, minimum 0.1) for the

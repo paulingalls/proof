@@ -583,6 +583,13 @@ every dependent must declare that same lane. Tasks and their provider instance r
 `PROOF_LANE_SLOT` (0 through limit minus one). PROVEN tasks take no slot and start nothing.
 Optional `stop` runs for every attempted instance after the last selected dependent,
 including on task failure, startup failure or interruption.
+`stop` may run in a later proof process than `start`, after a start that did not finish,
+and must succeed when there is nothing left to stop. Before attempting a start with a stop,
+proof privately records the checkout, owner pid, provider name, lane slot and stop command
+under the state directory; provider exports are never recorded. On entry, a run stops dead
+owners' instances in its own checkout before starting providers. A failed recovery prints
+its log path, keeps the record for the next entry, and leaves the exit status to this run's
+tasks. Records for missing checkouts are reported once and removed without running a command.
 
 Optional `cores` declares a positive finite number, including fractions. Each task that needs
 this provider adds that cost to its own estimated cores for as long as its task claim lives.
@@ -598,8 +605,10 @@ unlaned provider (an app build, say) waits for that start before taking its lane
 the lane's other tasks keep running; proof starts such providers in the background one at
 a time, so two heavy builds never overlap.
 Providers execute through `sh -c` in the checkout with the caller's environment.
-Start and stop receive `PROOF_RUN_PID`, the invoking proof process's pid, overriding any inherited
-value; that process stays alive during provider use. Tasks do not receive it. Dependent tasks
+Start and ordinary stop receive `PROOF_RUN_PID`, the invoking proof process's pid, overriding any
+inherited value; that process stays alive during provider use. Recovery stop receives the original
+dead owner's pid and recorded lane slot, with the new caller's environment. Tasks do not receive
+`PROOF_RUN_PID`. Dependent tasks
 keep their sandbox and declared environment, plus exports from their needed providers.
 `start` receives `PROOF_PROVIDER_ENV`, the path of a private mode-600 file in the state directory.
 It may write literal `NAME=value` lines there; proof reads and removes it after startup.

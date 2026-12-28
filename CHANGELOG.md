@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.58.0
+
+- Runs record attempted provider instances before startup and recover dead owners' stops
+  at the next run in that checkout, preserving the original pid and lane slot. Failed
+  recovery retains a diagnostic log and retries on the next entry. Missing checkouts are
+  reported once and discarded; provider exports are never recorded.
+
 ## 0.57.1
 
 - `max-gb` and printed peaks count memory the system has compressed or swapped out: physical
