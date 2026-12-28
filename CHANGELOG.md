@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.62.1
+
+- `run --offer` accepts `--since <ref>` and posts only the tasks that run would execute.
+
 ## 0.62.0
 
 - A worker uses the declarations its poster generated instead of generating them again. On one
