@@ -4,7 +4,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { version } from '../package.json';
 import { exited, output, Postgres, waitFor, watchOutput } from './support/postgres';
-import { directory, setup, task } from './support/work';
+import { clone, directory, setup, task } from './support/work';
 
 const postgres = new Postgres(true);
 beforeAll(async () => {
@@ -58,12 +58,14 @@ test('idle registration samples host use; doctor scopes, ages and replaces worke
     const line = report.out.split('\n').find((line) => line.startsWith('Worker:'));
     expect(line).toContain(hostname());
     expect(line).toContain('project work');
+    expect(line).toContain('ordinary jobs');
     expect(line).toContain(process.platform);
     expect(line).toContain('capacity 2 cores');
     expect(line).toContain('claimed 1.0 cores');
     expect(line).toContain(`proof ${version}`);
     expect(line).toContain('live; last seen');
     expect(report.out).not.toContain('foreign-host');
+    expect(f.post('--fresh', '--tasks', 'b').out).toContain('no live fresh worker');
     writeFileSync(join(control, 'release'), '');
     await exited(run, ran);
     expect((await ran).code).toBe(0);
@@ -99,5 +101,77 @@ test('idle registration samples host use; doctor scopes, ages and replaces worke
     if (ran) await ran;
     child.kill('SIGKILL');
     await done;
+  }
+});
+
+test('two clones register both kinds on one host and stopping one preserves the other', async () => {
+  const f = await setup(postgres);
+  const freshClone = clone(f.source);
+  const env = { ...f.workerEnv, PROOF_CPUS: '2' };
+  const ordinary = f.worker.spawnCli(['work'], env);
+  let ordinaryText = '';
+  const ordinaryDone = watchOutput(ordinary, (out) => {
+    ordinaryText = out;
+  });
+  let fresh = freshClone.spawnCli(['work', '--fresh'], env);
+  let freshText = '';
+  let freshDone = watchOutput(fresh, (out) => {
+    freshText = out;
+  });
+  try {
+    await waitFor(
+      async () =>
+        ordinaryText.includes('waiting for jobs') &&
+        (freshText.includes('waiting for jobs') || fresh.exitCode !== null),
+    );
+    expect(fresh.exitCode).toBe(null);
+    const initial = await f.sql`SELECT host, seen_at::text AS seen_at FROM workers ORDER BY host`;
+    expect(initial).toHaveLength(2);
+    const report = f.poster.cli(['doctor'], f.env);
+    const lines = report.out.split('\n').filter((line) => line.startsWith('Worker:'));
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line).toContain(`Worker: ${hostname()};`);
+      expect(line).toContain('capacity 2 cores');
+    }
+    expect(report.out).toContain('ordinary jobs');
+    expect(report.out).toContain('fresh jobs');
+    expect(report.out).not.toContain(`fresh:${hostname()}`);
+    ordinary.kill('SIGTERM');
+    await exited(ordinary, ordinaryDone);
+    expect((await ordinaryDone).code).toBe(143);
+    expect(f.poster.cli(['doctor'], f.env).out).toContain('fresh jobs');
+    expect(f.poster.cli(['doctor'], f.env).out).not.toContain('ordinary jobs');
+    // Only matching kinds suppress support warnings; old posters see no ordinary platform.
+    expect(f.post().out).toContain('no live worker takes');
+    expect(f.post('--fresh').out).not.toContain('no live fresh worker');
+    const deadline = Date.now() + 30_000;
+    while (true) {
+      const rows = await f.sql`SELECT host, seen_at::text AS seen_at FROM workers`;
+      expect(rows).toHaveLength(1);
+      if (
+        rows[0].seen_at !==
+        initial.find((row: { host: string }) => row.host === rows[0].host)?.seen_at
+      )
+        break;
+      if (Date.now() > deadline) throw new Error('fresh registration did not refresh');
+      await Bun.sleep(100);
+    }
+    fresh.kill('SIGTERM');
+    await exited(fresh, freshDone);
+    expect((await freshDone).code).toBe(143);
+    expect(await f.sql`SELECT host FROM workers`).toHaveLength(0);
+    freshText = '';
+    fresh = freshClone.spawnCli(['work', '--fresh'], env);
+    freshDone = watchOutput(fresh, (out) => {
+      freshText = out;
+    });
+    await waitFor(async () => freshText.includes('waiting for jobs') || fresh.exitCode !== null);
+    expect(fresh.exitCode).toBe(null);
+    expect(f.poster.cli(['doctor'], f.env).out).toContain('fresh jobs');
+  } finally {
+    ordinary.kill('SIGTERM');
+    fresh.kill('SIGTERM');
+    await Promise.all([ordinaryDone, freshDone]);
   }
 });

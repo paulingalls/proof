@@ -10,7 +10,10 @@ export class LostClaim extends Error {
   }
 }
 
+export type JobKind = 'ordinary' | 'fresh';
+
 export type Job = {
+  kind: JobKind;
   id: string;
   project: string;
   commit: string;
@@ -37,6 +40,7 @@ export type Job = {
 };
 
 export type Worker = {
+  kind: JobKind;
   project: string;
   host: string;
   platform: string;
@@ -46,6 +50,25 @@ export type Worker = {
   seen_at: string;
   live: boolean;
 };
+
+type StoredJob = Omit<Job, 'kind'>;
+type StoredWorker = Omit<Worker, 'kind'>;
+
+function encode(value: string, kind: JobKind) {
+  return kind === 'fresh' ? `fresh:${value}` : value;
+}
+
+function decodeJob(row: StoredJob): Job {
+  const fresh = row.key.startsWith('fresh:');
+  return {
+    ...row,
+    kind: fresh ? 'fresh' : 'ordinary',
+    key: fresh ? row.key.slice(6) : row.key,
+    platforms: fresh
+      ? JSON.stringify(JSON.parse(row.platforms).map((platform: string) => platform.slice(6)))
+      : row.platforms,
+  };
+}
 
 export async function initializeJobs(query: Query) {
   await query(`CREATE TABLE IF NOT EXISTS workers (
@@ -99,13 +122,13 @@ export async function initializeJobs(query: Query) {
 const columns =
   'id::text AS id, project, "commit", task, key, price, platforms, poster_host, posted_at, log_public_key, tail_payload, tail_created_at::text AS tail_created_at, tail_reason, tail_path, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
 
-function eligibility(project: string, platform: string, declined: string[]) {
+function eligibility(project: string, platform: string, declined: string[], kind: JobKind) {
   // Bun encodes a jsonb-bound string as a JSON string; bind the serialized list as text.
   return {
     predicate: `project = ? AND outcome IS NULL AND claim_host IS NULL
       AND claim_token IS NULL AND platforms::jsonb @> ?::text::jsonb
       ${declined.length ? `AND id NOT IN (${declined.map(() => '?').join(', ')})` : ''}`,
-    values: [project, JSON.stringify([platform]), ...declined],
+    values: [project, JSON.stringify([encode(platform, kind)]), ...declined],
   };
 }
 
@@ -121,6 +144,7 @@ export class Jobs {
     platform: string,
     version: string,
     usage: CoreUsage,
+    kind: JobKind = 'ordinary',
   ) {
     await this.query(
       `INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at)
@@ -129,25 +153,38 @@ export class Jobs {
        capacity = excluded.capacity, claimed = excluded.claimed,
        proof_version = excluded.proof_version, seen_at = excluded.seen_at`,
       project,
-      host,
-      platform,
+      encode(host, kind),
+      encode(platform, kind),
       usage.capacity,
       usage.claimed,
       version,
     );
   }
 
-  async removeWorker(project: string, host: string) {
-    await this.query('DELETE FROM workers WHERE project = ? AND host = ?', project, host);
+  async removeWorker(project: string, host: string, kind: JobKind = 'ordinary') {
+    await this.query(
+      'DELETE FROM workers WHERE project = ? AND host = ?',
+      project,
+      encode(host, kind),
+    );
   }
 
   async workers(project: string) {
-    return this.query<Worker>(
+    const rows = await this.query<StoredWorker>(
       `SELECT project, host, platform, capacity::double precision AS capacity, claimed, proof_version, seen_at::text AS seen_at,
        seen_at > clock_timestamp() - interval '${leaseSeconds} seconds' AS live
        FROM workers WHERE project = ? ORDER BY host`,
       project,
     );
+    return rows.map((row): Worker => {
+      const fresh = row.platform.startsWith('fresh:');
+      return {
+        ...row,
+        kind: fresh ? 'fresh' : 'ordinary',
+        host: fresh ? row.host.slice(6) : row.host,
+        platform: fresh ? row.platform.slice(6) : row.platform,
+      };
+    });
   }
 
   async post(
@@ -162,6 +199,7 @@ export class Jobs {
       price?: number;
     }[],
     publicKey?: string,
+    kind: JobKind = 'ordinary',
   ) {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       const results = [];
@@ -172,8 +210,8 @@ export class Jobs {
             project,
             commit,
             task,
-            key,
-            platforms,
+            encode(key, kind),
+            platforms.map((platform) => encode(platform, kind)),
             host,
             rerunReason,
             price,
@@ -197,7 +235,7 @@ export class Jobs {
     price?: number,
     publicKey?: string,
   ) {
-    const [created] = await query<Job>(
+    const [created] = await query<StoredJob>(
       `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price, log_public_key)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (project, key) WHERE outcome IS NULL DO NOTHING RETURNING ${columns}`,
@@ -212,16 +250,17 @@ export class Jobs {
       price ?? null,
       publicKey ?? null,
     );
-    if (created) return { job: created, created: true, reasonApplied: true };
-    let [job] = await query<Job>(
+    if (created) return { job: decodeJob(created), created: true, reasonApplied: true };
+    let [job] = await query<StoredJob>(
       `SELECT ${columns} FROM jobs WHERE project = ? AND key = ? AND outcome IS NULL`,
       project,
       key,
     );
     if (!job) throw new Error(`open job disappeared for task '${task}'`);
     if (rerunReason !== undefined) {
-      if (job.claim_host || job.claim_token) return { job, created: false, reasonApplied: false };
-      [job] = await query<Job>(
+      if (job.claim_host || job.claim_token)
+        return { job: decodeJob(job), created: false, reasonApplied: false };
+      [job] = await query<StoredJob>(
         `UPDATE jobs SET rerun_reason = ? WHERE id = ? AND outcome IS NULL
          AND claim_host IS NULL AND claim_token IS NULL RETURNING ${columns}`,
         rerunReason,
@@ -229,20 +268,26 @@ export class Jobs {
       );
       if (!job) throw new Error(`open job changed for task '${task}'`);
     }
-    return { job, created: false, reasonApplied: true };
+    return { job: decodeJob(job), created: false, reasonApplied: true };
   }
 
-  async list(project: string, platform: string, declined: string[], commit?: string) {
+  async list(
+    project: string,
+    platform: string,
+    declined: string[],
+    commit?: string,
+    kind: JobKind = 'ordinary',
+  ) {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       await this.expire(query, 'project = ?', [project]);
-      const { predicate, values } = eligibility(project, platform, declined);
+      const { predicate, values } = eligibility(project, platform, declined, kind);
       if (commit) {
-        const current = await query<Job>(
+        const current = await query<StoredJob>(
           `SELECT ${columns} FROM jobs WHERE ${predicate} AND "commit" = ? ORDER BY posted_at, id`,
           ...values,
           commit,
         );
-        if (current.length) return current;
+        if (current.length) return current.map(decodeJob);
       }
       const [oldest] = await query<{ commit: string }>(
         `SELECT "commit" FROM jobs WHERE ${predicate}
@@ -250,19 +295,27 @@ export class Jobs {
         ...values,
       );
       if (!oldest) return [];
-      return query<Job>(
+      const rows = await query<StoredJob>(
         `SELECT ${columns} FROM jobs WHERE ${predicate} AND "commit" = ? ORDER BY posted_at, id`,
         ...values,
         oldest.commit,
       );
+      return rows.map(decodeJob);
     });
   }
 
-  async claim(project: string, platform: string, host: string, declined: string[], id: string) {
+  async claim(
+    project: string,
+    platform: string,
+    host: string,
+    declined: string[],
+    id: string,
+    kind: JobKind = 'ordinary',
+  ) {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       await this.expire(query, 'project = ?', [project]);
-      const { predicate, values } = eligibility(project, platform, declined);
-      const [job] = await query<Job>(
+      const { predicate, values } = eligibility(project, platform, declined, kind);
+      const [job] = await query<StoredJob>(
         `UPDATE jobs SET claim_host = ?, claim_token = gen_random_uuid()::text,
          claimed_at = clock_timestamp()::text, renewed_at = NULL
          WHERE ${predicate} AND id = ? RETURNING ${columns}`,
@@ -270,7 +323,7 @@ export class Jobs {
         ...values,
         id,
       );
-      return job;
+      return job ? decodeJob(job) : undefined;
     });
   }
 
@@ -334,12 +387,12 @@ export class Jobs {
 
   async read(ids: string[]) {
     await this.expire(this.query, `id IN (${ids.map(() => '?').join(', ')})`, ids);
-    const rows = await this.query<Job>(
+    const rows = await this.query<StoredJob>(
       `SELECT ${columns} FROM jobs WHERE id IN (${ids.map(() => '?').join(', ')})`,
       ...ids,
     );
     for (const id of ids)
       if (!rows.some((job) => job.id === id)) throw new Error(`watched job ${id} is missing`);
-    return rows;
+    return rows.map(decodeJob);
   }
 }

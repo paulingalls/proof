@@ -25,7 +25,7 @@ test('work refuses dirty checkouts, invalid options and missing or unreachable s
     expect(result.code).toBe(2);
     expect(result.err).toContain('work requires a clean tree');
   }
-  for (const args of [['--bad'], ['--once', '--once'], ['extra']]) {
+  for (const args of [['--bad'], ['--once', '--once'], ['--fresh', '--fresh'], ['extra']]) {
     const result = f.worker.cli(['work', ...args], f.workerEnv);
     expect(result.code).toBe(2);
     expect(result.err).toContain('usage: proof work [--once]');
