@@ -54,7 +54,8 @@ export async function prepareOffer(
   }
   const today = localDay();
   const prices = taskPrices(
-    (await store.history(view.project, today, today)).results,
+    (await store.history(view.project, today, today, { tasks: eligible.map(({ task }) => task) }))
+      .results,
     view.tasks,
     view.providers,
   );

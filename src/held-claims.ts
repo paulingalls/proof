@@ -14,6 +14,7 @@ export function heldClaims({
   failed,
   verifyKey = false,
   inactive = () => false,
+  stopping = () => false,
   unavailable,
 }: {
   registry: () => Jobs;
@@ -24,6 +25,8 @@ export function heldClaims({
   failed: () => void;
   verifyKey?: boolean;
   inactive?: () => boolean;
+  /** Work cut short by a stop goes back to the queue instead of finishing incomplete. */
+  stopping?: () => boolean;
   unavailable?: (error: UnreachableStore) => void;
 }) {
   const held = new Map<string, string>();
@@ -125,7 +128,7 @@ export function heldClaims({
       : result?.outcome === 'refused'
         ? 'red'
         : result?.sharing === 'shared' &&
-            (result.outcome === 'red' || result.outcome === 'incomplete')
+            (result.outcome === 'red' || (result.outcome === 'incomplete' && !stopping()))
           ? result.outcome
           : undefined;
     if (outcome) {

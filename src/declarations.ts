@@ -206,6 +206,14 @@ export function declarations(tree: RefTree, working = false) {
   const superOnly: unknown[] = [];
   const delivered: string[] = [];
   const exemptions = new Map<string, { reason: string; context: string }>();
+  // A generated file repeats each path in hundreds of tasks, and YAML makes every one a new string.
+  const strings = new Map<string, string>();
+  const once = <T>(value: T): T => {
+    if (typeof value !== 'string') return value;
+    const known = strings.get(value);
+    if (known === undefined) strings.set(value, value);
+    return (known ?? value) as T;
+  };
   function read(path: string, root: boolean) {
     const context = `ref '${tree.ref}' ${path}`;
     return load(working ? readFileSync(path, 'utf8') : tree.read(path), context, root);
@@ -236,7 +244,7 @@ export function declarations(tree: RefTree, working = false) {
     )) {
       text(name, `${context} input set name`);
       if (sets.has(name)) throw new Error(`${context}: duplicate input set '${name}'`);
-      sets.set(name, patterns(value, `${context} set '${name}'`));
+      sets.set(name, patterns(value, `${context} set '${name}'`).map(once));
       contexts.set(name, `${context} set '${name}'`);
     }
     for (const [id, value] of Object.entries(
@@ -313,10 +321,10 @@ export function declarations(tree: RefTree, working = false) {
         carry: task.carry as boolean | undefined,
         timeout: task.timeout as number | undefined,
         maxGb: task['max-gb'] as number | undefined,
-        inputs: patterns(task.inputs, label),
+        inputs: patterns(task.inputs, label).map(once),
         env,
         artifacts,
-        keyed: 'keyed' in task ? filePatterns(task.keyed, `${label} keyed`) : undefined,
+        keyed: 'keyed' in task ? filePatterns(task.keyed, `${label} keyed`).map(once) : undefined,
         links,
         needs,
         sets: membership,

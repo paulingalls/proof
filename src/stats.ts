@@ -87,7 +87,9 @@ export async function stats(args: string[]) {
       ),
     );
     const running = decisions.filter(({ state }) => state === 'RUN').map(({ task }) => task);
-    const history = await store.history(view.project, localDay(previous), localDay(end), by);
+    const history = await store.history(view.project, localDay(previous), localDay(end), {
+      dimension: by,
+    });
     const results = history.results.filter((row) => tasks.has(row.task));
     const prices = pricesFor(results);
     const own = Map.groupBy(results, (row) => row.task);

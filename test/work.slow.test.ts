@@ -469,7 +469,12 @@ for (const active of [false, true])
         expect(
           await f.sql`SELECT * FROM jobs WHERE outcome IS NULL AND claim_host IS NOT NULL`,
         ).toHaveLength(0);
-        if (active) expect(existsSync(join(control, 'stopped'))).toBe(true);
+        if (active) {
+          expect(existsSync(join(control, 'stopped'))).toBe(true);
+          expect(await f.sql`SELECT outcome, claim_host FROM jobs`).toEqual([
+            { outcome: null, claim_host: null },
+          ]);
+        }
       } finally {
         child.kill('SIGKILL');
         await done;
