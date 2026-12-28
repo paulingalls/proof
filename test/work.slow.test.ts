@@ -348,8 +348,10 @@ for (const noticed of ['result', 'claim']) {
       expect(existsSync(join(control, 'c'))).toBe(false);
       await postgres.restart();
       stopped = false;
+      // The worker allows itself 30 s to return its jobs.
       await waitFor(
         async () => (await f.sql`SELECT 1 FROM jobs WHERE claim_host IS NOT NULL`).length === 0,
+        40,
       ).catch((error) => {
         // Seen once at host load 93: say what the worker was doing when it had not let go.
         throw new Error(`${error.message}; worker stderr so far:\n${err}`);

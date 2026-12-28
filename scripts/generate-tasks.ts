@@ -7,8 +7,8 @@ if (!out) throw new Error('PROOF_DECLARATIONS is unset: run through proof');
 // Files a test reads without importing them.
 const reads: Record<string, string[]> = { doctor: ['docs/store.md'] };
 
-// Any host with the checkout and Bun can run the rest.
-const services = /support\/(postgres|work)'|\bdocker\b/i;
+// These start containers of their own, so they need a host with Docker. Not yet tried on Linux.
+const docker = /support\/(postgres|work)'|\bdocker\b/i;
 
 // A green on Linux counts on the Macs too, so these stay on a Mac: files with cases that
 // Linux skips, and files that test each platform's process code, which test-linux repeats.
@@ -19,7 +19,7 @@ const tasks: Record<string, unknown> = {};
 for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()) {
   const name = file.slice('test/'.length, -'.slow.test.ts'.length);
   const text = await Bun.file(file).text();
-  const mac = macCases.test(text) || bothPlatforms.includes(name);
+  const mac = docker.test(text) || macCases.test(text) || bothPlatforms.includes(name);
   tasks[`slow:${name}`] = {
     run: `scripts/guarded --timeout 600 --max-gb 8 -- bun test --timeout=60000 ${file}`,
     links: ['node_modules'],
@@ -33,7 +33,7 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
       ...(reads[name] ?? []),
     ],
     sets: ['merge'],
-    ...(services.test(text) ? {} : { platforms: mac ? ['darwin'] : ['darwin', 'linux'] }),
+    platforms: mac ? ['darwin'] : ['darwin', 'linux'],
   };
 }
 for (const name of [...Object.keys(reads), ...bothPlatforms])
