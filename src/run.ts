@@ -8,7 +8,7 @@ import { Lanes } from './lanes';
 import { currentTree, decide, inspectTaskLinks, renderDecision, Since } from './plan';
 import { providerMismatch } from './provider-inputs';
 import { Providers } from './providers';
-import { dispatch } from './run-admission';
+import { type ClaimSource, dispatch } from './run-admission';
 import { runOptions } from './run-options';
 import { RunProcesses } from './run-process';
 import { runTask, type TaskResult } from './run-task';
@@ -32,10 +32,12 @@ export async function executeRun({
   rerunReasons,
   expectedKeys,
   completed,
+  source,
 }: ReturnType<typeof runOptions> & {
   rerunReasons?: Map<string, string>;
   expectedKeys?: Map<string, string>;
-  completed?: (id: string, result: TaskResult) => void;
+  completed?: (id: string, result: TaskResult) => void | Promise<void>;
+  source?: ClaimSource;
 }) {
   const capacity = hostCapacity();
   const fresh = mode === '--fresh';
@@ -212,7 +214,7 @@ export async function executeRun({
     const pending = ids.map((id, index) => ({ index, id, lane: initial.tasks.get(id)?.lane }));
     const admissions = new Admissions(jobs, budget);
     let fatal: { error: unknown } | undefined;
-    async function execute(index: number, id: string, lane?: string) {
+    async function execute(index: number, id: string, lane?: string, claimedReason?: string) {
       const taskSummary: string[] = [];
       summaries[index] = taskSummary;
       try {
@@ -226,7 +228,7 @@ export async function executeRun({
           fresh,
           strictInputs,
           since,
-          rerunReason: rerunReasons?.get(id) ?? rerunReason,
+          rerunReason: source ? claimedReason : (rerunReasons?.get(id) ?? rerunReason),
           expectedKey: expectedKeys?.get(id),
           live: jobs === 1,
           logFailed: () => {
@@ -254,7 +256,7 @@ export async function executeRun({
           },
         }).finally(() => budget?.release(id));
         if (result) {
-          completed?.(id, result);
+          await completed?.(id, result);
           if (result.gaps?.length) gaps.set(id, result.gaps);
           counts[result.outcome]++;
           if (result.outcome !== 'incomplete') done++;
@@ -280,6 +282,10 @@ export async function executeRun({
     }
     await dispatch({
       pending,
+      source,
+      dropped: (id) => {
+        unfinished.delete(id);
+      },
       admissions,
       budget,
       lanes,

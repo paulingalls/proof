@@ -283,7 +283,7 @@ YAML
     ]);
   });
 
-  test('SIGTERM during setup returns unfinished claims and exits with the signal', async () => {
+  test('SIGTERM during setup leaves jobs unclaimed and exits with the signal', async () => {
     const f = await fixture();
     const control = join(f.source.path, '.git');
     f.poster.commit({
@@ -315,7 +315,7 @@ YAML
     }
   });
 
-  test('failed setup retains its log, releases every claim and invalidates old preparation before retry', async () => {
+  test('failed setup retains its log, leaves jobs open and invalidates old preparation before retry', async () => {
     const f = await fixture();
     const control = join(f.source.path, '.git');
     const flag = join(control, 'fail');

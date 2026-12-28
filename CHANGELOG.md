@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.53.0
+
+- Workers reserve cores and claim one job when it can start, leaving queued jobs available
+  to other workers and refilling room while long siblings run. Current run history replaces
+  posted-price snapshots; posting still writes prices for 0.52 workers.
+- A commit's listed jobs share one run and provider lifetime. During shared provider startup
+  only the initiating job is held, and each completed job updates the registry immediately.
+  Lost claims start nothing; unavailable fresh claims retry while active work continues.
+- Each post publishes its eligible jobs in one transaction. Checkout and setup precede job
+  claims; one checkout still serves one commit at a time, and later posts wait for the current
+  run to end before its commit is listed again.
+
 ## 0.52.1
 
 - A worker started from its checkout's installed proof exits 2 when setup changes that

@@ -321,6 +321,10 @@ test('uncertain and offline results return their claims after sharing recovers a
       await waitFor(
         async () => (db.query('SELECT count(*) AS n FROM results').get() as { n: number }).n === 2,
       );
+      expect(db.query('SELECT task, outcome FROM results ORDER BY task').all()).toEqual([
+        { task: 'a', outcome: 'green' },
+        { task: 'b', outcome: 'green' },
+      ]);
     } finally {
       db.close();
     }
@@ -332,13 +336,14 @@ test('uncertain and offline results return their claims after sharing recovers a
     expect(result.code, result.out + result.err).toBe(1);
     expect(result.out).toContain('sharing uncertain');
     expect(result.out).toContain('not shared');
-    expect(result.out.match(/finished job /g)).toHaveLength(1);
-    expect(result.out).toContain('c green');
+    expect(result.out).not.toContain('finished job');
+    expect(result.out.match(/returned job /g)).toHaveLength(3);
+    expect(existsSync(join(control, 'c'))).toBe(true);
     expect(result.err).toContain('claim unavailable; retrying:');
-    expect(await f.sql`SELECT outcome, claim_host FROM jobs WHERE task != 'c'`).toEqual(
-      Array(2).fill({ outcome: null, claim_host: null }),
+    expect(await f.sql`SELECT outcome, claim_host FROM jobs`).toEqual(
+      Array(3).fill({ outcome: null, claim_host: null }),
     );
-    expect(await f.sql`SELECT * FROM proofs WHERE task != 'c'`).toHaveLength(0);
+    expect(await f.sql`SELECT * FROM proofs`).toHaveLength(0);
     expect(f.poster.cli(['plan', '--tasks', 'a', 'b'], f.env).out).not.toMatch(/^PROVEN /m);
   } finally {
     child.kill('SIGKILL');

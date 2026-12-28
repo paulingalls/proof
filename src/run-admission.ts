@@ -8,6 +8,16 @@ import type { RunProcesses } from './run-process';
 
 type Candidate = { index: number; id: string; lane?: string };
 
+export interface ClaimSource {
+  claim(
+    id: string,
+  ): Promise<
+    | { state: 'claimed'; rerunReason?: string }
+    | { state: 'taken' }
+    | { state: 'unavailable'; message: string }
+  >;
+}
+
 export async function dispatch({
   pending,
   admissions,
@@ -24,6 +34,8 @@ export async function dispatch({
   execute,
   fail,
   failed,
+  source,
+  dropped,
 }: {
   pending: Candidate[];
   admissions: Admissions;
@@ -37,12 +49,15 @@ export async function dispatch({
   view: () => ReturnType<typeof currentTree>;
   expectedKeys?: Map<string, string>;
   startProvider: Providers['start'];
-  execute: (index: number, id: string, lane?: string) => Promise<void>;
+  execute: (index: number, id: string, lane?: string, rerunReason?: string) => Promise<void>;
+  source?: ClaimSource;
+  dropped: (id: string) => void;
   fail: (error: unknown) => void;
   failed: () => boolean;
 }) {
   const { active, jobs, notify } = admissions;
   const jobCount = () => admissions.count();
+  const unavailable = new Set<string>();
   let starting: Promise<void> | undefined;
   while (pending.length || active.size || starting) {
     admissions.listen();
@@ -60,6 +75,7 @@ export async function dispatch({
         pending.length &&
         jobCount() < jobs &&
         !processes.aborted &&
+        !(source && processes.cancelled) &&
         !(processes.interrupted && !providers.live())
       ) {
         const next = admission(
@@ -74,7 +90,23 @@ export async function dispatch({
         if (next < 0) break;
         const candidate = pending[next] as (typeof pending)[number];
         const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
+        if (source) {
+          const needs = view().tasks.get(candidate.id)?.needs ?? [];
+          const sharedStartup = [...active.values()].some((entry) =>
+            needs.some(
+              (name) =>
+                providers.lane(name) === undefined &&
+                !providers.settled(name) &&
+                view().tasks.get(entry.id)?.needs?.includes(name),
+            ),
+          );
+          if (sharedStartup) {
+            excluded.add(candidate.id);
+            continue;
+          }
+        }
         if (
+          !source &&
           jobs > 1 &&
           !processes.cancelled &&
           candidate.lane !== undefined &&
@@ -117,15 +149,40 @@ export async function dispatch({
           excluded.add(candidate.id);
           continue;
         }
-        const entry = pending.splice(next, 1)[0] as (typeof pending)[number];
-        const running = {
-          id: entry.id,
-          lane: entry.lane,
-          ownsJob: true,
-          done: Promise.resolve(),
-        };
+        const entry = candidate;
+        const running = { id: entry.id, lane: entry.lane, ownsJob: true, done: Promise.resolve() };
         active.set(entry.index, running);
-        running.done = execute(entry.index, entry.id, entry.lane).finally(() => {
+        let rerunReason: string | undefined;
+        if (source) {
+          try {
+            const claim = await source.claim(entry.id);
+            if (claim.state === 'unavailable') {
+              if (!unavailable.has(claim.message)) {
+                console.error(`claim unavailable; retrying: ${claim.message}`);
+                unavailable.add(claim.message);
+              }
+              budget.release(entry.id);
+              active.delete(entry.index);
+              gated = true;
+              excluded.add(entry.id);
+              continue;
+            }
+            if (claim.state === 'taken' || processes.cancelled) {
+              budget.release(entry.id);
+              active.delete(entry.index);
+              pending.splice(next, 1);
+              dropped(entry.id);
+              continue;
+            }
+            rerunReason = claim.rerunReason;
+          } catch (error) {
+            budget.release(entry.id);
+            active.delete(entry.index);
+            throw error;
+          }
+        }
+        pending.splice(next, 1);
+        running.done = execute(entry.index, entry.id, entry.lane, rerunReason).finally(() => {
           active.delete(entry.index);
           notify();
         });

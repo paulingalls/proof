@@ -347,8 +347,21 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   has room to start. The poster stores each job's existing budget price using the committed
   declarations and all-time history available at posting, including needed providers.
   Older jobs without a price count as one. An empty core ledger admits one oversized job.
-  Workers finish a granted batch before claiming again, reusing checkout and preparation
-  across consecutive grants of the same commit.
+  **Amendment, proof-m3 and proof-mini, 2026-12-27 — claiming per job:** workers list one
+  commit's eligible jobs, fetch and prepare it before claiming, then reserve ordinary run
+  cores and atomically claim each job only when it can start. Queued jobs stay open; short
+  completions admit more work while long siblings run, and each completion updates its job
+  immediately. During shared provider startup only its initiating job is held. A lost claim
+  returns cores and starts no task or provider. One checkout still serves one commit at a
+  time. The fixed roster shares one run/provider lifetime; after it ends work lists the same
+  commit again before taking the next earliest commit. A later posting waits for that run.
+  Post makes all jobs of one invocation visible in one project-locked transaction. Post
+  keeps writing price for 0.52 workers; this version does not read it. This amendment
+  supersedes finishing a whole granted batch before claiming again, snapshot pricing and
+  the room-snapshot/earliest-commit/`--once` statements in the following Card decisions,
+  the claim-before-checkout ordering in taking jobs above, and "prepares a claimed commit"
+  in checkout preparation below. Ordinary core-budget admission, turns and holding output
+  now own room waits, including `--once`. Paul's words remain unchanged.
   **Card decisions, 2026-12-27:** sizing uses a pruned room snapshot, not a host reservation;
   ordinary execution still controls admission. Scan fitting jobs within the earliest eligible
   commit and wait there if none fits, without bypassing it for another commit. `--once`

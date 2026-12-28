@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { hold, seed } from './support/budget';
+import { hold } from './support/budget';
 import { output, Postgres, waitFor, watchOutput } from './support/postgres';
 import { clone, directory, gated, setup, task } from './support/work';
 
@@ -123,6 +123,8 @@ test('once waits for host room, reports it once, and claims after an ordinary ru
     expect(result.out).toContain('finished job');
     expect(existsSync(join(control, 'a')) || existsSync(join(control, 'p'))).toBe(false);
     expect(await f.sql`SELECT task FROM results WHERE task = 'a'`).toEqual([]);
+    using db = new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
+    expect(db.query("SELECT task FROM results WHERE task = 'a'").all()).toEqual([]);
     expect(await f.sql`SELECT task, claim_host, outcome FROM jobs ORDER BY task`).toEqual([
       { task: 'a', claim_host: 'other', outcome: null },
       { task: 'b', claim_host: expect.any(String), outcome: 'green' },
@@ -142,7 +144,8 @@ test('an empty ledger takes one oversized job and leaves the next open', async (
     b: task(),
   });
   expect(f.post().code).toBe(0);
-  seed({ repo: f.worker, env: f.workerEnv }, 'a', [3]);
+  await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
+    VALUES ('work', 'a', 'history', 'green', 1, 3, 'host', 'commit', 0, ${new Date().toISOString()})`;
   const child = f.worker.spawnCli(['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '2' });
   const done = output(child);
   try {
@@ -185,6 +188,9 @@ test('drains the earliest commit with one checkout and preparation per commit', 
   expect(f.post().code).toBe(0);
   const newer = f.poster.commit({ input: 'new' });
   expect(f.post().code).toBe(0);
+  for (const id of ['a', 'b'])
+    await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
+      VALUES ('work', ${id}, 'history', 'green', ${id === 'a' ? 100 : 1}, ${id === 'a' ? 100 : 1}, 'host', 'commit', 0, ${new Date().toISOString()})`;
   const child = f.worker.spawnCli(['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '1' });
   const done = output(child);
   try {
@@ -244,6 +250,10 @@ test('refills a short job and finishes it while the long job is still running', 
     ]) {
       writeFileSync(join(control, `release-${id}`), '');
       await waitFor(async () => existsSync(join(control, next as string)));
+      await waitFor(
+        async () =>
+          (await f.sql`SELECT outcome FROM jobs WHERE task = ${id}`)[0]?.outcome === 'green',
+      );
       expect(await f.sql`SELECT outcome FROM jobs WHERE task = ${id}`).toEqual([
         { outcome: 'green' },
       ]);
@@ -285,11 +295,12 @@ for (const lane of [undefined, 'lane']) {
     const child = f.worker.spawnCli(['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '3' });
     const done = output(child);
     try {
-      await waitFor(async () => existsSync(join(control, 'p')));
+      await waitFor(
+        async () => existsSync(join(control, 'p')) && existsSync(join(control, 'unrelated')),
+      );
       expect(
         await f.sql`SELECT task FROM jobs WHERE task != 'unrelated' AND claim_token IS NOT NULL`,
       ).toEqual([{ task: 'a' }]);
-      await waitFor(async () => existsSync(join(control, 'unrelated')));
       for (const id of ['a', 'b', 'c', 'd']) expect(existsSync(join(control, id))).toBe(false);
       writeFileSync(join(control, 'release-p'), '');
       expect((await done).code).toBe(0);
