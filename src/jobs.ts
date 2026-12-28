@@ -122,13 +122,23 @@ export async function initializeJobs(query: Query) {
 const columns =
   'id::text AS id, project, "commit", task, key, price, platforms, poster_host, posted_at, log_public_key, tail_payload, tail_created_at::text AS tail_created_at, tail_reason, tail_path, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
 
-function eligibility(project: string, platform: string, declined: string[], kind: JobKind) {
+function eligibility(
+  project: string,
+  platform: string | undefined,
+  declined: string[],
+  kind: JobKind,
+) {
   // Bun encodes a jsonb-bound string as a JSON string; bind the serialized list as text.
   return {
     predicate: `project = ? AND outcome IS NULL AND claim_host IS NULL
-      AND claim_token IS NULL AND platforms::jsonb @> ?::text::jsonb
+      AND claim_token IS NULL
+      ${platform === undefined ? `AND key ${kind === 'fresh' ? 'LIKE' : 'NOT LIKE'} 'fresh:%'` : 'AND platforms::jsonb @> ?::text::jsonb'}
       ${declined.length ? `AND id NOT IN (${declined.map(() => '?').join(', ')})` : ''}`,
-    values: [project, JSON.stringify([encode(platform, kind)]), ...declined],
+    values: [
+      project,
+      ...(platform === undefined ? [] : [JSON.stringify([encode(platform, kind)])]),
+      ...declined,
+    ],
   };
 }
 
@@ -306,7 +316,7 @@ export class Jobs {
 
   async claim(
     project: string,
-    platform: string,
+    platform: string | undefined,
     host: string,
     declined: string[],
     id: string,

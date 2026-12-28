@@ -21,7 +21,7 @@ proof post [--set <name> | --tasks <id> ...] [--wait]  ask workers to run unprov
 proof plan [--since <ref>] [--set <name>] [--json]  what must run, and why
 proof why <task>            current key parts and changes since the newest proof
 proof status --ref <ref> [--set <name>] [--json]  proof state at a committed ref
-proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>]  run tasks and record each result
+proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer]  run tasks and record each result
 proof record <task> --outcome green|red|incomplete [--seconds N]
 proof invalidate --task <t> [--key k | --all]  delete proofs with a manual audit
 proof flakes [--since Nd]    tasks ranked by ordinary contradictions
@@ -73,6 +73,51 @@ clean red followed only by incomplete results remains REFUSED. Dirty selected in
 dirty declarations and undecidable keys still run. With `--since`, an UNREACHED decision
 wins over red history. Ordinary run logs remain local; only the explicit reason is new shared
 result metadata. Posted-job encrypted tails are described under `post`.
+
+### Offering a run
+
+`proof run --offer` posts the selection's keyed RUN tasks declaring `platforms`, then uses the
+ordinary local scheduler over the entire selection. For example:
+
+```sh
+proof run --offer --jobs 2
+```
+
+This host reserves cores before claiming an exact job and starts it as soon as it has room,
+even when that job's platforms exclude this host. Workers retain their platform filter. Tasks
+without `platforms` run here alongside offered work. PROVEN and REFUSED tasks are not posted;
+`--rerun-red <reason>` carries only each decision's rerun reason. A keyless RUN prints
+`<task>: not offered: <reason>` and runs locally. Invalid declarations and missing required
+inputs still fail. An already open job is joined rather than posted twice. If its claimed rerun
+reason cannot be upgraded, the existing post diagnostic prints and the run still joins it.
+
+A job claimed by any worker, including one on this host, leaves local admission and prints
+`waiting for job <id>: <task> on <host>`. It remains in the selection. The run polls without
+needing a free local core, counts each terminal green, red or incomplete once, and waits until
+all selected work is done. A red prints the same bounded encrypted tail as `post --wait`, with
+the same original-poster-only access and unavailable-tail explanations. No second result is
+inserted for remote completion. A remote green needs a shared proof for the current selected
+key; an obsolete outcome causes local execution instead. Released or expired claims reenter
+ordinary local admission. Providers are retained only by local dependents; returning remote
+work can start a new provider lifetime after the earlier one stopped.
+
+Offering prints `offer: nothing offered: ...` and proceeds as a plain run for tracked or untracked
+dirt, HEAD on no remote-tracking branch, no shared store, a store configuration excluding this
+project, or an unreachable store. Existing Store diagnostics are separate. An unacknowledged
+post explains that jobs may remain open. The flag does not push a commit or change the default.
+
+Store loss after posting prints one `offer: store unavailable; ...` line. All outstanding tasks,
+including remotely claimed ones, run locally or reuse genuine proofs; late remote outcomes are
+not accepted for tasks returned to local admission. Held or unacknowledged claims are named
+and left to lease expiry, without a reconnect/release delay. R17 permits duplicate execution
+during a partition. A local result closes its job green only with a matching key and confirmed
+shared proof; changed keys leave the original posted job open for its original commit.
+
+SIGINT/SIGTERM drain local tasks and providers, stop renewal, and return only this run's claims
+when the store is healthy; jobs remain posted. The exit codes are 130/143. During an outage,
+claims remain for lease expiry and the same signal status wins. Remote red/incomplete outcomes
+exit 1 as local ones do. `--offer` with `--fresh`, `--staged`, `--since` or `--strict-inputs`, or a
+duplicate `--offer`, is a usage error (exit 2).
 
 `proof run` defaults to `os.availableParallelism()` concurrent tasks on this machine.
 `proof run --jobs 2` overrides that limit to two; resource lane limits still apply within it.

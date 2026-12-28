@@ -3,7 +3,7 @@ import { taskPrices } from './core-budget';
 import { declarations, selectTasks } from './declarations';
 import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
 import { postingPublicKey, readAndDecryptJobTail } from './job-logs';
-import { Jobs } from './jobs';
+import { type Job, Jobs } from './jobs';
 import { decide } from './plan';
 import { validateRerunReason } from './run-options';
 import { localDay, Store } from './store';
@@ -40,11 +40,8 @@ export async function post(args: string[]) {
   )
     requested = args.slice(1);
   else if (args.length) throw new Error(postUsage);
-  const dirty = dirtyPaths();
-  if (dirty.length) throw new Error(`post requires a clean tree: ${dirty.join(', ')}`);
-  const commit = resolveRef('HEAD');
-  if (!remoteContains(commit))
-    throw new Error(`post requires HEAD ${commit} contained in a remote-tracking branch`);
+  const { commit, problem } = postingHead();
+  if (problem) throw new Error(`post ${problem}`);
   const tree = new RefTree(commit);
   const document = declarations(tree);
   const selected = selectTasks(document.tasks, set, requested);
@@ -152,11 +149,7 @@ async function waitForJobs(jobs: Jobs, ids: string[]) {
       const rows = await jobs.read(ids);
       for (const job of rows) {
         if (!job.outcome || reported.has(job.id)) continue;
-        console.log(`finished job ${job.id}: ${job.task} ${job.outcome} on ${job.finishing_host}`);
-        if (job.outcome !== 'green') {
-          const tail = await readAndDecryptJobTail(job);
-          process.stdout.write(tail.text + (tail.text.endsWith('\n') ? '' : '\n'));
-        }
+        await printJobOutcome(job);
         reported.add(job.id);
         if (job.outcome !== 'green') failed = true;
       }
@@ -180,4 +173,23 @@ async function waitForJobs(jobs: Jobs, ids: string[]) {
     process.off('SIGINT', onInt);
     process.off('SIGTERM', onTerm);
   }
+}
+
+export async function printJobOutcome(job: Job) {
+  console.log(`finished job ${job.id}: ${job.task} ${job.outcome} on ${job.finishing_host}`);
+  if (job.outcome !== 'green') {
+    const tail = await readAndDecryptJobTail(job);
+    process.stdout.write(tail.text + (tail.text.endsWith('\n') ? '' : '\n'));
+  }
+}
+
+export function postingHead() {
+  const commit = resolveRef('HEAD');
+  const dirty = dirtyPaths();
+  const problem = dirty.length
+    ? `requires a clean tree: ${dirty.join(', ')}`
+    : !remoteContains(commit)
+      ? `requires HEAD ${commit} contained in a remote-tracking branch`
+      : undefined;
+  return { commit, problem };
 }

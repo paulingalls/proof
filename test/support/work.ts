@@ -7,7 +7,12 @@ import { Repo } from './repo';
 
 const repos: Repo[] = [];
 const paths: string[] = [];
-afterEach(() => {
+const running: { child: ReturnType<Repo['spawnCli']>; done: Promise<unknown> }[] = [];
+afterEach(async () => {
+  for (const run of running.splice(0)) {
+    if (run.child.exitCode === null) run.child.kill('SIGTERM');
+    await run.done;
+  }
   for (const repo of repos.splice(0)) repo.close();
   for (const path of paths.splice(0)) rmSync(path, { recursive: true, force: true });
 });
@@ -62,3 +67,20 @@ export async function setup(
 
 export const gated = (control: string, id: string, release = id) =>
   `echo hit >> '${control}/${id}'; while [ ! -f '${control}/release-${release}' ]; do sleep 0.05; done`;
+
+export function launch(repo: Repo, args: string[], env: Record<string, string | undefined>) {
+  const child = repo.spawnCli(args, env);
+  let out = '';
+  let err = '';
+  const done = watchOutput(
+    child,
+    (text) => {
+      out = text;
+    },
+    (text) => {
+      err = text;
+    },
+  );
+  running.push({ child, done });
+  return { child, done, out: () => out, err: () => err };
+}

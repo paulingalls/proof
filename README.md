@@ -85,7 +85,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.57.0"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.59.0"
 bunx proof --version
 ```
 
@@ -913,16 +913,43 @@ A gate that runs before a push checks a commit no worker can fetch, so it can po
 project's expensive set already runs at a landing step, no gate needs to change:
 
 1. Merge the trunk into the branch and push it.
-2. `proof post --set <the landing's set> --wait` on the pushed branch. Workers on every registered
-   host take what they may.
-3. Land as usual. The landing still demands every proof itself, so nothing is weakened; it finds
-   the posted tasks PROVEN and runs only what no worker may take.
+2. Use `proof run --offer` for the landing's selection. This host runs tasks as its cores become
+   available while workers take offered tasks. Local-only tasks start alongside them. The run
+   waits for claimed jobs, names each host (including a worker on this host), and counts remote
+   green, red and incomplete outcomes in its summary and exit status. Remote reds print the
+   same private tail as `post --wait`.
+3. Land only after the entire selection succeeds. This repository's `scripts/merge-proven`
+   performs the offered run and merges the pull request.
+
+```sh
+proof run --offer --jobs 2
+```
+
+Only selected RUN tasks declaring `platforms` with a decidable key are offered. PROVEN and
+REFUSED tasks are not posted; `--rerun-red <reason>` preserves the decision's reason on offered
+reds and on local-only reruns. A keyless RUN explains why it is not offered and runs here.
+Existing open jobs are joined. This host may claim its exact jobs even when their platforms
+exclude it, just as a plain run may execute those tasks; worker discovery still respects platforms.
+A released or expired job returns to local admission. Providers serve only local dependents,
+stop when that demand ends, and restart if a remote dependent returns.
+
+Tracked or untracked dirt, HEAD absent from all remote-tracking branches, a missing or excluded
+shared store, or an unreachable store prints one offer explanation and uses a plain run.
+Store diagnostics still print independently. If the store becomes unavailable later, outstanding
+work runs here, including remotely claimed tasks; one explanation names held claims left to lease
+expiry. A partition can cause duplicate execution, but cannot create a proof from a job row alone.
+A selected key that changes runs here and leaves the old posted identity open. Jobs are not
+withdrawn on interruption: healthy-store claims return after local tasks and providers drain;
+SIGINT exits 130 and SIGTERM 143. No commit is pushed by offering.
+
+`--offer` is opt-in and cannot combine with `--fresh`, `--staged`, `--since` or `--strict-inputs`
+(usage error, exit 2). [The command reference](docs/commands.md#offering-a-run) gives the details.
 
 Proofs are keyed by the tree, not the commit: a pushed branch that contains the trunk has the tree
 a trial merge produces, even when the landing tool makes its own local merge commit. If the trunk
 moves in between, only tasks whose keys changed run again. Where the expensive set runs in a
 pre-push hook, move it to the landing or merge step first; this repository's
-[`scripts/merge-proven`](scripts/merge-proven) is that step in 30 lines.
+[`scripts/merge-proven`](scripts/merge-proven) is that step.
 
 #### Setting up a worker host
 

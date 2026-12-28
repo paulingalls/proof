@@ -41,7 +41,7 @@ const commands: Record<string, [string, string]> = {
   ],
   run: [
     runUsage,
-    'Run selected tasks with machine parallelism by default; --jobs 1 streams live. A shared core budget uses PROOF_CPUS capacity, including --jobs 1. --strict-inputs audits undeclared reads. Unchanged reds are REFUSED; --rerun-red <reason> overrides, and --fresh is exempt.',
+    'Run selected tasks with machine parallelism by default; --jobs 1 streams live. A shared core budget uses PROOF_CPUS capacity, including --jobs 1. --strict-inputs audits undeclared reads. --offer shares platform tasks with workers and waits for claimed tasks while running here. Unchanged reds are REFUSED; --rerun-red <reason> overrides, and --fresh is exempt. Offering posts only keyed RUN tasks declaring platforms; keyless tasks explain why they run here. Dirty tracked/untracked files, HEAD on no remote-tracking branch, missing/excluded shared storage or unreachable storage explain a plain-run fallback. Mid-run store loss runs outstanding work here and names claims left to lease expiry. Claimed jobs name their host, count green/red/incomplete, and print private red tails; released/expired jobs return to local admission. --offer rejects --fresh, --staged, --since and --strict-inputs (exit 2).',
   ],
   record: [recordUsage, 'Record an externally obtained task result.'],
   rekey: [

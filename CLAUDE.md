@@ -21,9 +21,9 @@ Never run `bun test`, with or without `scripts/guarded`. A bare run is refused b
 ## The slow tests run at the merge, on the workers
 
 A push runs only the quick set (secrets, lint, typecheck, fast tests). Nothing merges to main except
-through `scripts/merge-proven`, run on the pushed branch after merging `origin/main` into it: it posts
-the slow set for that commit, waits while the workers on every host run it, runs here what no worker
-may take, and merges the pull request only when the whole `merge` set is proven. Never `gh pr merge`
+through `scripts/merge-proven`, run on the pushed branch after merging `origin/main` into it: one
+`run --offer --jobs 4 --set merge` shares tasks with workers while running here, waits for claimed
+jobs, and merges the pull request only when the whole `merge` set is proven. Never `gh pr merge`
 by hand. After `xp.py free land` or `sprint land` opens the pull request, this script is the merge.
 
 To land a card: merge `origin/main` into the branch and push it; run `bun --no-env-file src/cli.ts post

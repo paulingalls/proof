@@ -28,7 +28,7 @@ const usages: Record<string, string> = {
   record: 'usage: proof record <task> --outcome green|red|incomplete [--seconds N]',
   rekey: 'usage: proof rekey [--apply]',
   lint: 'usage: proof lint',
-  run: 'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>]',
+  run: 'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer]',
   doctor: 'usage: proof doctor',
   status: 'usage: proof status --ref <ref> [--set <name>] [--json]',
   why: 'usage: proof why <task>',
@@ -81,6 +81,11 @@ for (const args of [
   ['doctor', '--help', 'x'],
   ['check', '-h', 'x'],
   ['run', '--tasks', '--help'],
+  ['run', '--offer', '--offer'],
+  ['run', '--offer', '--fresh'],
+  ['run', '--offer', '--staged'],
+  ['run', '--offer', '--since', 'HEAD'],
+  ['run', '--offer', '--strict-inputs'],
 ]) {
   test(`preserves usage error: ${args.join(' ')}`, () => {
     expect(repo.cli(args)).toEqual({ code: 2, out: '', err: `proof: ${usages[args[0] ?? '']}\n` });
@@ -220,6 +225,8 @@ test('run help describes shared core admission at every job count', () => {
   expect(out).toContain('including --jobs 1');
   expect(out).not.toContain('Above 1, host CPU');
   expect(out).toContain('PROOF_CPUS');
+  expect(out).toContain('--offer');
+  expect(out).toContain('waits for claimed tasks');
 });
 
 test('post and doctor help describe worker warnings and listings', () => {
