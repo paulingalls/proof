@@ -13,6 +13,10 @@ Never run `bun test`, with or without `scripts/guarded`. A bare run is refused b
 - The fast tests: `bun --no-env-file src/cli.ts run --tasks test-fast`.
 - A card's Acceptance: `bun --no-env-file src/cli.ts run --tasks ...`, so the push gate reuses it.
 - To see one failing test's output, read the log path the red task prints.
+- To repeat a file that is already proven, for example to chase a flake: `bun --no-env-file src/cli.ts
+  run --fresh --tasks slow:<name>`.
+- A red task is not rerun unchanged. Read its log first; then either change something or rerun it
+  with `--rerun-red "<what you found>"`.
 
 ## Every feature is used here first
 

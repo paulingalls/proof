@@ -350,7 +350,10 @@ for (const noticed of ['result', 'claim']) {
       stopped = false;
       await waitFor(
         async () => (await f.sql`SELECT 1 FROM jobs WHERE claim_host IS NOT NULL`).length === 0,
-      );
+      ).catch((error) => {
+        // Seen once at host load 93: say what the worker was doing when it had not let go.
+        throw new Error(`${error.message}; worker stderr so far:\n${err}`);
+      });
       free();
       await waitFor(async () => child.exitCode !== null);
       const result = await done;
