@@ -1,4 +1,4 @@
-import { Database } from 'bun:sqlite';
+import { Database, SQLiteError } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
@@ -40,8 +40,14 @@ type Claim = { run: string; task: string; owner: number; pgid: number | null; pr
 
 type Waiter = { run: string; owner: number; requested: number };
 
+const busy = (error: unknown) =>
+  error instanceof SQLiteError && error.code?.startsWith('SQLITE_BUSY') === true;
+
 export class CoreBudget {
   private readonly db: Database;
+  private readonly path: string;
+  /** What this pass last read; a task it already rules out is refused without another write. */
+  private refusal: { usage?: CoreUsage; earlier: number } | undefined;
   private readonly run = crypto.randomUUID();
   private readonly claims = new Set<string>();
   private prices = new Map<string, number>();
@@ -52,17 +58,20 @@ export class CoreBudget {
   constructor(private readonly capacity: number) {
     const base = statePath();
     mkdirSync(base, { recursive: true });
-    this.db = new Database(join(base, 'core-budget.db'));
+    this.path = join(base, 'core-budget.db');
+    this.db = new Database(this.path);
     try {
-      this.db.exec(`PRAGMA busy_timeout = 5000;
-        CREATE TABLE IF NOT EXISTS claims (
+      this.db.exec('PRAGMA busy_timeout = 5000');
+      this.write('opening', () =>
+        this.db.exec(`CREATE TABLE IF NOT EXISTS claims (
           run TEXT NOT NULL, task TEXT NOT NULL, owner INTEGER NOT NULL,
           pgid INTEGER, price REAL NOT NULL, PRIMARY KEY (run, task)
         );
         CREATE TABLE IF NOT EXISTS waiters (
           sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
           owner INTEGER NOT NULL, requested INTEGER NOT NULL
-        )`);
+        )`),
+      );
     } catch (error) {
       this.db.close();
       throw error;
@@ -91,16 +100,38 @@ export class CoreBudget {
     return { count, claimed, capacity: this.capacity };
   }
 
-  snapshot() {
+  private transact<T>(work: () => T) {
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const usage = this.liveUsage();
+      const result = work();
       this.db.exec('COMMIT');
-      return usage;
+      return result;
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  /** SQLite does not queue writers fairly, so one busy timeout proves nothing: ask for a minute. */
+  private write<T>(operation: string, work: () => T) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return this.transact(work);
+      } catch (error) {
+        if (busy(error) && attempt < 12) continue;
+        if (!(error instanceof SQLiteError)) throw error;
+        throw new Error(`${this.path}: ${operation} failed: ${error.message}`, { cause: error });
+      }
+    }
+  }
+
+  snapshot() {
+    return this.write('reading claims', () => this.liveUsage());
+  }
+
+  /** Starts a pass over the waiting tasks, which reads the ledger afresh. */
+  pass() {
+    this.refusal = undefined;
   }
 
   owns(id: string) {
@@ -114,83 +145,103 @@ export class CoreBudget {
   claim(id: string) {
     if (this.owns(id)) return true;
     const price = this.prices.get(id) ?? 1;
-    this.db.exec('BEGIN IMMEDIATE');
-    const now = Date.now();
-    let claimed = 0;
-    let admitted = false;
-    let earlier = 0;
+    const known = this.refusal;
+    if (known && (!known.usage || known.earlier || !fits(known.usage, price)))
+      return this.refuse(id, price, known);
+    let reading: { usage: CoreUsage; earlier: number; admitted: boolean };
     try {
-      const usage = this.liveUsage();
-      claimed = usage.claimed;
-      const live: Waiter[] = [];
-      for (const waiter of this.db
-        .query<Waiter, []>('SELECT * FROM waiters ORDER BY sequence')
-        .all()) {
-        if (now - waiter.requested >= 2000 || !processAlive(waiter.owner))
-          this.db.query('DELETE FROM waiters WHERE run = ?').run(waiter.run);
-        else live.push(waiter);
-      }
-      const position = live.findIndex((waiter) => waiter.run === this.run);
-      earlier = position < 0 ? live.length : position;
-      admitted = earlier === 0 && fits(usage, price);
-      if (admitted) {
-        this.db
-          .query('INSERT INTO claims (run, task, owner, price) VALUES (?, ?, ?, ?)')
-          .run(this.run, id, process.pid, price);
-        this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
-      } else {
-        this.db
-          .query(`INSERT INTO waiters (run, owner, requested) VALUES (?, ?, ?)
-            ON CONFLICT(run) DO UPDATE SET requested = excluded.requested`)
-          .run(this.run, process.pid, now);
-      }
-      this.db.exec('COMMIT');
+      reading = this.transact(() => this.reserve(id, price));
     } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
+      if (!busy(error)) throw error;
+      return this.refuse(id, price, { earlier: 0 });
     }
+    if (!reading.admitted) return this.refuse(id, price, reading);
+    const since = this.waitingSince.get(id);
+    if (since !== undefined) {
+      this.waited.set(id, (this.waited.get(id) ?? 0) + (performance.now() - since) / 1000);
+      this.waitingSince.delete(id);
+    }
+    this.claims.add(id);
+    this.reportedAt = undefined;
+    this.refusal = undefined;
+    return true;
+  }
+
+  private reserve(id: string, price: number) {
+    const now = Date.now();
+    const usage = this.liveUsage();
+    const live: Waiter[] = [];
+    for (const waiter of this.db
+      .query<Waiter, []>('SELECT * FROM waiters ORDER BY sequence')
+      .all()) {
+      if (now - waiter.requested >= 2000 || !processAlive(waiter.owner))
+        this.db.query('DELETE FROM waiters WHERE run = ?').run(waiter.run);
+      else live.push(waiter);
+    }
+    const position = live.findIndex((waiter) => waiter.run === this.run);
+    const earlier = position < 0 ? live.length : position;
+    const admitted = earlier === 0 && fits(usage, price);
     if (admitted) {
-      const since = this.waitingSince.get(id);
-      if (since !== undefined) {
-        this.waited.set(id, (this.waited.get(id) ?? 0) + (performance.now() - since) / 1000);
-        this.waitingSince.delete(id);
-      }
-      this.claims.add(id);
-      this.reportedAt = undefined;
+      this.db
+        .query('INSERT INTO claims (run, task, owner, price) VALUES (?, ?, ?, ?)')
+        .run(this.run, id, process.pid, price);
+      this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
     } else {
-      if (!this.waitingSince.has(id)) this.waitingSince.set(id, performance.now());
-      if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
-        console.log(
-          `core budget: holding ${id}; price ${price.toFixed(1)} cores; claimed ${claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}`,
-        );
-        this.reportedAt = now;
-      }
+      this.db
+        .query(`INSERT INTO waiters (run, owner, requested) VALUES (?, ?, ?)
+          ON CONFLICT(run) DO UPDATE SET requested = excluded.requested`)
+        .run(this.run, process.pid, now);
     }
-    return admitted;
+    return { usage, earlier, admitted };
+  }
+
+  private refuse(id: string, price: number, reading: { usage?: CoreUsage; earlier: number }) {
+    this.refusal = reading;
+    if (!this.waitingSince.has(id)) this.waitingSince.set(id, performance.now());
+    const now = Date.now();
+    if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
+      const { usage, earlier } = reading;
+      const state = usage
+        ? `claimed ${usage.claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}`
+        : `${this.path} is locked`;
+      console.log(`core budget: holding ${id}; price ${price.toFixed(1)} cores; ${state}`);
+      this.reportedAt = now;
+    }
+    return false;
   }
 
   bind(id: string, pgid: number) {
-    if (
-      this.db.query('UPDATE claims SET pgid = ? WHERE run = ? AND task = ?').run(pgid, this.run, id)
-        .changes !== 1
-    )
-      throw new Error(`missing core claim for '${id}'`);
+    this.write(`binding '${id}'`, () => {
+      const { changes } = this.db
+        .query('UPDATE claims SET pgid = ? WHERE run = ? AND task = ?')
+        .run(pgid, this.run, id);
+      if (changes !== 1) throw new Error(`missing core claim for '${id}'`);
+    });
   }
 
   release(id: string) {
     if (!this.owns(id)) return;
-    const claim = this.db
-      .query<Claim, [string, string]>('SELECT * FROM claims WHERE run = ? AND task = ?')
-      .get(this.run, id);
-    if (!claim) throw new Error(`missing core claim for '${id}'`);
-    if (claim.pgid !== null && groupAlive(claim.pgid))
-      throw new Error(`task group ${claim.pgid} still holds core claim for '${id}'`);
-    this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(this.run, id);
+    this.write(`releasing '${id}'`, () => {
+      const claim = this.db
+        .query<Claim, [string, string]>('SELECT * FROM claims WHERE run = ? AND task = ?')
+        .get(this.run, id);
+      if (!claim) throw new Error(`missing core claim for '${id}'`);
+      if (claim.pgid !== null && groupAlive(claim.pgid))
+        throw new Error(`task group ${claim.pgid} still holds core claim for '${id}'`);
+      this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(this.run, id);
+    });
     this.claims.delete(id);
+    this.refusal = undefined;
   }
 
   close() {
-    this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
-    this.db.close();
+    try {
+      this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
+    } catch (error) {
+      // Other runs drop this row within two seconds, so a busy ledger costs a finished run nothing.
+      if (!busy(error)) throw error;
+    } finally {
+      this.db.close();
+    }
   }
 }

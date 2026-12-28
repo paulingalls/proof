@@ -136,6 +136,11 @@ When earlier waiters block admission it appends `; behind <n> earlier runs`. A p
 current claimed cores. A successful task admission, including reacquisition, resets
 reporting; provider starts and PROVEN skips do not.
 
+Each pass over the waiting tasks reads the ledger once and asks again only for a task that
+reading leaves room for. A ledger that another process keeps locked holds the task, with
+`; <file> is locked` in place of the claimed cores. Recording a started or finished task
+retries a locked ledger for about a minute, then fails the run by file and operation.
+
 A task's held time is wall time from its first refused core claim to admission, summed
 over reacquisitions after provider waits. Jobs and lanes before the first refusal and
 provider starts are excluded. After refusal, time counts even while a cheaper task of

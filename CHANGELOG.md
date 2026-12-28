@@ -7,6 +7,14 @@
   older than seven days. Green jobs and ordinary run results keep no tails in either store.
   Tasks can declare `logs: local` to keep their log only on the worker without changing keys.
 
+## 0.54.1
+
+- A run waiting for cores no longer ends with `database is locked` when other runs keep the
+  core budget busy: it holds its tasks and asks again. Recording a started or finished task
+  retries for about a minute, and a failure names the file and the operation.
+- A waiting run reads the core budget once per pass instead of writing it once per waiting
+  task. With 40 waiting tasks that is about 10 writes a second instead of 343.
+
 ## 0.54.0
 
 - Workers reserve cores and claim one job when it can start, leaving queued jobs available

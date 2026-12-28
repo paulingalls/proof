@@ -951,9 +951,11 @@ commands at a commit. Give store write access only to principals trusted with th
 
 ## How this repo uses proof
 
-This repository declares five real tasks. `lint`, `typecheck` and `test-fast` belong to
-both `commit` and `push`; `test-slow` and `test-linux` belong to `push`. Each sandbox holds only the
-files its command reads. Coverage makes `proof lint` reject unowned source, script
+This repository declares `lint`, `typecheck` and `test-fast` in both `commit` and `push`, and
+`test-linux` in `push`. [scripts/generate-tasks.ts](scripts/generate-tasks.ts) adds one `push` task
+per slow test file, such as `slow:post`, so a red or an edited support file reruns only the files it
+touches. Run some with `bun src/cli.ts run --tasks slow:post slow:work`: a later push reuses their
+proofs. Each sandbox holds only the files its command reads. Coverage makes `proof lint` reject unowned source, script
 and test files.
 
 See [proof.yaml](proof.yaml) for the declarations.
