@@ -60,6 +60,7 @@ export async function work(args: string[]) {
   const declined: string[] = [];
   let failed = false;
   let interrupted = 0;
+  let draining = false;
   let waiting = false;
   let budget: CoreBudget | undefined;
   let heartbeat: ReturnType<typeof startHeartbeat> | undefined;
@@ -77,6 +78,12 @@ export async function work(args: string[]) {
     process.on(signal, handler);
     return { signal, handler };
   });
+  // Finishes the jobs it holds and claims no more; the other signals return them unfinished.
+  const drain = () => {
+    if (!draining) console.log('work: draining; claiming no more jobs');
+    draining = true;
+  };
+  process.on('SIGUSR2', drain);
   let hostLost = false;
   const checkHost = () => {
     if (!hostLost && hostPid !== undefined && process.ppid !== Number(hostPid)) {
@@ -120,7 +127,7 @@ export async function work(args: string[]) {
       claims.fail,
     );
     claims.startRenewal();
-    while (!interrupted) {
+    while (!interrupted && !draining) {
       claims.check();
       const candidates = await jobs.list(
         project,
@@ -129,7 +136,7 @@ export async function work(args: string[]) {
         prepared?.commit,
         kind,
       );
-      if (interrupted) break;
+      if (interrupted || draining) break;
       if (!candidates.length) {
         if (args.includes('--once')) break;
         if (!waiting) console.log('work: waiting for jobs');
@@ -147,7 +154,7 @@ export async function work(args: string[]) {
         if (root.project !== project)
           throw new Error(`job commit declares project '${root.project}', expected '${project}'`);
         await prepareWorker(root.worker, project);
-        if (interrupted) break;
+        if (interrupted || draining) break;
         claims.check();
         if (versionRoot) {
           const { version } = JSON.parse(readFileSync(join(versionRoot, 'package.json'), 'utf8'));
@@ -195,11 +202,12 @@ export async function work(args: string[]) {
             if (!job) throw new Error(`missing candidate '${id}'`);
             return jobPriority(job);
           },
+          draining: () => draining,
           claim: async (id) => {
             const candidate = byTask.get(id);
             if (!candidate) throw new Error(`missing candidate '${id}'`);
             // A signal during the synchronous reads above predates the run's own handler.
-            if (interrupted) return { state: 'taken' };
+            if (interrupted || draining) return { state: 'taken' };
             try {
               const job = await jobs.claim(
                 project,
@@ -246,6 +254,7 @@ export async function work(args: string[]) {
         clearInterval(hostTimer);
         budget?.close();
         for (const { signal, handler } of handlers) process.off(signal, handler);
+        process.off('SIGUSR2', drain);
       }
     }
   }

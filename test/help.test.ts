@@ -23,7 +23,7 @@ const usages: Record<string, string> = {
   check: 'usage: proof check <cases.yaml>',
   post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--priority normal|background] [--fresh | --rerun-red <reason>]',
   work: 'usage: proof work [--once] [--fresh]',
-  host: 'usage: proof host',
+  host: 'usage: proof host [--drain | --stop | --start [<worker>...]]',
   plan: 'usage: proof plan [--since <ref>] [--set <name>] [--json]',
   record: 'usage: proof record <task> --outcome green|red|incomplete [--seconds N]',
   rekey: 'usage: proof rekey [--apply]',

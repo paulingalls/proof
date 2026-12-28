@@ -47,7 +47,8 @@ const represents: Record<string, string> = {
   'held-claims':
     'offer offer-recovery work work-room work-recovery work-setup work-fresh workers job-logs',
   offer: 'offer offer-recovery offer-fresh',
-  host: 'host-workers workers',
+  host: 'host-workers host-drain workers',
+  'host-control': 'host-drain',
   imports: 'imports import-types workspaces closure-manifests',
   invalidate: 'flakes',
   'job-logs': 'job-logs offer offer-recovery',
@@ -75,7 +76,7 @@ const represents: Record<string, string> = {
   record: 'contested',
   rekey: 'rekey',
   'run-admission':
-    'immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room job-needs work-load offer offer-recovery',
+    'immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait work-room job-needs work-load work-drain offer offer-recovery',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options':
     'background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
@@ -98,7 +99,7 @@ const represents: Record<string, string> = {
   unkeyed: 'unkeyed super-only',
   why: 'why why-postgres',
   'worker-setup': 'work-setup',
-  work: 'background-runs work-load work work-setup work-recovery work-fresh work-room workers job-needs container-memory',
+  work: 'background-runs work-load work work-setup work-recovery work-fresh work-room work-drain workers job-needs container-memory',
   workspaces: 'workspaces workspace-sandbox',
   'yaml-keys': 'declarations host-workers',
 };

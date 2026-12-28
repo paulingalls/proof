@@ -18,6 +18,8 @@ export interface ClaimSource {
   observe?: () => Promise<Observation[]>;
   worker?: boolean;
   priority?: (id: string) => RunPriority;
+  /** Set when a worker is to finish what it holds and start nothing else. */
+  draining?: () => boolean;
   posted?: (id: string) => boolean;
   claim(
     id: string,
@@ -115,7 +117,8 @@ export async function dispatch({
     }
     // This run's store never reconnects, so a job claimed now could not publish. The source
     // lists what is left again for a run with a new connection.
-    if (source?.worker && offline()) for (const { id } of pending.splice(0)) dropped(id);
+    if (source?.worker && (offline() || source.draining?.()))
+      for (const { id } of pending.splice(0)) dropped(id);
     let gated = false;
     const excluded = new Set<string>();
     try {

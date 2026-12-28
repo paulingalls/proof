@@ -16,6 +16,7 @@ retain the command's normal errors. An unknown command exits 2 and lists valid c
 
 ```
 proof host                  keep configured workers running
+proof host --drain|--stop|--start [<worker>...]  let running jobs finish, then restart or stop workers
 proof help [<command>]       general help or one command's usage
 proof post [--set <name> | --tasks <id> ...] [--wait]  ask workers to run unproven platform tasks
 proof plan [--since <ref>] [--set <name>] [--json]  what must run, and why
@@ -1864,6 +1865,26 @@ loss every second and stop as on SIGTERM after an outright host kill. Older pinn
 workers do not notice host death; service-manager process cleanup remains useful.
 Workers started without a host do not poll. The host marker is removed before setup,
 generation, providers or tasks run.
+
+### Draining workers
+
+```
+proof host --drain [<worker>...]   finish running jobs, then start again
+proof host --stop [<worker>...]    finish running jobs, then stay stopped
+proof host --start [<worker>...]   start stopped workers
+```
+
+Run these on the machine whose host you mean, as the same user. A draining worker claims
+nothing more, finishes the jobs it holds and exits; the command waits for that, however long the
+longest job takes. With no names, `--drain` drains every worker and the host itself exits 0, so its
+service manager starts it on updated code. `--stop` lasts until `--start` or a host restart.
+
+A worker needs proof 0.71.0 or newer: the signal kills older ones. If any chosen worker is older,
+nothing is drained. Update that clone, then restart the host with SIGTERM while the worker is idle.
+
+The host listens on a loopback port, recorded with its token in `host-control.json` in the state
+directory (mode 600). A worker started without a host drains on SIGUSR2; SIGTERM still returns
+its jobs unfinished.
 
 Service managers keep the host running; the host keeps workers running. Adjust all
 absolute paths, HOME and PATH below for the machine. The host install must be separate

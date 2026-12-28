@@ -32,7 +32,10 @@ const commands: Record<string, [string, string]> = {
     workUsage,
     'Run ordinary posted jobs for this project and host, or --fresh for fresh jobs only; register capacity and host use even while idle. Each job carries its own class; background jobs yield to normal work on this host and age to normal ten minutes after posting. Older jobs run as normal. --once drains eligible jobs. Run worker.setup before generated declarations when preparation changes; retry after failure on the next start.',
   ],
-  host: [hostUsage, 'Keep one worker running per host.yaml entry; see proof host --help.'],
+  host: [
+    hostUsage,
+    'Keep one worker running per host.yaml entry. --drain finishes running jobs, then starts the workers again; with no names the host exits too. --stop keeps them stopped until --start. See proof host --help.',
+  ],
   status: [statusUsage, 'Show proof state at a committed ref.'],
   lint: [lintUsage, 'Check declarations and coverage against the staged tree.'],
   doctor: [
@@ -179,6 +182,8 @@ SIGTERM/SIGINT send SIGTERM once to every child, wait for cleanup, stop restarti
 and exit 143/130; a second signal still waits. Hosted workers from 0.57.0 poll for
 host loss each second and stop as on SIGTERM. Workers pinned to older versions do
 not notice a killed host; workers started without a host are unaffected.
+--drain, --stop and --start talk to the host running as this user on this machine and wait for
+running jobs. Draining needs proof 0.71.0 in the worker; older workers are refused, unsignalled.
 Clone and install first. No fetching, branch following or service installation.
 Run the host from an install no worker checks out. Set HOME and PATH explicitly.
 Service managers restart the host; host restarts its workers.
