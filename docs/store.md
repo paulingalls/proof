@@ -479,8 +479,10 @@ open. Transactions end before execution starts. A release clears claim host, tok
 and renewal times; finishing records the per-task outcome and finishing host/time as soon
 as that task completes. An invocation remembers returned jobs so it cannot immediately
 reclaim them. Listed jobs share one run/provider lifetime. An idle worker with no listed job
-fitting current execution needs reconsiders open work every 250 ms. It yields only for a
-different commit; otherwise its run, admission turn and holding diagnostic continue. An
+fitting current execution needs reconsiders open work every 250 ms. This reconsideration yields
+for a different commit; otherwise its run, admission turn and holding diagnostic continue.
+The existing admission escape can still end an idle run to release provider memory that
+would block the work it waits for. An
 old-job intent prevents yielding. Active jobs and provider startup retain the checkout;
 provider teardown finishes before a switch. Further runs of the prepared commit reuse its
 checkout and declarations; dimension values reset per commit. One checkout cannot run two

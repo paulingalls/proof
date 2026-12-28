@@ -1729,7 +1729,8 @@ unlaned provider. Providers start only for held jobs.
 One checkout serves one commit. Running jobs or provider startup keep that checkout. With
 nothing running and no listed job fitting current execution needs, the worker reconsiders
 open jobs every 250 ms. If selection still chooses this commit, the run retains its turn and
-holding diagnostic. If it chooses another, pending jobs stay open and providers stop before
+holding diagnostic. Admission can also end an idle run to return provider memory that would
+block the work it waits for. If selection chooses another commit, pending jobs stay open and providers stop before
 the switch. An old-job intent keeps waiting instead of yielding. A draining worker never
 lists again after giving its list back and exits after held work finishes.
 

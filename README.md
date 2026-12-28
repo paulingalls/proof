@@ -915,7 +915,8 @@ newer until it has started the old job or finds it taken.
 
 After checkout and preparation, ordinary run admission uses current history and provider
 costs. An idle worker with no fitting listed job checks for another commit every quarter
-second; if the choice stays the same it keeps its run and admission turn. Running jobs and
+second; this check keeps its run and admission turn when the choice stays the same.
+Admission can also return idle provider memory that would block the work it waits for. Running jobs and
 provider startup retain the checkout. Switching commits waits for provider teardown.
 Openness is refreshed before reservation attempts, at most once per quarter second; a job
 already taken is dropped without reserving room. The atomic claim remains authoritative
