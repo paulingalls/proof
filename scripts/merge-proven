@@ -1,0 +1,26 @@
+#!/bin/sh
+# The only way a branch reaches main. The push ran the quick checks; this proves the slow set on
+# the pushed commit, on whichever workers have room, and merges only when all of it is proven.
+# The branch must already contain main, so its tree is the tree the merge produces.
+set -eu
+
+proof="bun --no-env-file src/cli.ts"
+branch=$(git symbolic-ref --short HEAD)
+[ "$branch" != main ] || { echo "merge-proven: run this on the branch, not on main" >&2; exit 2; }
+[ -z "$(git status --porcelain)" ] || { echo "merge-proven: the checkout is not clean" >&2; exit 2; }
+
+git fetch --quiet origin
+head=$(git rev-parse HEAD)
+remote=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
+[ "$remote" = "$head" ] || { echo "merge-proven: push the branch first (origin has ${remote:-nothing}, HEAD is $head)" >&2; exit 2; }
+git merge-base --is-ancestor origin/main HEAD ||
+  { echo "merge-proven: merge origin/main into the branch and push again" >&2; exit 2; }
+
+# Movable tasks go to the workers; a red one prints its log tail here.
+$proof post --set merge --wait
+# What no worker may take runs here, and everything posted is reused as proven.
+$proof run --jobs 4 --set merge
+
+[ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse origin/main)" ] ||
+  { echo "merge-proven: main moved while the set ran; merge it in, push, and run this again" >&2; exit 2; }
+gh pr merge "$branch" --merge

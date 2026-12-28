@@ -988,9 +988,9 @@ commands at a commit. Give store write access only to principals trusted with th
 ## How this repo uses proof
 
 This repository declares `lint`, `typecheck` and `test-fast` in both `commit` and `push`, and
-`test-linux` in `push`. [scripts/generate-tasks.ts](scripts/generate-tasks.ts) adds one `push` task
+`test-linux` in `merge`. [scripts/generate-tasks.ts](scripts/generate-tasks.ts) adds one `merge` task
 per slow test file, such as `slow:post`, so a red or an edited support file reruns only the files it
-touches. Run some with `bun src/cli.ts run --tasks slow:post slow:work`: a later push reuses their
+touches. Run some with `bun src/cli.ts run --tasks slow:post slow:work`: the merge reuses their
 proofs. Each sandbox holds only the files its command reads. Coverage makes `proof lint` reject unowned source, script
 and test files.
 
@@ -1007,12 +1007,15 @@ The pre-push hook scans outgoing commits for secrets with Git's ref-update stdin
 then runs:
 
 ```sh
-bun --no-env-file src/cli.ts run --jobs 2 --set push
+bun --no-env-file src/cli.ts run --jobs 4 --set commit
 ```
 
-A cold commit executes lint, typecheck and fast tests. Push reuses those staged proofs
-after commit and executes the host slow suite and Linux process-control suite; the next push
-reuses all five. A README-only commit runs no task. Editing `docs/store.md` selects slow tests because they execute its
+A cold commit executes lint, typecheck and fast tests; the push reuses those proofs. The slow
+tests and the Linux process-control suite are the `merge` set, and run after the push, because a
+worker can only fetch a pushed commit. [`scripts/merge-proven`](scripts/merge-proven) is the only
+way a branch reaches main: on a pushed branch that contains main it posts the `merge` set, waits
+while the workers on every registered host run what they may take, runs the rest locally, and
+merges the pull request only when all of it is proven. A README-only commit runs no task. Editing `docs/store.md` selects slow tests because they execute its
 setup example. Test edits rerun lint and typecheck; fast and slow test inventories select
 their respective test task. The sprint gate retains `bun install --frozen-lockfile`.
 
@@ -1025,7 +1028,7 @@ The Linux gate requires Docker and builds a local image from `oven/bun:1.4.4` wi
 once, then runs as the image's non-root user with no network. Run it from the repository root:
 
 ```sh
-scripts/guarded --timeout 900 --max-gb 8 -- bun run test-linux
+bun --no-env-file src/cli.ts run --tasks test-linux
 ```
 
 It mounts the current checkout (or proof's task sandbox) read-only, with state and temporary

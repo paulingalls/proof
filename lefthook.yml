@@ -22,8 +22,9 @@ pre-push:
     - script: secrets
       runner: sh
       use_stdin: true
+    # The slow set runs at the merge (scripts/merge-proven): a pushed commit is what workers can fetch.
     - name: tests
-      run: bun --no-env-file src/cli.ts run --jobs 4 --set push
+      run: bun --no-env-file src/cli.ts run --jobs 4 --set commit
 sprint:
   # Land pushes next, and pre-push runs the whole suite; this only checks the lockfile.
   # no `skip:` here: land runs this mid-merge
