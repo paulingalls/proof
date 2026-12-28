@@ -406,8 +406,9 @@ expiry reason and job row. There is no local copy or background expiry service.
 Opening an older registry adds nullable `price DOUBLE PRECISION` without a schema-version
 change or backfill. Post stores the ordinary core-budget price, including needed providers,
 using committed declarations and all-time shared history available then. Older writers omit
-price; workers count only NULL as the legacy one-core price. Reposting retains the original
-price even when history has changed.
+price. Version 0.52 workers count NULL as one core; current workers ignore posted prices
+and use ordinary run history and provider costs. Reposting retains the original price even
+when history has changed.
 
 `post` uses the shared store directly and refuses missing/excluded configuration or failed
 initialization/proof reads instead of falling back. Its local replica still supplies the
@@ -419,20 +420,24 @@ Store writers must be trusted with that authority. Workers extend this registry 
 publish proof through the existing result store.
 
 
-Workers claim a project's eligible commit batch under the existing backend's transaction
-lock, ordered by earliest posting. Each claim uses a fresh, pruned snapshot of the host's
-existing SQLite core ledger. The earliest eligible commit's candidates are scanned in
-posting/id order; each selected price adds to the snapshot's claimed cores. The ordinary
-budget fit rule limits the grant, including admitting one oversized job to an empty ledger.
-Nonfitting jobs stay open, and a completely blocked commit is not bypassed for a later one.
-The snapshot reserves no host cores; ordinary execution still acquires its own claims.
-Nullable `claim_token` identifies each grant, including
-distinct jobs in the same batch or repeated grants on the same hostname. Finish, release
-and renewal require both the job ID and token while still open.
-Transactions end before execution starts. A release clears claim host, token, grant and renewal times;
-finishing records the per-task outcome and finishing host/time. An invocation remembers
-returned jobs so it cannot immediately reclaim them. Consecutive grants reuse the successfully
-prepared commit in that invocation; dimension values reset per commit.
+Workers list a project's earliest eligible commit under the existing backend's project
+transaction lock, assigning no token. They fetch and prepare its checkout before ordinary
+run admission reserves cores and conditionally claims one listed job under the same lock.
+Eligibility is rechecked at claim time; a taken job returns its cores and runs nothing.
+Waiting jobs remain open, and short completions free room without waiting for long siblings.
+The ordinary budget owns prices, oversized admission, turns and holding diagnostics.
+Unlaned provider startup holds only its initiating job; other dependents stay open until it
+settles. No provider starts for an unclaimed job, including a laned dependent.
+
+Nullable `claim_token` identifies each individual claim, including repeated claims on the
+same hostname. Finish, release and renewal require both the job ID and token while still
+open. Transactions end before execution starts. A release clears claim host, token, claim
+and renewal times; finishing records the per-task outcome and finishing host/time as soon
+as that task completes. An invocation remembers returned jobs so it cannot immediately
+reclaim them. The whole listed roster shares one run/provider lifetime. After it ends the
+worker lists that commit again before moving to the next earliest eligible commit, reusing
+its prepared checkout and declarations; dimension values reset per commit. One checkout
+cannot run two commits at once.
 
 Jobs use a required shared Store; execution opens its own ordinary Store so local fallback
 continues to retain results during an outage. A green result acknowledgement is insufficient:
@@ -443,16 +448,17 @@ retries reopen the registry connection and never announce success while it is un
 
 Nullable `rerun_reason` carries the poster's explicit unchanged-red override. Its update
 and worker claims use the same project transaction lock, so an unclaimed job can gain a
-reason but a claimed job cannot silently lose or replace its worker's reason. Plain posting
-keeps the existing unique-index deduplication path. Migration checks columns before ALTER,
-so reopening an already migrated registry needs no table-exclusive migration lock.
+reason but a claimed job cannot silently lose or replace its worker's reason. All jobs of one
+posting invocation are written in one transaction under that same lock, using the existing
+unique-index deduplication path, so workers never list half a posting. Migration checks columns
+before ALTER, so reopening an already migrated registry needs no table-exclusive migration lock.
 
 Nullable `renewed_at` (TIMESTAMPTZ) and nonnegative `lease_lapses` (INTEGER, default 0) are
 added idempotently without a schema-version change or timestamp backfill. `claimed_at`
-remains the grant time. Grant, renewal and expiry use Postgres time; a missing renewal time
+remains the claim time. Claim, renewal and expiry use Postgres time; a missing renewal time
 ages from `claimed_at::timestamptz`. Claims expire at age >= 90 seconds. The same conditional
-UPDATE runs before claiming a project batch and before reading watched jobs. It counts each
-lapse once, clears recoverable claims, and finishes the third lapse `incomplete` with the
+UPDATE runs before listing or claiming project jobs and before reading watched jobs. It counts
+each lapse once, clears recoverable claims, and finishes the third lapse `incomplete` with the
 last claimant's host and a terminal timestamp. Exhaustion creates no result or proof.
 Voluntary returns do not increment the lapse count.
 

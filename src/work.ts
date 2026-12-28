@@ -7,7 +7,7 @@ import { declarations, workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
 import { prepareJobTail } from './job-logs';
-import { Jobs, LostClaim, renewalMilliseconds } from './jobs';
+import { type Job, Jobs, LostClaim, renewalMilliseconds } from './jobs';
 import { key } from './key';
 import { UnreachableStore } from './postgres';
 import { executeRun } from './run';
@@ -39,7 +39,6 @@ export async function work(args: string[]) {
   let failed = false;
   let interrupted = 0;
   let waiting = false;
-  let waitingForRoom = false;
   let budget: CoreBudget | undefined;
   let prepared:
     | { commit: string; tree: RefTree; document: ReturnType<typeof declarations> }
@@ -148,6 +147,39 @@ export async function work(args: string[]) {
     } while (Date.now() < deadline);
     throw new Error(`cannot release held jobs ${[...held.keys()].join(', ')}: ${failure?.message}`);
   }
+  async function complete(job: Job, result?: TaskResult) {
+    if (!held.has(job.id)) return;
+    const green = result?.proofHost !== undefined;
+    const outcome = green
+      ? 'green'
+      : result?.outcome === 'refused'
+        ? 'red'
+        : result?.sharing === 'shared' &&
+            (result.outcome === 'red' || result.outcome === 'incomplete')
+          ? result.outcome
+          : undefined;
+    if (outcome) {
+      const host = result?.proofHost ?? hostname();
+      try {
+        const tail =
+          outcome === 'green'
+            ? undefined
+            : prepareJobTail(job, prepared?.document.tasks.get(job.task)?.logs, result?.retained);
+        await jobs.finish(job.id, job.claim_token as string, outcome, host, tail);
+      } catch (error) {
+        if (!(error instanceof LostClaim)) throw error;
+        takeover(error.id);
+        return;
+      }
+      held.delete(job.id);
+      console.log(`finished job ${job.id}: ${job.task} ${outcome} on ${host}`);
+    } else {
+      if (!(await release(job.id))) return;
+      declined.push(job.id);
+      console.log(`returned job ${job.id}: ${job.task}; not finished`);
+    }
+    if (!green && result?.outcome !== 'declined') failed = true;
+  }
   try {
     budget = new CoreBudget(capacity);
     await jobs.registerWorker(
@@ -160,23 +192,9 @@ export async function work(args: string[]) {
     startRenewal();
     while (!interrupted) {
       if (renewalFailure !== undefined) throw renewalFailure;
-      const usage = budget.snapshot();
-      const grant = await jobs.claim(project, process.platform, hostname(), declined, usage);
-      if (grant.state === 'room') {
-        if (!waitingForRoom)
-          console.log(
-            `work: waiting for room; required ${grant.required.toFixed(1)} cores; claimed ${usage.claimed.toFixed(1)} of ${capacity} cores`,
-          );
-        waitingForRoom = true;
-        waiting = false;
-        await Bun.sleep(250);
-        continue;
-      }
-      waitingForRoom = false;
-      const batch = grant.state === 'claimed' ? grant.jobs : [];
-      for (const job of batch) held.set(job.id, job.claim_token as string);
+      const candidates = await jobs.list(project, process.platform, declined, prepared?.commit);
       if (interrupted) break;
-      if (!batch.length) {
+      if (!candidates.length) {
         if (args.includes('--once')) break;
         if (!waiting) console.log('work: waiting for jobs');
         waiting = true;
@@ -184,7 +202,7 @@ export async function work(args: string[]) {
         continue;
       }
       waiting = false;
-      const commit = (batch[0] as (typeof batch)[number]).commit;
+      const commit = (candidates[0] as Job).commit;
       if (prepared?.commit !== commit) {
         checkoutJob(commit);
         const tree = new RefTree(resolveRef('HEAD'));
@@ -208,8 +226,7 @@ export async function work(args: string[]) {
       }
       const { tree, document } = prepared;
       const runnable = [];
-      for (const job of batch) {
-        if (!held.has(job.id)) continue;
+      for (const job of candidates) {
         const task = document.tasks.get(job.task);
         if (!task) throw new Error(`undeclared posted task '${job.task}'`);
         const current = key(job.task, task, tree);
@@ -218,57 +235,55 @@ export async function work(args: string[]) {
           console.log(
             `${job.task}: key differs from posted key${current.reason ? `: ${current.reason}` : ''}`,
           );
-          await release(job.id);
           declined.push(job.id);
         }
       }
       if (!runnable.length) continue;
-      const results = new Map<string, TaskResult>();
+      const byTask = new Map(runnable.map((job) => [job.task, job]));
+      // Release recovery reopens the registry connection; completions must not reopen it concurrently.
+      let completing = Promise.resolve();
       await executeRun({
         ...runOptions([]),
         requested: runnable.map((job) => job.task),
         expectedKeys: new Map(runnable.map((job) => [job.task, job.key])),
         rerunReasons: new Map(
-          batch.flatMap((job) => (job.rerun_reason === null ? [] : [[job.task, job.rerun_reason]])),
+          runnable.flatMap((job) =>
+            job.rerun_reason === null ? [] : [[job.task, job.rerun_reason]],
+          ),
         ),
+        source: {
+          claim: async (id) => {
+            const candidate = byTask.get(id);
+            if (!candidate) throw new Error(`missing candidate '${id}'`);
+            try {
+              const job = await jobs.claim(
+                project,
+                process.platform,
+                hostname(),
+                declined,
+                candidate.id,
+              );
+              if (!job) return { state: 'taken' };
+              held.set(job.id, job.claim_token as string);
+              byTask.set(id, job);
+              startRenewal();
+              return { state: 'claimed', rerunReason: job.rerun_reason ?? undefined };
+            } catch (error) {
+              if (!(error instanceof UnreachableStore)) throw error;
+              return { state: 'unavailable', message: error.message };
+            }
+          },
+        },
         completed: (id, result) => {
-          results.set(id, result);
+          const job = byTask.get(id);
+          if (!job) throw new Error(`missing candidate '${id}'`);
+          completing = completing.then(() => complete(job, result));
+          return completing;
         },
       });
       if (renewalFailure !== undefined) throw renewalFailure;
-      for (const job of runnable) {
-        if (!held.has(job.id)) continue;
-        const result = results.get(job.task);
-        const green = result?.proofHost !== undefined;
-        const outcome = green
-          ? 'green'
-          : result?.outcome === 'refused'
-            ? 'red'
-            : result?.sharing === 'shared' &&
-                (result.outcome === 'red' || result.outcome === 'incomplete')
-              ? result.outcome
-              : undefined;
-        if (outcome) {
-          const host = result?.proofHost ?? hostname();
-          try {
-            const tail =
-              outcome === 'green'
-                ? undefined
-                : prepareJobTail(job, document.tasks.get(job.task)?.logs, result?.retained);
-            await jobs.finish(job.id, job.claim_token as string, outcome, host, tail);
-          } catch (error) {
-            if (!(error instanceof LostClaim)) throw error;
-            takeover(error.id);
-            continue;
-          }
-          held.delete(job.id);
-          console.log(`finished job ${job.id}: ${job.task} ${outcome} on ${host}`);
-        } else {
-          if (!(await release(job.id))) continue;
-          declined.push(job.id);
-          console.log(`returned job ${job.id}: ${job.task}; not finished`);
-        }
-        if (!green && result?.outcome !== 'declined') failed = true;
+      for (const job of byTask.values()) {
+        if (held.has(job.id)) await complete(job);
       }
     }
   } finally {

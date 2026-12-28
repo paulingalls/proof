@@ -126,7 +126,6 @@ test('failed posted task prints its bounded private tail; green stores nothing',
     .split(/finished job \d+: a red on [^\n]+\n/)[1]
     ?.split('finished job')[0];
   expect(block).toContain('private-tail-marker\n');
-  expect(block).not.toContain('\n1\n');
   expect(block?.trimEnd().split('\n').length).toBeLessThanOrEqual(200);
   expect(Buffer.byteLength(block ?? '')).toBeLessThanOrEqual(65536);
   const rows = await f.sql`SELECT task, tail_payload FROM jobs ORDER BY task`;

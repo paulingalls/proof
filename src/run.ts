@@ -1,4 +1,4 @@
-import { Admissions, admission } from './admission';
+import { Admissions } from './admission';
 import { BlobPool } from './blob-pool';
 import { CoreBudget, hostCapacity } from './core-budget';
 import { declarations, selectTasks } from './declarations';
@@ -8,6 +8,7 @@ import { Lanes } from './lanes';
 import { currentTree, decide, inspectTaskLinks, renderDecision, Since } from './plan';
 import { providerMismatch } from './provider-inputs';
 import { Providers } from './providers';
+import { type ClaimSource, dispatch } from './run-admission';
 import { runOptions } from './run-options';
 import { RunProcesses } from './run-process';
 import { runTask, type TaskResult } from './run-task';
@@ -31,10 +32,12 @@ export async function executeRun({
   rerunReasons,
   expectedKeys,
   completed,
+  source,
 }: ReturnType<typeof runOptions> & {
   rerunReasons?: Map<string, string>;
   expectedKeys?: Map<string, string>;
-  completed?: (id: string, result: TaskResult) => void;
+  completed?: (id: string, result: TaskResult) => void | Promise<void>;
+  source?: ClaimSource;
 }) {
   const capacity = hostCapacity();
   const fresh = mode === '--fresh';
@@ -194,6 +197,7 @@ export async function executeRun({
     const heldSeconds = budget.heldSeconds.bind(budget);
     const longest = Math.max(0, ...prices.values());
     const unfinished = new Set(ids);
+    let total = ids.length;
     const startProvider: Providers['start'] = (name, declaration, slot) => {
       if (staged && !providers.attemptedInstance(name, slot)) {
         for (const dependent of unfinished) {
@@ -210,11 +214,8 @@ export async function executeRun({
     const summaries: string[][] = [];
     const pending = ids.map((id, index) => ({ index, id, lane: initial.tasks.get(id)?.lane }));
     const admissions = new Admissions(jobs, budget);
-    const active = admissions.active;
-    const jobCount = () => admissions.count();
-    const notify = admissions.notify;
     let fatal: { error: unknown } | undefined;
-    async function execute(index: number, id: string, lane?: string) {
+    async function execute(index: number, id: string, lane?: string, claimedReason?: string) {
       const taskSummary: string[] = [];
       summaries[index] = taskSummary;
       try {
@@ -228,7 +229,7 @@ export async function executeRun({
           fresh,
           strictInputs,
           since,
-          rerunReason: rerunReasons?.get(id) ?? rerunReason,
+          rerunReason: source ? claimedReason : (rerunReasons?.get(id) ?? rerunReason),
           expectedKey: expectedKeys?.get(id),
           live: jobs === 1,
           logFailed: () => {
@@ -256,13 +257,12 @@ export async function executeRun({
           },
         }).finally(() => budget?.release(id));
         if (result) {
-          completed?.(id, result);
+          await completed?.(id, result);
           if (result.gaps?.length) gaps.set(id, result.gaps);
           counts[result.outcome]++;
           if (result.outcome !== 'incomplete') done++;
           if (result.notRecorded) notRecorded++;
-          if (!result.quiet)
-            console.log(`progress: ${done}/${ids.length} done; ${tally()}; task ${id}`);
+          if (!result.quiet) console.log(`progress: ${done}/${total} done; ${tally()}; task ${id}`);
         }
         unfinished.delete(id);
         runningNeeds.delete(id);
@@ -280,118 +280,32 @@ export async function executeRun({
         processes.abort();
       }
     }
-    let starting: Promise<void> | undefined;
-    while (pending.length || active.size || starting) {
-      admissions.listen();
-      let held = false;
-      try {
-        processes.memory.check();
-        held = admissions.resumeReady(processes.cancelled);
-      } catch (error) {
+    await dispatch({
+      pending,
+      source,
+      offline: () => store.offline,
+      dropped: (id) => {
+        unfinished.delete(id);
+        total--;
+      },
+      admissions,
+      budget,
+      lanes,
+      prices,
+      longest,
+      preview,
+      providers,
+      processes,
+      view: () => selected,
+      expectedKeys,
+      startProvider,
+      execute,
+      fail: (error) => {
         fatal ??= { error };
         processes.abort();
-      }
-      let gated = false;
-      const excluded = new Set<string>();
-      try {
-        while (
-          pending.length &&
-          jobCount() < jobs &&
-          !processes.aborted &&
-          !(processes.interrupted && !providers.live())
-        ) {
-          const next = admission(
-            pending,
-            [...active.values()],
-            jobs,
-            lanes,
-            prices,
-            longest,
-            excluded,
-          );
-          if (next < 0) break;
-          const candidate = pending[next] as (typeof pending)[number];
-          const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
-          if (
-            jobs > 1 &&
-            !processes.cancelled &&
-            candidate.lane !== undefined &&
-            candidate.lane !== 'solo' &&
-            !lanes.exhausted(candidate.lane) &&
-            preview.get(candidate.id)?.startsWith('RUN ')
-          ) {
-            const task = selected.tasks.get(candidate.id);
-            if (!task) throw new Error(`undeclared task '${candidate.id}'`);
-            const waiting = task.needs?.find(
-              (name) => providers.lane(name) === undefined && !providers.settled(name),
-            );
-            const expected = expectedKeys?.get(candidate.id);
-            const matchesPosted =
-              expected === undefined ||
-              (!selected.declaration &&
-                key(candidate.id, task, selected.tree, selected.dirty).key === expected);
-            if (waiting !== undefined && matchesPosted) {
-              excluded.add(candidate.id);
-              if (!starting && !providers.startingUnlaned()) {
-                const provider = selected.providers.get(waiting);
-                if (!provider) throw new Error(`unknown provider '${waiting}'`);
-                starting = startProvider(waiting, provider)
-                  .then(
-                    () => {},
-                    (error) => {
-                      fatal ??= { error };
-                      processes.abort();
-                    },
-                  )
-                  .finally(() => {
-                    starting = undefined;
-                    notify();
-                  });
-              }
-              continue;
-            }
-          }
-          if (!proven && !processes.cancelled && !budget.claim(candidate.id)) {
-            gated = true;
-            excluded.add(candidate.id);
-            continue;
-          }
-          const entry = pending.splice(next, 1)[0] as (typeof pending)[number];
-          const running = {
-            id: entry.id,
-            lane: entry.lane,
-            ownsJob: true,
-            done: Promise.resolve(),
-          };
-          active.set(entry.index, running);
-          running.done = execute(entry.index, entry.id, entry.lane).finally(() => {
-            active.delete(entry.index);
-            notify();
-          });
-        }
-      } catch (error) {
-        fatal ??= { error };
-        processes.abort();
-      }
-      if (!active.size && !starting && !gated) break;
-      // Nothing notifies this loop when another run releases its claim, so only a held task
-      // polls; a timer left pending would also keep a finished run alive until it fired.
-      let poll: ReturnType<typeof setTimeout> | undefined;
-      const polled =
-        gated || held
-          ? new Promise<void>((wake) => {
-              poll = setTimeout(wake, 100);
-            })
-          : undefined;
-      await Promise.race([
-        admissions.changed,
-        ...(starting ? [starting] : []),
-        ...[...active.values()].map((entry) => entry.done),
-        ...(polled ? [polled] : []),
-        ...(!fatal ? [processes.memory.failure] : []),
-      ]);
-      clearTimeout(poll);
-    }
+      },
+      failed: () => fatal !== undefined,
+    });
     if (jobs > 1) summary.push(...summaries.flat());
     if (fatal) throw fatal.error;
     processes.memory.check();

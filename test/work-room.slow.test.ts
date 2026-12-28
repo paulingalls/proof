@@ -2,8 +2,9 @@ import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { hold } from './support/budget';
 import { output, Postgres, waitFor, watchOutput } from './support/postgres';
-import { clone, directory, setup, task } from './support/work';
+import { clone, directory, gated, setup, task } from './support/work';
 
 const postgres = new Postgres();
 beforeAll(async () => {
@@ -13,19 +14,17 @@ afterAll(async () => {
   await postgres.close();
 });
 
-test('two hosts share a commit in grants of two, counting a legacy price as one', async () => {
+test('two hosts share jobs using current prices and leave work without room open', async () => {
   const control = directory();
   const f = await setup(
     postgres,
     Object.fromEntries(
-      ['a', 'b', 'c'].map((id) => [
-        id,
-        task(`touch '${control}/${id}'; while [ ! -f '${control}/release' ]; do sleep 0.05; done`),
-      ]),
+      ['a', 'b', 'c', 'd', 'e'].map((id) => [id, task(gated(control, id, 'all'))]),
     ),
   );
   expect(f.post().code).toBe(0);
-  await f.sql`UPDATE jobs SET price = NULL WHERE task = 'c'`;
+  await f.sql`UPDATE jobs SET price = 0.1`;
+  await f.sql`UPDATE jobs SET price = NULL WHERE task = 'e'`;
   const env = { ...f.workerEnv, PROOF_CPUS: '2' };
   const first = f.worker.spawnCli(['work', '--once'], env);
   const firstDone = output(first);
@@ -39,21 +38,29 @@ test('two hosts share a commit in grants of two, counting a legacy price as one'
       { task: 'a', held: true },
       { task: 'b', held: true },
       { task: 'c', held: false },
+      { task: 'd', held: false },
+      { task: 'e', held: false },
     ]);
     second = other.spawnCli(['work', '--once'], otherEnv);
     secondDone = output(second);
-    await waitFor(async () => existsSync(join(control, 'c')));
-    writeFileSync(join(control, 'release'), '');
+    await waitFor(async () => existsSync(join(control, 'c')) && existsSync(join(control, 'd')));
+    expect(await f.sql`SELECT claim_token FROM jobs WHERE task = 'e'`).toEqual([
+      { claim_token: null },
+    ]);
+    expect(existsSync(join(control, 'e'))).toBe(false);
+    writeFileSync(join(control, 'release-all'), '');
     const [one, two] = await Promise.all([firstDone, secondDone]);
     expect(one.code).toBe(0);
     expect(two.code).toBe(0);
     expect(one.err + two.err).toBe('');
-    expect(one.out.match(/finished job /g)).toHaveLength(2);
-    expect(two.out.match(/finished job /g)).toHaveLength(1);
-    expect(await f.sql`SELECT outcome FROM jobs`).toEqual(Array(3).fill({ outcome: 'green' }));
+    expect(one.out.match(/finished job /g)?.length).toBeGreaterThanOrEqual(2);
+    expect(two.out.match(/finished job /g)?.length).toBeGreaterThanOrEqual(2);
+    for (const id of ['a', 'b', 'c', 'd', 'e'])
+      expect(readFileSync(join(control, id), 'utf8')).toBe('hit\n');
+    expect(await f.sql`SELECT outcome FROM jobs`).toEqual(Array(5).fill({ outcome: 'green' }));
     for (const [state, count] of [
-      [env.PROOF_STATE_DIR, 2],
-      [otherEnv.PROOF_STATE_DIR, 1],
+      [env.PROOF_STATE_DIR, one.out.match(/finished job /g)?.length ?? 0],
+      [otherEnv.PROOF_STATE_DIR, two.out.match(/finished job /g)?.length ?? 0],
     ] as const) {
       using db = new Database(join(state, 'proof.db'));
       expect(db.query("SELECT task FROM results WHERE outcome = 'green'").all()).toHaveLength(
@@ -61,7 +68,7 @@ test('two hosts share a commit in grants of two, counting a legacy price as one'
       );
     }
   } finally {
-    writeFileSync(join(control, 'release'), '');
+    writeFileSync(join(control, 'release-all'), '');
     first.kill('SIGTERM');
     second?.kill('SIGTERM');
     await Promise.all([firstDone, secondDone]);
@@ -70,13 +77,21 @@ test('two hosts share a commit in grants of two, counting a legacy price as one'
 
 test('once waits for host room, reports it once, and claims after an ordinary run releases it', async () => {
   const control = directory();
-  const f = await setup(postgres, {
-    a: task(),
-    local: task(
-      `touch '${control}/ready'; while [ ! -f '${control}/release' ]; do sleep 0.05; done`,
-      { platforms: undefined },
-    ),
-  });
+  const f = await setup(
+    postgres,
+    {
+      a: task(`touch '${control}/a'`, { needs: ['p'], lane: 'lane' }),
+      b: task(),
+      local: task(
+        `touch '${control}/ready'; while [ ! -f '${control}/release' ]; do sleep 0.05; done`,
+        { platforms: undefined },
+      ),
+    },
+    {
+      providers: { p: { start: `touch '${control}/p'`, stop: 'true' } },
+      lanes: { lane: 2 },
+    },
+  );
   expect(f.post().code).toBe(0);
   const env = { ...f.workerEnv, PROOF_CPUS: '1' };
   const local = f.poster.spawnCli(['run', '--tasks', 'local'], env);
@@ -91,20 +106,29 @@ test('once waits for host room, reports it once, and claims after an ordinary ru
       text = out;
     });
     await waitFor(async () => text.includes('waiting for room') || text.includes('holding a'));
-    expect(text).toContain('work: waiting for room; required 1.0 cores; claimed 1.0 of 1 cores');
+    expect(text).toContain(hold('a', '1.0', '1.0', 1));
     await Bun.sleep(700);
-    expect(text.match(/work: waiting for room/g)).toHaveLength(1);
+    expect(text.match(/core budget: holding/g)).toHaveLength(1);
     expect(child.exitCode).toBe(null);
     expect(await f.sql`SELECT claim_host, outcome FROM jobs`).toEqual([
       { claim_host: null, outcome: null },
+      { claim_host: null, outcome: null },
     ]);
+    await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text WHERE task = 'a' AND claim_token IS NULL`;
     writeFileSync(join(control, 'release'), '');
     expect((await localDone).code).toBe(0);
     const result = await done;
     expect(result.code).toBe(0);
     expect(result.err).toBe('');
     expect(result.out).toContain('finished job');
-    expect(await f.sql`SELECT outcome FROM jobs`).toEqual([{ outcome: 'green' }]);
+    expect(existsSync(join(control, 'a')) || existsSync(join(control, 'p'))).toBe(false);
+    expect(await f.sql`SELECT task FROM results WHERE task = 'a'`).toEqual([]);
+    using db = new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
+    expect(db.query("SELECT task FROM results WHERE task = 'a'").all()).toEqual([]);
+    expect(await f.sql`SELECT task, claim_host, outcome FROM jobs ORDER BY task`).toEqual([
+      { task: 'a', claim_host: 'other', outcome: null },
+      { task: 'b', claim_host: expect.any(String), outcome: 'green' },
+    ]);
   } finally {
     writeFileSync(join(control, 'release'), '');
     local.kill('SIGTERM');
@@ -120,7 +144,8 @@ test('an empty ledger takes one oversized job and leaves the next open', async (
     b: task(),
   });
   expect(f.post().code).toBe(0);
-  await f.sql`UPDATE jobs SET price = 3 WHERE task = 'a'`;
+  await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
+    VALUES ('work', 'a', 'history', 'green', 1, 3, 'host', 'commit', 0, ${new Date().toISOString()})`;
   const child = f.worker.spawnCli(['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '2' });
   const done = output(child);
   try {
@@ -139,7 +164,7 @@ test('an empty ledger takes one oversized job and leaves the next open', async (
   }
 });
 
-test('drains consecutive grants of the earliest commit with one checkout and preparation per commit', async () => {
+test('drains the earliest commit with one checkout and preparation per commit', async () => {
   const control = directory();
   const f = await setup(
     postgres,
@@ -163,6 +188,9 @@ test('drains consecutive grants of the earliest commit with one checkout and pre
   expect(f.post().code).toBe(0);
   const newer = f.poster.commit({ input: 'new' });
   expect(f.post().code).toBe(0);
+  for (const id of ['a', 'b'])
+    await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
+      VALUES ('work', ${id}, 'history', 'green', ${id === 'a' ? 100 : 1}, ${id === 'a' ? 100 : 1}, 'host', 'commit', 0, ${new Date().toISOString()})`;
   const child = f.worker.spawnCli(['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '1' });
   const done = output(child);
   try {
@@ -197,6 +225,130 @@ test('drains consecutive grants of the earliest commit with one checkout and pre
   } finally {
     for (const value of ['old', 'new'])
       for (const id of ['a', 'b']) writeFileSync(join(control, `release-${value}-${id}`), '');
+    child.kill('SIGTERM');
+    await done;
+  }
+});
+
+test('refills a short job and finishes it while the long job is still running', async () => {
+  const control = directory();
+  const f = await setup(
+    postgres,
+    Object.fromEntries(['long', 'a', 'b', 'c'].map((id) => [id, task(gated(control, id))])),
+  );
+  expect(f.post().code).toBe(0);
+  const child = f.worker.spawnCli(['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '2' });
+  const done = output(child);
+  try {
+    await waitFor(async () => existsSync(join(control, 'long')) && existsSync(join(control, 'a')));
+    expect(await f.sql`SELECT claim_token FROM jobs WHERE task IN ('b', 'c')`).toEqual(
+      Array(2).fill({ claim_token: null }),
+    );
+    for (const [id, next] of [
+      ['a', 'b'],
+      ['b', 'c'],
+    ]) {
+      writeFileSync(join(control, `release-${id}`), '');
+      await waitFor(async () => existsSync(join(control, next as string)));
+      await waitFor(
+        async () =>
+          (await f.sql`SELECT outcome FROM jobs WHERE task = ${id}`)[0]?.outcome === 'green',
+      );
+      expect(await f.sql`SELECT outcome FROM jobs WHERE task = ${id}`).toEqual([
+        { outcome: 'green' },
+      ]);
+      expect(await f.sql`SELECT outcome FROM jobs WHERE task = 'long'`).toEqual([
+        { outcome: null },
+      ]);
+    }
+    writeFileSync(join(control, 'release-c'), '');
+    writeFileSync(join(control, 'release-long'), '');
+    expect((await done).code).toBe(0);
+  } finally {
+    for (const id of ['long', 'a', 'b', 'c']) writeFileSync(join(control, `release-${id}`), '');
+    child.kill('SIGTERM');
+    await done;
+  }
+});
+
+for (const lane of [undefined, 'lane']) {
+  test(`only one job holds an unsettled provider, lane=${lane}`, async () => {
+    const control = directory();
+    const f = await setup(
+      postgres,
+      {
+        ...Object.fromEntries(
+          ['a', 'b', 'c', 'd'].map((id) => [
+            id,
+            task(gated(control, id, 'deps'), { needs: ['p'], lane }),
+          ]),
+        ),
+        unrelated: task(`touch '${control}/unrelated'`),
+      },
+      {
+        providers: { p: { start: gated(control, 'p'), stop: `echo hit >> '${control}/stop'` } },
+        lanes: { lane: 3 },
+      },
+    );
+    expect(f.post().code).toBe(0);
+    const child = f.worker.spawnCli(['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '3' });
+    const done = output(child);
+    try {
+      await waitFor(
+        async () => existsSync(join(control, 'p')) && existsSync(join(control, 'unrelated')),
+      );
+      expect(
+        await f.sql`SELECT task FROM jobs WHERE task != 'unrelated' AND claim_token IS NOT NULL`,
+      ).toEqual([{ task: 'a' }]);
+      for (const id of ['a', 'b', 'c', 'd']) expect(existsSync(join(control, id))).toBe(false);
+      writeFileSync(join(control, 'release-p'), '');
+      // Dependents overlap once the provider has settled.
+      await waitFor(
+        async () => ['a', 'b', 'c', 'd'].filter((id) => existsSync(join(control, id))).length >= 2,
+      );
+      writeFileSync(join(control, 'release-deps'), '');
+      expect((await done).code).toBe(0);
+      expect(readFileSync(join(control, 'p'), 'utf8')).toBe('hit\n');
+      expect(readFileSync(join(control, 'stop'), 'utf8')).toBe('hit\n');
+      expect(await f.sql`SELECT outcome FROM jobs`).toEqual(Array(5).fill({ outcome: 'green' }));
+    } finally {
+      writeFileSync(join(control, 'release-p'), '');
+      writeFileSync(join(control, 'release-deps'), '');
+      child.kill('SIGTERM');
+      await done;
+    }
+  });
+}
+
+test('a waiting worker sees a whole post and finishes short while long runs', async () => {
+  const control = directory();
+  const f = await setup(postgres, { long: task(gated(control, 'long')), short: task() });
+  const child = f.worker.spawnCli(['work'], { ...f.workerEnv, PROOF_CPUS: '2' });
+  let text = '';
+  const done = watchOutput(child, (out) => {
+    text = out;
+  });
+  try {
+    await waitFor(async () => text.includes('waiting for jobs'));
+    await f.sql.unsafe(`CREATE FUNCTION slow_short_post() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF NEW.task = 'short' THEN PERFORM pg_sleep(0.6); END IF; RETURN NEW; END $$;
+    CREATE TRIGGER slow_short_post BEFORE INSERT ON jobs FOR EACH ROW EXECUTE FUNCTION slow_short_post()`);
+    expect(f.post().code).toBe(0);
+    await waitFor(
+      async () =>
+        (await f.sql`SELECT outcome FROM jobs WHERE task = 'short'`)[0]?.outcome === 'green',
+    );
+    expect(existsSync(join(control, 'long'))).toBe(true);
+    expect(await f.sql`SELECT outcome FROM jobs WHERE task = 'long'`).toEqual([{ outcome: null }]);
+    writeFileSync(join(control, 'release-long'), '');
+    await waitFor(
+      async () =>
+        (await f.sql`SELECT outcome FROM jobs WHERE task = 'long'`)[0]?.outcome === 'green',
+    );
+    child.kill('SIGTERM');
+    expect((await done).code).toBe(143);
+  } finally {
+    writeFileSync(join(control, 'release-long'), '');
     child.kill('SIGTERM');
     await done;
   }

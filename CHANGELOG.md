@@ -1,11 +1,24 @@
 # Changelog
 
-## 0.54.0
+## 0.55.0
 
 - Failed posted jobs send encrypted tails readable by the original posting state directory.
   `post --wait` prints up to 200 lines and 65,536 UTF-8 bytes; shared-store opens delete tails
   older than seven days. Green jobs and ordinary run results keep no tails in either store.
   Tasks can declare `logs: local` to keep their log only on the worker without changing keys.
+
+## 0.54.0
+
+- Workers reserve cores and claim one job when it can start, leaving queued jobs available
+  to other workers and refilling room while long siblings run. Current run history replaces
+  posted-price snapshots; posting still writes prices for 0.52 workers.
+- A commit's listed jobs share one run and provider lifetime. During shared provider startup
+  only the initiating job is held, and each completed job updates the registry immediately.
+  Lost claims start nothing; an unreachable store ends claiming for
+  that run, active work continues, and the worker lists again with a new connection.
+- Each post publishes its eligible jobs in one transaction. Checkout and setup precede job
+  claims; one checkout still serves one commit at a time, and later posts wait for the current
+  run to end before its commit is listed again.
 
 ## 0.53.1
 

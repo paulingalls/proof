@@ -178,7 +178,7 @@ export class Postgres {
   private remove() {
     if (!this.id) return;
     if (this.verify()) {
-      const result = Bun.spawnSync(['docker', 'rm', '-f', '-v', this.id], { timeout: 10_000 });
+      const result = Bun.spawnSync(['docker', 'rm', '-f', '-v', this.id], { timeout: 20_000 });
       if (result.exitCode !== 0 && this.inspect())
         throw new Error(`docker rm: ${result.stderr.toString()}`);
     }
@@ -257,20 +257,21 @@ export function output(child: ReturnType<typeof Bun.spawn>) {
 export function watchOutput(
   child: ReturnType<typeof Bun.spawn>,
   onStdout?: (text: string) => void,
+  onStderr?: (text: string) => void,
 ) {
-  const stdout = (async () => {
+  const read = async (stream: ReadableStream, seen?: (text: string) => void) => {
     let text = '';
     const decoder = new TextDecoder();
-    for await (const chunk of child.stdout as ReadableStream) {
+    for await (const chunk of stream) {
       text += decoder.decode(chunk, { stream: true });
-      onStdout?.(text);
+      seen?.(text);
     }
     return text + decoder.decode();
-  })();
+  };
   return Promise.all([
     child.exited,
-    stdout,
-    new Response(child.stderr as ReadableStream).text(),
+    read(child.stdout as ReadableStream, onStdout),
+    read(child.stderr as ReadableStream, onStderr),
   ]).then(([code, out, err]) => ({ code, out, err }));
 }
 

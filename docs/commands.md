@@ -1375,8 +1375,9 @@ New requests print `posted job <id>: <task> key <key>`. An existing open job pri
 `already posted job <id>: <task> key <key>` and retains its original commit, platforms, price and
 poster. Open includes claimed jobs. At most one job is open per project/key; a terminal
 attempt permits another post while still unproven. Posting never executes a task or provider.
-Each new job stores the ordinary core-budget price from the committed declarations and
-all-time shared history available at posting: p90 task cores (one without history, minimum
+Each invocation makes its eligible jobs visible together in one transaction.
+For compatibility with 0.52 workers, each new job stores the ordinary core-budget price from
+the committed declarations and all-time shared history available at posting: p90 task cores (one without history, minimum
 0.1), plus each needed provider's declared `cores`. History is not filtered to the commit.
 
 `--rerun-red <reason>` uses run's reason validation: one nonblank line, at most 200 Unicode
@@ -1466,34 +1467,46 @@ survivor's next tick. Older workers register nothing and still execute jobs. Doc
 SQLite diagnostics are unchanged when no shared store is configured.
 
 The checkout must be clean, including staged and untracked files. Missing, excluded or
-unreachable sharing refuses startup with exit 2 before claiming. Each short atomic claim
-selects fitting open jobs of one eligible commit, earliest posting first, scoped to the project
-and this host's declared platform. Before each claim, work reads the host's pruned core ledger
-in its state directory. Capacity uses `PROOF_CPUS` or the ordinary host default. Candidates
-are scanned in posting/id order using their stored prices; a NULL legacy price counts as one.
-A nonfitting candidate is skipped so later fitting candidates of that commit can be taken.
-The grant's total price fits the currently free cores, except that an empty ledger admits
-one oversized job.
-If nothing fits, work waits on that commit instead of trying a later commit.
-This is a room snapshot: other local runs can consume cores during checkout or setup, and
-ordinary run admission still decides when each task starts. A worker finishes its entire
-grant before claiming again. Every grant has its own claim identity. Work renews all
-held claims every 20 seconds, including during checkout preparation, execution, provider
-teardown and reporting. After 90 seconds without renewal, a claim is open again to another
-worker. The third lapse finishes the job `incomplete`, naming the last claimant's host;
+unreachable sharing refuses startup with exit 2 before claiming. Work lists open jobs of one
+eligible commit, earliest posting first, scoped to the project and this host's declared
+platform. Listing assigns no token. After checkout and preparation it gives that fixed roster
+to the ordinary run loop. Each task reserves cores through the host budget, then atomically
+claims its own job under the project lock. Capacity uses `PROOF_CPUS` or the ordinary host
+default; current history and provider costs determine prices as for `run`. Posted prices,
+including legacy NULLs, do not size admission in this version. Post still writes them for
+0.52 workers. An empty core ledger admits one oversized task.
+
+Jobs waiting for room stay open for another worker. When a short task finishes, freed cores
+can start another without waiting for a long sibling. If another worker takes a listed job
+before its claim, work returns its cores and drops it without a task, provider, result or
+exit-code change. Once a run cannot reach the shared store it claims no more jobs, because
+their results could not be published; if a claim met the outage, it prints
+`claim unavailable; this run claims no more jobs: <message>`. Running jobs finish, and work lists
+the remaining jobs again with a new connection. During an unlaned provider's startup, only the job that initiated it is
+held; other dependents stay open until startup settles. This includes laned tasks needing an
+unlaned provider. Providers start only for held jobs.
+
+One checkout serves one commit: jobs of another commit wait until this run ends. Work lists
+the same commit again before taking the next earliest eligible commit. Jobs from a later
+`post` during a run wait for that run to end; they do not join its provider lifetime. One
+`post` publishes all its jobs in one transaction, so a waiting worker lists all of them or
+none. Each completed job is finished or returned immediately while siblings continue.
+Every claimed job has its own identity. Work renews held claims every 20 seconds during
+execution, provider teardown and reporting. After 90 seconds without renewal, a claim is open
+again to another worker. The third lapse finishes the job `incomplete`, naming the last claimant's host;
 voluntary returns do not count. Renewal uses store time. An unavailable renewal is reported
 once per outage and retried on the next tick while retaining the claim.
 
 Work fetches the posted SHA from configured remotes in Git order until one supplies it,
 checks it out detached without force, and leaves HEAD there. Fetch or checkout failure is
 an operational error. Dirt before a subsequent checkout also refuses it. It reloads the
-committed declarations and resets dimension evaluations once per commit. Consecutive grants
-of the prepared commit reuse its checkout and declarations without another fetch or setup
-entry; dirt is still refused before the next grant runs. Unavailable or
+committed declarations and resets dimension evaluations once per commit. Further runs of
+the prepared commit reuse its checkout and declarations without another fetch or setup
+entry; dirt is still refused before execution. Unavailable or
 mismatching keys are named and returned without task/provider execution; execution checks
 the posted key again after provider startup. Returned jobs are excluded for this invocation.
 
-Before claiming, work reads only the root file for the project and worker declaration; it
+At startup, work reads only the root file for the project and worker declaration; it
 runs no generator or setup at startup. After checkout it validates that commit's project and
 prepares the checkout before reading includes or generated declarations. Configure only in
 the root `proof.yaml`:
@@ -1524,7 +1537,7 @@ or the worker declaration change; ignore `.prepared/` in Git.
 
 Setup uses generator logging under `logs/<project>/generators/worker-setup` in the state
 directory. Success deletes the log. Failure retains combined stdout/stderr, exits 2 naming
-the log, returns every claimed job without a result, and runs no generator, provider or task.
+the log, leaves jobs unclaimed without a result, and runs no generator, provider or task.
 The previous success record is removed before an attempt, because a failed command may have
 partially replaced dependencies. Only successful execution and log finalization publish a
 new record atomically. The next start retries, including when returning to the old identity.
@@ -1534,9 +1547,9 @@ A worker runs the proof version it was started with. At startup it checks whethe
 checkout's `node_modules/@pi-innovations/proof` resolves to its running package. If so,
 after preparation it reads the installed version again through that checkout path. A changed
 version exits 2 naming both versions and telling the operator to start the worker again,
-before reading declarations or running any generator, provider or task. Every held job is
-returned without a lease lapse or result. Successful preparation is already recorded: restart
-through the checkout's install to claim those jobs again, skip setup and run the new version.
+before reading declarations or running any generator, provider or task. Jobs stay open
+without a lease lapse or result. Successful preparation is already recorded: restart through
+the checkout's install to claim those jobs, skip setup and run the new version.
 A worker started from a global install or a separate source checkout makes no comparison,
 because restarting that executable would keep its version. Configure a service manager to
 restart the worker on exit. A pin older than this check restarts into a worker without it.
@@ -1554,7 +1567,7 @@ When another worker takes over, work prints a stderr line naming the job and say
 `another worker took it over; its result stays an ordinary result`. It announces no finish
 or return for that claim. The late result follows ordinary publication, and only the current
 claim can finish the job. A takeover does not count toward the worker's exit status; it keeps
-working. SQL and transport failures outside the renewal retry remain operational errors.
+working. Other SQL and transport failures remain operational errors.
 
 `--once` exits after no job it can take remains: 0 when all outcomes are green (including
 an empty queue, only key declines or takeovers), 1 for non-green or unconfirmed outcomes, 2 for
@@ -1567,7 +1580,7 @@ there is room. Without it, work polls for more jobs. Finished jobs print
 SIGINT, SIGTERM and SIGHUP stop the claim loop and exit 130, 143 and 129 respectively.
 Active execution uses ordinary run cancellation and provider teardown before work releases
 unfinished claims. An idle worker prints `work: waiting for jobs` once per idle period.
-A room-blocked worker instead prints once per room wait, for example
-`work: waiting for room; required 1.0 cores; claimed 1.0 of 1 cores`.
-Required is the cheapest eligible price of the earliest commit. Admission or a transition
-to no eligible jobs resets the diagnostic.
+A room-blocked worker uses the ordinary budget diagnostic, for example
+`core budget: holding a; price 1.0 cores; claimed 1.0 of 1 cores`.
+It follows ordinary admission turns and diagnostic throttling, including repeating each
+minute with current claimed cores during a long hold.

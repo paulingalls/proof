@@ -91,18 +91,15 @@ export async function post(args: string[]) {
     );
     const ids: string[] = [];
     const postedPlatforms = new Set<string>();
-    for (const { task, key, platforms, reason } of eligible) {
-      const { job, created, reasonApplied } = await jobs.post(
-        document.project,
-        commit,
-        task,
-        key,
-        platforms,
-        hostname(),
-        reason,
-        prices.get(task),
-        postingPublicKey(),
-      );
+    const posted = await jobs.post(
+      document.project,
+      commit,
+      hostname(),
+      eligible.map((candidate) => ({ ...candidate, price: prices.get(candidate.task) })),
+      postingPublicKey(),
+    );
+    for (const { job, created, reasonApplied } of posted) {
+      const task = job.task;
       if (!reasonApplied) {
         console.log(`already claimed job ${job.id}: ${task}; rerun reason not applied`);
         failed = true;
