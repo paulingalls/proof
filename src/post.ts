@@ -50,24 +50,35 @@ export async function post(args: string[]) {
     const jobs = new Jobs(store.shared);
     let failed = false;
     const eligible: { task: string; key: string; platforms: string[]; reason?: string }[] = [];
+    const decisions = new Map(
+      await Promise.all(
+        [...selected].flatMap(([task, decl]) =>
+          decl.platforms
+            ? [
+                decide(
+                  task,
+                  decl,
+                  tree,
+                  [],
+                  undefined,
+                  document.project,
+                  store,
+                  undefined,
+                  fresh,
+                  undefined,
+                  rerunReason,
+                ).then((decision) => [task, decision] as const),
+              ]
+            : [],
+        ),
+      ),
+    );
     for (const [task, decl] of selected) {
-      if (!decl.platforms) {
+      const decision = decisions.get(task);
+      if (!decl.platforms || !decision) {
         console.log(`${task}: no platforms`);
         continue;
       }
-      const decision = await decide(
-        task,
-        decl,
-        tree,
-        [],
-        undefined,
-        document.project,
-        store,
-        undefined,
-        fresh,
-        undefined,
-        rerunReason,
-      );
       if (decision.state === 'PROVEN') {
         console.log(`${task}: already PROVEN`);
         continue;

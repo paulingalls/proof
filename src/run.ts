@@ -144,23 +144,28 @@ export async function executeRun({
     const decisions = new Map<string, Awaited<ReturnType<typeof decide>>>();
     const initial = selected;
     const missing = new Map<string, string[]>();
-    for (const id of ids) {
-      const task = initial.tasks.get(id);
-      if (!task) throw new Error(`undeclared task '${id}'`);
-      const inspection = inspectTaskLinks(task, initial.tree, initial.dirty);
-      const row = await decide(
-        id,
-        task,
-        initial.tree,
-        initial.dirty,
-        initial.declaration,
-        initial.project,
-        store,
-        inspection,
-        fresh,
-        since,
-        rerunReasons?.get(id) ?? rerunReason,
-      );
+    const rows = await Promise.all(
+      ids.map(async (id) => {
+        const task = initial.tasks.get(id);
+        if (!task) throw new Error(`undeclared task '${id}'`);
+        const inspection = inspectTaskLinks(task, initial.tree, initial.dirty);
+        const row = await decide(
+          id,
+          task,
+          initial.tree,
+          initial.dirty,
+          initial.declaration,
+          initial.project,
+          store,
+          inspection,
+          fresh,
+          since,
+          rerunReasons?.get(id) ?? rerunReason,
+        );
+        return { id, task, inspection, row };
+      }),
+    );
+    for (const { id, task, inspection, row } of rows) {
       decisions.set(id, row);
       preview.set(id, renderDecision(row));
       console.log(renderDecision(row));

@@ -212,10 +212,10 @@ export class Jobs {
     kind: JobKind = 'ordinary',
   ) {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
-      const results = [];
-      for (const { task, key, platforms, reason: rerunReason, price } of candidates) {
-        results.push(
-          await this.postOne(
+      // The connection keeps their order, so ids still follow the declarations.
+      return Promise.all(
+        candidates.map(({ task, key, platforms, reason: rerunReason, price }) =>
+          this.postOne(
             query,
             project,
             commit,
@@ -227,9 +227,8 @@ export class Jobs {
             price,
             publicKey,
           ),
-        );
-      }
-      return results;
+        ),
+      );
     });
   }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.59.1
+
+- Commands ask the store about all their tasks together instead of one after another. On a
+  machine 73 ms from the store, a worker spent about two minutes deciding 390 tasks before it
+  started the first.
+
 ## 0.59.0
 
 - `run --offer` posts selected runnable platform tasks and runs the whole selection here,

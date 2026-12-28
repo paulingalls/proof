@@ -71,19 +71,12 @@ export async function stats(args: string[]) {
             local: true,
           }
         : undefined;
-    const running: string[] = [];
-    for (const [id, task] of tasks) {
-      const decision = await decide(
-        id,
-        task,
-        view.tree,
-        view.dirty,
-        view.declaration,
-        view.project,
-        store,
-      );
-      if (decision.state === 'RUN') running.push(id);
-    }
+    const decisions = await Promise.all(
+      [...tasks].map(([id, task]) =>
+        decide(id, task, view.tree, view.dirty, view.declaration, view.project, store),
+      ),
+    );
+    const running = decisions.filter(({ state }) => state === 'RUN').map(({ task }) => task);
     const history = await store.history(view.project, localDay(previous), localDay(end), by);
     const results = history.results.filter((row) => tasks.has(row.task));
     const prices = pricesFor(results);
