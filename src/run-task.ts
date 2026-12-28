@@ -1,5 +1,6 @@
 import { hostname } from 'node:os';
 import type { BlobPool } from './blob-pool';
+import type { PostedLog } from './job-logs';
 import { key } from './key';
 import type { Lanes } from './lanes';
 import {
@@ -24,7 +25,7 @@ export type TaskResult = {
   sharing?: Sharing;
   proofHost?: string;
   quiet?: boolean;
-  retained?: { path?: string; error?: string };
+  retained?: PostedLog;
   gaps?: string[];
 };
 
@@ -197,9 +198,10 @@ export async function runTask(
       await resume();
       blocked = processes.cancelled;
     }
-    const providerReason = blocked
-      ? providers.blockedReason(id, task.needs ?? [], slot, exhausted !== undefined)
-      : '';
+    const blocker = blocked
+      ? providers.blockedBy(id, task.needs ?? [], slot, exhausted !== undefined)
+      : undefined;
+    const providerReason = blocker?.reason ?? '';
     const current = declaration
       ? { reason: `dirty declaration '${declaration}'`, key: undefined }
       : key(id, task, tree);
@@ -335,7 +337,7 @@ export async function runTask(
         key: current.key,
         sharing,
         proofHost,
-        retained: result.retained,
+        retained: blocker?.retained ?? result.retained,
       };
     } finally {
       for (const sandbox of sandboxes) {

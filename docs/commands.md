@@ -1474,7 +1474,8 @@ The reason is stored on the job and supplied only to that task's ordinary eligib
 result metadata. Reposting with a reason updates an unclaimed open job; a claimed job prints
 `already claimed job <id>: <task>; rerun reason not applied` and exits 1 without changing it.
 
-A red posted job, or an incomplete one with a retained task log, sends an encrypted tail.
+A red posted job, or an incomplete one with a retained task log, sends an encrypted tail. A job
+blocked by a provider sends one line naming the provider and how it failed, then that provider's tail.
 `post --wait` decrypts it only with the original posting state directory's private key and
 prints it directly under the finished line, without per-line indentation. The limit is 200
 lines and 65,536 UTF-8 bytes including `[log tail cut]` and its newline and any display

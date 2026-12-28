@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.2
+
+- A posted job blocked by a provider returns the provider's failure and log tail to its poster,
+  who used to see only `incomplete`.
+
 ## 0.59.1
 
 - Commands ask the store about all their tasks together instead of one after another. On a
