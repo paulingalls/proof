@@ -1,9 +1,12 @@
 import { availableParallelism } from 'node:os';
 
 export const runUsage =
-  'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>]';
+  'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--offer] [--jobs N] [--tasks <id> ... | --set <name>]';
 
 export function runOptions(args: string[]) {
+  const offer = args.includes('--offer');
+  if (args.filter((arg) => arg === '--offer').length > 1) throw new Error(runUsage);
+  args = args.filter((arg) => arg !== '--offer');
   const strictInputs = args.includes('--strict-inputs');
   if (args.filter((arg) => arg === '--strict-inputs').length > 1) throw new Error(runUsage);
   args = args.filter((arg) => arg !== '--strict-inputs');
@@ -43,7 +46,8 @@ export function runOptions(args: string[]) {
     } else throw new Error(runUsage);
   }
   if (mode === '--fresh' && rerunReason !== undefined) throw new Error(runUsage);
-  return { strictInputs, mode, sinceRef, rerunReason, jobs, set, requested };
+  if (offer && (mode !== undefined || strictInputs)) throw new Error(runUsage);
+  return { offer, strictInputs, mode, sinceRef, rerunReason, jobs, set, requested };
 }
 
 export function validateRerunReason(value: string, usage: string) {

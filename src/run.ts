@@ -5,6 +5,7 @@ import { declarations, selectTasks } from './declarations';
 import { RefTree, resolveRef } from './git';
 import { key } from './key';
 import { Lanes } from './lanes';
+import { prepareOffer } from './offer';
 import { currentTree, decide, inspectTaskLinks, renderDecision, Since } from './plan';
 import { providerMismatch } from './provider-inputs';
 import { Providers } from './providers';
@@ -22,6 +23,7 @@ export async function run(args: string[]) {
 }
 
 export async function executeRun({
+  offer,
   strictInputs,
   mode,
   sinceRef,
@@ -78,6 +80,7 @@ export async function executeRun({
       .join(', ') + (notRecorded ? `, not recorded ${notRecorded}` : '');
   let failed = false;
   let logFailed = false;
+  let offering: Awaited<ReturnType<typeof prepareOffer>>;
   let budget: CoreBudget | undefined;
   const processes = new RunProcesses((id, pid) => {
     if (!budget) throw new Error('core budget is not open');
@@ -136,6 +139,7 @@ export async function executeRun({
     budget = new CoreBudget(capacity);
     console.log(`run: ${ids.length} tasks, jobs ${jobs}`);
     const preview = new Map<string, string>();
+    const decisions = new Map<string, Awaited<ReturnType<typeof decide>>>();
     const initial = selected;
     const missing = new Map<string, string[]>();
     for (const id of ids) {
@@ -155,6 +159,7 @@ export async function executeRun({
         since,
         rerunReasons?.get(id) ?? rerunReason,
       );
+      decisions.set(id, row);
       preview.set(id, renderDecision(row));
       console.log(renderDecision(row));
       if (!fresh && row.state === 'RUN' && !task.needs?.length) {
@@ -189,6 +194,10 @@ export async function executeRun({
         console.log(
           `warning: ${refusals.length} ${refusals.length === 1 ? 'task cannot' : 'tasks cannot'} publish: ${refusals[0]}`,
         );
+    }
+    if (offer) {
+      offering = await prepareOffer(selected, decisions, store);
+      source = offering?.source;
     }
     const today = localDay(new Date());
     const history = (await store.history(initial.project, today, today)).results;
@@ -229,7 +238,7 @@ export async function executeRun({
           fresh,
           strictInputs,
           since,
-          rerunReason: source ? claimedReason : (rerunReasons?.get(id) ?? rerunReason),
+          rerunReason: claimedReason ?? rerunReasons?.get(id) ?? rerunReason,
           expectedKey: expectedKeys?.get(id),
           live: jobs === 1,
           logFailed: () => {
@@ -258,6 +267,7 @@ export async function executeRun({
         }).finally(() => budget?.release(id));
         if (result) {
           await completed?.(id, result);
+          await offering?.completed(id, result);
           if (result.gaps?.length) gaps.set(id, result.gaps);
           counts[result.outcome]++;
           if (result.outcome !== 'incomplete') done++;
@@ -344,6 +354,7 @@ export async function executeRun({
     }
     throw error;
   } finally {
+    await offering?.close();
     budget?.close();
     try {
       await store.close();

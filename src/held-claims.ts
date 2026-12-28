@@ -13,6 +13,7 @@ export function heldClaims({
   logs,
   declined,
   failed,
+  verifyKey = false,
 }: {
   registry: () => Jobs;
   reopen: () => Promise<void>;
@@ -21,6 +22,7 @@ export function heldClaims({
   logs: (task: string) => Task['logs'];
   declined: (id: string) => void;
   failed: () => void;
+  verifyKey?: boolean;
 }) {
   const held = new Map<string, string>();
   let recoveryDeadline: number | undefined;
@@ -105,6 +107,7 @@ export function heldClaims({
   }
   async function complete(job: Job, result?: TaskResult) {
     if (!held.has(job.id)) return;
+    if (verifyKey && result?.key !== job.key) result = undefined;
     const green = result?.proofHost !== undefined;
     const outcome = green
       ? 'green'

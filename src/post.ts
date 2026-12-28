@@ -40,11 +40,8 @@ export async function post(args: string[]) {
   )
     requested = args.slice(1);
   else if (args.length) throw new Error(postUsage);
-  const dirty = dirtyPaths();
-  if (dirty.length) throw new Error(`post requires a clean tree: ${dirty.join(', ')}`);
-  const commit = resolveRef('HEAD');
-  if (!remoteContains(commit))
-    throw new Error(`post requires HEAD ${commit} contained in a remote-tracking branch`);
+  const { commit, problem } = postingHead();
+  if (problem) throw new Error(`post ${problem}`);
   const tree = new RefTree(commit);
   const document = declarations(tree);
   const selected = selectTasks(document.tasks, set, requested);
@@ -184,4 +181,15 @@ export async function printJobOutcome(job: Job) {
     const tail = await readAndDecryptJobTail(job);
     process.stdout.write(tail.text + (tail.text.endsWith('\n') ? '' : '\n'));
   }
+}
+
+export function postingHead() {
+  const commit = resolveRef('HEAD');
+  const dirty = dirtyPaths();
+  const problem = dirty.length
+    ? `requires a clean tree: ${dirty.join(', ')}`
+    : !remoteContains(commit)
+      ? `requires HEAD ${commit} contained in a remote-tracking branch`
+      : undefined;
+  return { commit, problem };
 }

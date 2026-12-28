@@ -10,9 +10,11 @@ type Candidate = { index: number; id: string; lane?: string };
 
 export interface ClaimSource {
   worker?: boolean;
+  posted?: (id: string) => boolean;
   claim(
     id: string,
   ): Promise<
+    | { state: 'local' }
     | { state: 'claimed'; rerunReason?: string }
     | { state: 'taken' }
     | { state: 'unavailable'; message: string }
@@ -96,7 +98,7 @@ export async function dispatch({
         if (next < 0) break;
         const candidate = pending[next] as (typeof pending)[number];
         const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
-        if (source) {
+        if (source && (source.worker || source.posted?.(candidate.id))) {
           const needs = view().tasks.get(candidate.id)?.needs ?? [];
           const sharedStartup = [...active.values()].some((entry) =>
             needs.some(
@@ -159,7 +161,7 @@ export async function dispatch({
         const running = { id: entry.id, lane: entry.lane, ownsJob: true, done: Promise.resolve() };
         active.set(entry.index, running);
         let rerunReason: string | undefined;
-        if (source) {
+        if (source && !processes.cancelled) {
           try {
             const claim = await source.claim(entry.id);
             if (claim.state === 'unavailable') {
@@ -176,7 +178,7 @@ export async function dispatch({
               dropped(entry.id);
               continue;
             }
-            rerunReason = claim.rerunReason;
+            if (claim.state === 'claimed') rerunReason = claim.rerunReason;
           } catch (error) {
             budget.release(entry.id);
             active.delete(entry.index);
