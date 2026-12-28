@@ -55,6 +55,7 @@ export async function runAttempt({
   let unbuilt: string | undefined;
   let declarations: string | undefined;
   let log = '';
+  let retained: { path?: string; error?: string } = {};
   let omitted: string[] = [];
   let selected = new Set<string>();
   let delivered = new Set<string>();
@@ -124,7 +125,7 @@ export async function runAttempt({
       result.capture && outcome !== 'green'
         ? `host load ${startLoad.toFixed(1)} -> ${endLoad.toFixed(1)} on ${capacity} CPUs`
         : undefined;
-    const retained =
+    retained =
       result.capture?.finish(
         outcome,
         { root: sandbox.root, patterns: task.artifacts ?? [] },
@@ -150,5 +151,5 @@ export async function runAttempt({
       (reading ? `; ${reading}` : '') +
       logSuffix(retained);
   }
-  return { outcome, seconds, cpuSeconds, unbuilt, log, omitted, delivered };
+  return { outcome, seconds, cpuSeconds, unbuilt, log, omitted, delivered, retained };
 }

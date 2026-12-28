@@ -20,6 +20,11 @@ export type Job = {
   platforms: string;
   poster_host: string;
   posted_at: string;
+  log_public_key: string | null;
+  tail_payload: string | null;
+  tail_created_at: string | null;
+  tail_reason: string | null;
+  tail_path: string | null;
   claim_host: string | null;
   claimed_at: string | null;
   claim_token: string | null;
@@ -64,6 +69,11 @@ export async function initializeJobs(query: Query) {
     "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'jobs'",
   );
   const additions = {
+    log_public_key: 'TEXT',
+    tail_payload: 'TEXT',
+    tail_created_at: 'TIMESTAMPTZ',
+    tail_reason: 'TEXT',
+    tail_path: 'TEXT',
     claim_token: 'TEXT',
     rerun_reason: 'TEXT',
     price: 'DOUBLE PRECISION',
@@ -73,6 +83,12 @@ export async function initializeJobs(query: Query) {
   for (const [column, definition] of Object.entries(additions))
     if (!existing.some((row) => row.column_name === column))
       await query(`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS ${column} ${definition}`);
+  const expired =
+    "tail_created_at < clock_timestamp() - interval '7 days' AND tail_payload IS NOT NULL";
+  // Avoid a write lock on every open while the schema advisory lock is held.
+  if ((await query(`SELECT id FROM jobs WHERE ${expired} LIMIT 1`)).length)
+    await query(`UPDATE jobs SET tail_payload = NULL, tail_path = NULL, tail_reason = 'expired'
+      WHERE ${expired}`);
   const index = await query(
     "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'jobs_open_key'",
   );
@@ -81,7 +97,7 @@ export async function initializeJobs(query: Query) {
 }
 
 const columns =
-  'id::text AS id, project, "commit", task, key, price, platforms, poster_host, posted_at, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
+  'id::text AS id, project, "commit", task, key, price, platforms, poster_host, posted_at, log_public_key, tail_payload, tail_created_at::text AS tail_created_at, tail_reason, tail_path, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
 
 type ClaimResult =
   | { state: 'empty' }
@@ -138,11 +154,12 @@ export class Jobs {
     host: string,
     rerunReason?: string,
     price?: number,
+    publicKey?: string,
   ) {
     const write = async (query: Query) => {
       const [created] = await query<Job>(
-        `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price, log_public_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (project, key) WHERE outcome IS NULL DO NOTHING RETURNING ${columns}`,
         project,
         commit,
@@ -153,6 +170,7 @@ export class Jobs {
         new Date().toISOString(),
         rerunReason ?? null,
         price ?? null,
+        publicKey ?? null,
       );
       if (created) return { job: created, created: true, reasonApplied: true };
       let [job] = await query<Job>(
@@ -248,13 +266,24 @@ export class Jobs {
     return new Set(rows.map((row) => row.id));
   }
 
-  async finish(id: string, token: string, outcome: Outcome, host: string) {
+  async finish(
+    id: string,
+    token: string,
+    outcome: Outcome,
+    host: string,
+    tail?: { payload?: string; reason?: string; path?: string },
+  ) {
     const rows = await this.query(
-      `UPDATE jobs SET outcome = ?, finishing_host = ?, finished_at = ?
+      `UPDATE jobs SET outcome = ?, finishing_host = ?, finished_at = ?, tail_payload = ?, tail_reason = ?, tail_path = ?,
+       tail_created_at = CASE WHEN ?::text IS NOT NULL THEN clock_timestamp() ELSE NULL END
        WHERE id = ? AND claim_token = ? AND outcome IS NULL RETURNING id`,
       outcome,
       host,
       new Date().toISOString(),
+      tail?.payload ?? null,
+      tail?.reason ?? null,
+      tail?.path ?? null,
+      tail?.payload ?? null,
       id,
       token,
     );

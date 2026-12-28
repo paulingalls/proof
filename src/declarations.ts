@@ -31,6 +31,7 @@ export type Task = {
   needs?: string[];
   sets?: string[];
   platforms?: ('darwin' | 'linux')[];
+  logs?: 'local';
   lane?: string;
   carry?: boolean;
   timeout?: number;
@@ -255,6 +256,7 @@ export function declarations(tree: RefTree, working = false) {
           'needs',
           'sets',
           'platforms',
+          'logs',
           'lane',
           'dimensions',
           'keyed',
@@ -319,6 +321,7 @@ export function declarations(tree: RefTree, working = false) {
         needs,
         sets: membership,
         platforms: task.platforms as Task['platforms'],
+        logs: task.logs as Task['logs'],
         lane: 'lane' in task ? text(task.lane, `${label} lane`) : undefined,
       });
     }

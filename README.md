@@ -44,7 +44,8 @@ of all test time.
   every machine that runs them. Each skip is priced at the task's median green time, as
   `proof stats` does.
 - **Shared without a service.** Proofs live in local SQLite, or in one Postgres reached
-  over your tailnet. The store holds metadata only and is a cache: losing it costs reruns,
+  over your tailnet. The store holds proof metadata and encrypted failed posted-job tails.
+  Losing this cache costs reruns,
   never correctness.
 - **Built for agent-scale concurrency.** Parallel jobs, resource lanes for simulators and
   devices, providers that start shared stacks once, a shared core budget so concurrent
@@ -63,9 +64,10 @@ of all test time.
 - **A key is computed from the tree, never from a diff.** A task's key hashes its id, the
   meaning of its declaration, the content of its tree-derived inputs, and declared
   dimensions. OS, CPU and Bun version are deliberately not in the key.
-- **Proofs live in one shared store.** Postgres (optional) stores metadata only: task, key,
+- **Proofs live in one shared store.** Postgres (optional) stores proof metadata: task, key,
   outcome, host, timings, dimension hashes, declared dimension values and contradictions,
-  never logs. Each machine keeps a local SQLite copy of its own results.
+  plus encrypted failed posted-job tails, never readable logs. Each machine keeps a local
+  SQLite copy of its own results.
 - **Declarations are enforced, not trusted.** Tasks run in a sandbox holding their selected
   inputs and root `delivered` files. Missing selected inputs fail loudly. An undecidable
   task always runs.
@@ -171,6 +173,7 @@ tasks:
       - 'fixtures/**'
     sets: [commit, push]       # repository-owned task boundaries
     platforms: [darwin, linux] # optional worker eligibility for proof post
+    logs: local                # optional: keep posted-job logs only on the worker; not keyed
     env: [CI]                  # caller env names passed into the sandbox
     links: [node_modules]      # untracked paths the sandbox links in
 coverage: ['src/**', 'scripts/**']
@@ -722,6 +725,26 @@ proof post --tasks a b --wait
 proof status --ref HEAD
 ```
 
+Failed posted jobs (red, or incomplete with a retained task log) send an encrypted tail to
+Postgres. `post --wait` prints it under the finished line: at most 200 lines and 65,536 UTF-8
+bytes including the cut marker and display newline. A long line keeps its suffix. Green jobs
+send no tail. Ordinary `proof run` results and SQLite keep no log text.
+
+Only the original poster's state-directory key can read the tail. First posting creates
+`job-logs/private.pem` (mode 600 in a mode-700 directory); later posts reuse it. Losing that
+key loses access, and a different state directory gets a posting-host-only message. Reposting
+an open job keeps its original recipient. Each tail uses a fresh AES-256-GCM secret and nonce,
+wrapped with the poster's RSA-3072 public key using OAEP/SHA-256. The store holds ciphertext,
+never readable log text. On any shared-store open, tails older than seven days by store time
+are deleted; job rows remain. Worker log retention is unchanged.
+
+Declare `logs: local` to send no tail, even on failure. Like `platforms`, this field does not
+enter the task key (selected declaration bytes still do). The waiter names the worker and
+retained log path; that path and the opt-out reason are plaintext metadata. Old posters
+without a public key send no tail. Missing captures, exhausted leases and expired tails
+produce an explicit reason. A tail can contain anything a test printed, including sensitive
+data, visible to anyone with access to the posting host's private key or displayed output.
+
 Use your repository's set and task names. Reposting finds the same open job for a project
 and key. `--wait` reports outcomes and finishing hosts, counts unclaimed jobs by platforms
 each minute, and exits 0 for all green or 1 for any other outcome. Interrupting leaves jobs
@@ -912,8 +935,10 @@ suite. The shape, using Docker and [Tailscale](https://tailscale.com):
 If the store is unreachable, proof-reading and execution commands say so and use that machine's own proofs;
 `post` and `work` refuse instead of falling back. Results recorded
 meanwhile aren't uploaded later. `invalidate` deletes locally but exits 2 if shared deletion cannot
-be confirmed, warning that the shared proof may survive. The store holds metadata only (task, key, outcome, host, timings, dimension hashes, declared
-dimension values), never logs or general command output. Losing the store costs re-runs and any pending job requests.
+be confirmed, warning that the shared proof may survive. The store holds proof metadata
+(task, key, outcome, host, timings, dimension hashes, declared dimension values), plus the
+encrypted failed posted-job tails described above. Readable logs and general command output
+never enter the stores. Losing the store costs re-runs and any pending job requests.
 
 **Trust boundary:** whoever can write to the shared store can have workers run a repository's
 commands at a commit. Give store write access only to principals trusted with that execution.

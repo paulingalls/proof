@@ -96,7 +96,8 @@ remote-only sources. Dry run writes no proofs, and an unreachable store fails in
 Declared dimension values are non-secret facts. `record` and `run` also write their resolved,
 trimmed values for every result outcome, in the result transaction on each backend. A dimension
 must not print a secret, even if its command reads ambient env. General command output and logs
-remain excluded. The additive `dimension_values` table has `result_id` referencing `results(id)`,
+remain excluded from result metadata; encrypted posted-job tails live only in the shared jobs
+registry described below. The additive `dimension_values` table has `result_id` referencing `results(id)`,
 `name`, and `value`, with primary key `(result_id, name)`. It is created with `IF NOT EXISTS`;
 schema version stays 2, and v0.14.1 clients continue opening and writing the store. No values are
 backfilled: older clients' results appear under `(no recorded value)` in `stats --by`.
@@ -377,6 +378,31 @@ terminal rows require finishing host and time, while open rows carry neither. Op
 outcome is NULL, including claimed jobs. A unique partial index on project/key prevents
 concurrent posters creating a second open job. Existing rows retain their identity, commit,
 platforms, price and poster; terminal attempts do not prevent a later post.
+Posted jobs also have nullable `log_public_key`, `tail_payload`, `tail_reason`, `tail_path`
+(TEXT) and `tail_created_at` (TIMESTAMPTZ), added on shared-store open. The poster sends its
+RSA-3072 public key; deduplication keeps the original recipient. Its private PEM stays in
+`<state directory>/job-logs/private.pem`, mode 600 in a mode-700 directory. Key loss makes
+old tails unreadable. Anyone with that key or access to displayed output can read what a
+test printed, including sensitive data.
+
+Only red jobs and incomplete jobs with a retained task log send tails, bounded to 200
+lines and 65,536 UTF-8 bytes including cut marker and display newline. Every tail uses a
+fresh random AES-256-GCM secret and nonce; RSA-OAEP/SHA-256 wraps the secret. The JSON
+envelope contains only base64 wrapped key, nonce, tag and ciphertext. Worker encryption
+precedes the token-guarded terminal UPDATE, so outcome and payload become visible together.
+No readable log text enters Postgres; no tails enter results, proofs or SQLite. Ordinary
+runs and local worker log retention are unchanged. Green jobs send nothing. Older posters
+without a key send no tail. Another state directory cannot decrypt the original recipient's
+tail and gets an explicit posting-host-only message.
+
+`logs: local` disables tail sending without changing the task key (selected declaration
+bytes still count). Only its reason and retained worker path are stored as plaintext
+metadata; the waiter names that path and host. Other absent-tail reasons distinguish legacy
+posters, no capture, expiry and exhausted leases with no worker result. Payload creation is
+stamped with `clock_timestamp()`. On every shared-store open, an UPDATE clears envelopes
+older than seven days by database time and their path metadata, retaining the timestamp,
+expiry reason and job row. There is no local copy or background expiry service.
+
 Opening an older registry adds nullable `price DOUBLE PRECISION` without a schema-version
 change or backfill. Post stores the ordinary core-budget price, including needed providers,
 using committed declarations and all-time shared history available then. Older writers omit

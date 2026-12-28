@@ -2,7 +2,7 @@ import { afterEach } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Postgres } from './postgres';
+import { type Postgres, waitFor, watchOutput } from './postgres';
 import { Repo } from './repo';
 
 const repos: Repo[] = [];
@@ -29,6 +29,17 @@ export const task = (run = 'true', extra = {}) => ({
 });
 export const document = (tasks: Record<string, unknown>, extra = {}) =>
   JSON.stringify({ version: 1, project: 'work', tasks, ...extra });
+export async function waiting(poster: Repo, env: Record<string, string>) {
+  const child = poster.spawnCli(['post', '--wait'], env);
+  let out = '';
+  const done = watchOutput(child, (text) => {
+    out = text;
+  });
+  await waitFor(async () => out.includes('posted job') || child.exitCode !== null);
+  if (child.exitCode !== null)
+    throw new Error(`waiter exited before work: ${JSON.stringify(await done)}`);
+  return { done };
+}
 export async function setup(
   postgres: Postgres,
   tasks: Record<string, unknown> = { a: task() },

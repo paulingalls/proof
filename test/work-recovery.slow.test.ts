@@ -148,6 +148,7 @@ test('the third lapsed lease ends a waiting post as incomplete without fabricati
   expect(result.code, result.err).toBe(1);
   expect(result.out.match(/finished job/g)).toHaveLength(1);
   expect(result.out).toContain(`a incomplete on ${hostname()}`);
+  expect(result.out).toContain('no log reached the store: three lapsed leases; no worker result');
   const [job] = await f.sql`SELECT outcome, finishing_host, finished_at FROM jobs`;
   expect(job.outcome).toBe('incomplete');
   expect(job.finishing_host).toBe(hostname());

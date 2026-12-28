@@ -8,6 +8,7 @@ export function taskOptions(task: Record<string, unknown>, label: string) {
       (task.timeout as number) > 2147483)
   )
     throw new Error(`${label}: timeout must be a whole number of seconds from 1 to 2147483`);
+  if ('logs' in task && task.logs !== 'local') throw new Error(`${label}: logs must be local`);
   if ('carry' in task && typeof task.carry !== 'boolean')
     throw new Error(`${label}: carry must be a boolean`);
   if (

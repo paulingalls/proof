@@ -260,7 +260,7 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   - An incomplete or killed run contests nothing.
   - `proof flakes` ranks tasks by contradictions.
   - A flake is re-run alone; never serialise a whole tier for one flake.
-  - Logs stay on the machine: they may hold private data, so they never reach either store (R13).
+  - Logs stay on the machine except for the encrypted posted-job tail exception in R13.
   - **Amendment, Paul, 2026-12-17:** once no proof remains, a newest clean red at the
     unchanged key is REFUSED. The contested execution above stays exempt. Only clean
     green/red history counts; incomplete and manual results contest nothing, so a clean
@@ -291,6 +291,21 @@ The package has its own tests for its own behaviour, on synthetic repos it build
 - **R13. Metadata only:** task, key, outcome, host, commit, seconds, timestamps,
   dimension hashes and contradiction records. Never logs or output: app-a's logs can contain
   private personal data.
+  - **Amendment, Paul, 2026-12-27 (posted-job tails):** "the logs are important for debugging since
+    the failures happen elsewhere, but I agree that at times something sensitive might slip into the
+    log"; approved: "rewrite the card for the encrypted design as you suggested". Failed posted jobs
+    only (red, or incomplete with a worker log) may store an encrypted tail readable only with the
+    posting host's private key, never readable log text. Each posting host creates one owner-only
+    private key in its state directory on first post and sends its public key with each job; workers
+    use Bun's built-in cryptography and a fresh secret per tail. No key means no tail; green means
+    no tail. At most 200 lines and 65,536 UTF-8 bytes, counting the cut marker and display newline;
+    an overlong line keeps its suffix and is marked cut. Tails expire after seven days by store time
+    on the next shared-store open; job rows remain. A task declaring `logs: local` sends no tail and
+    this field, like `platforms`, is not keyed; its worker log path and reason may be plaintext
+    metadata so the poster can name them. Ordinary run results and SQLite hold no log text. Lapsed
+    leases without a worker result report that no log reached the store and why. Anyone with access
+    to the posting host's private key or displayed output can see what a test printed; encryption
+    does not sanitize it.
   - **Amendment, Paul, 2026-12-27:** the seconds a task waited for the host's core budget are permitted result metadata (`held_seconds`): from its first refused claim to its admission, summed over reacquisitions. Older and manually recorded rows carry none.
   - **Amendment, Paul, 2026-12-26:** per-attempt CPU seconds are permitted result metadata,
     paired with that attempt's wall seconds. CPU includes waited descendants. Historical

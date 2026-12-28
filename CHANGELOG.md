@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.54.0
+
+- Failed posted jobs send encrypted tails readable by the original posting state directory.
+  `post --wait` prints up to 200 lines and 65,536 UTF-8 bytes; shared-store opens delete tails
+  older than seven days. Green jobs and ordinary run results keep no tails in either store.
+  Tasks can declare `logs: local` to keep their log only on the worker without changing keys.
+
 ## 0.53.1
 
 - Selecting inputs is faster for tasks that list exact paths. With a clean tree, an input
