@@ -100,6 +100,7 @@ export async function work(args: string[]) {
     fresh,
     logs: (task) => prepared?.document.tasks.get(task)?.logs,
     declined: (id) => declined.push(id),
+    stopping: () => interrupted !== 0,
     failed: () => {
       failed = true;
     },
