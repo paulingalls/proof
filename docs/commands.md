@@ -135,6 +135,17 @@ When earlier waiters block admission it appends `; behind <n> earlier runs`. A p
 current claimed cores. A successful task admission, including reacquisition, resets
 reporting; provider starts and PROVEN skips do not.
 
+A task's held time is wall time from its first refused core claim to admission, summed
+over reacquisitions after provider waits. Jobs and lanes before the first refusal and
+provider starts are excluded. After refusal, time counts even while a cheaper task of
+the same run holds the job slot. Simultaneously held tasks each count their own wait;
+sums are task time, not elapsed time. Positive waiting appends `; held <n.n>s` immediately
+after cores in the result summary, or before diagnostics when cores are unavailable.
+The unrounded duration is stored as `held_seconds`; never held is 0. Older clients,
+manual `record` and invalidations leave it NULL. An unfinished refusal is unmeasured.
+A verified strict-inputs flake assigns the duration only to its final result row;
+the first red row has NULL, so the one admission counts once.
+
 `proof run --jobs 1` streams each task's combined stdout and stderr live to proof's stdout
 in declared execution order (also the default on a single-job machine). Task stdout and
 stderr see no TTY. Above 1, each task's stdout and stderr appear together on stdout when it finishes, under `--- <task>`; summaries stay in declared
@@ -903,6 +914,17 @@ are unchanged. For the `nap` run above, `proof stats` printed
 `nap: median 4.32s; 1 runs in 30d; cores 0.0` on a contended host.
 `proof stats --json` reported unrounded `cores: 0.008114789114065712` for that run.
 
+Task rows with positive waiting in the selected window append
+`; held <total>s in <k> of <n> runs`: total held seconds, positive measurements, and
+measured runs. NULL measurements do not count in n. A never-held task has no suffix.
+When any selected task has a measurement, one total line, `held <total>s in <k> of <n> runs`,
+appears after the RUN estimate, before `generate` and `saved`, including a zero total.
+Held time uses the refusal-to-admission definition above, including reacquisitions;
+it excludes jobs and lanes before the first refusal and provider starts, and includes
+time after refusal while a cheaper task holds the same run's job slot. Overlapping
+waits sum as task time, not elapsed time. Waiting changes no execution seconds, prices,
+cores, keys or savings.
+
 `stats --never-green` lists selected declared task ids with no green result under any key,
 one per line in declaration order, with no statistics trailer. Reds and incompletes do not
 count as green. Any green suffices, including an untimed or dirty result, an old key, or a
@@ -1000,14 +1022,17 @@ The first command adds this row immediately below `text`:
 It works with or without `--by` and `--set`, in any flag order. The shape is:
 
 ```text
-{days, tasks: [{task, median, cores, runs, split?: {dimension, values: [{value, median, runs}]}}],
+{days, tasks: [{task, median, cores, runs, held, split?: {dimension, values: [{value, median, runs}]}}],
  estimate: {seconds, runs, unpriced}, saved: {current, previous}}
 ```
 
 Each saved window has `{seconds, totalSeconds, percent, unpricedSkips}`. Durations and medians
 are unrounded seconds; percentages are unrounded numbers on a 0–100 scale. Unavailable medians
 and percentages are `null`, as are absent dimension values. Task `cores` is an unrounded
-number or `null` when unavailable. Zero remains numeric zero.
+number or `null` when unavailable. Zero remains numeric zero. Task `held` is
+`{seconds, held, measured}` with an unrounded seconds sum, positive-measurement count,
+and non-NULL measurement count in the window, or `null` when none was measured.
+It has no dimension-level or top-level counterpart.
 Estimate `runs` counts current RUN tasks and `unpriced` lists their unpriced task ids.
 Nondeclaring tasks omit `split`. Empty split histories have `values: []`.
 Dimension values are stored: commands must not print secrets, even from ambient env.

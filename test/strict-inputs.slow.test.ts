@@ -34,6 +34,7 @@ function fixture(command: (marker: string) => string, delivered: string[] = ['as
       key: string;
       seconds: number;
       cpu_seconds: number;
+      held_seconds: number | null;
     },
   >(
     table = 'results',
@@ -122,6 +123,10 @@ for (const fresh of [false, true])
     expect(red?.seconds).toBeGreaterThanOrEqual(fresh ? 0.5 : 0.9);
     expect(green?.seconds).toBeGreaterThanOrEqual(2);
     expect(red?.seconds).not.toBe(green?.seconds);
+    expect(red?.held_seconds).toBeNull();
+    expect(green?.held_seconds).toBe(0);
+    const stats = JSON.parse(f.cli('stats', '--since', '1d', '--json').out);
+    expect(stats.tasks[0].held.measured).toBe(fresh ? 2 : 1);
     if (!fresh) {
       expect(red?.cpu_seconds).toBeGreaterThanOrEqual(0.9);
       expect(green?.cpu_seconds).toBeLessThan(0.5);

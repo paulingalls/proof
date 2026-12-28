@@ -43,8 +43,10 @@ type Waiter = { run: string; owner: number; requested: number };
 export class CoreBudget {
   private readonly db: Database;
   private readonly run = crypto.randomUUID();
-  private readonly held = new Set<string>();
+  private readonly claims = new Set<string>();
   private prices = new Map<string, number>();
+  private readonly waitingSince = new Map<string, number>();
+  private readonly waited = new Map<string, number>();
   private reportedAt: number | undefined;
 
   constructor(private readonly capacity: number) {
@@ -102,7 +104,11 @@ export class CoreBudget {
   }
 
   owns(id: string) {
-    return this.held.has(id);
+    return this.claims.has(id);
+  }
+
+  heldSeconds(id: string) {
+    return this.waitingSince.has(id) ? null : (this.waited.get(id) ?? 0);
   }
 
   claim(id: string) {
@@ -144,13 +150,21 @@ export class CoreBudget {
       throw error;
     }
     if (admitted) {
-      this.held.add(id);
+      const since = this.waitingSince.get(id);
+      if (since !== undefined) {
+        this.waited.set(id, (this.waited.get(id) ?? 0) + (performance.now() - since) / 1000);
+        this.waitingSince.delete(id);
+      }
+      this.claims.add(id);
       this.reportedAt = undefined;
-    } else if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
-      console.log(
-        `core budget: holding ${id}; price ${price.toFixed(1)} cores; claimed ${claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}`,
-      );
-      this.reportedAt = now;
+    } else {
+      if (!this.waitingSince.has(id)) this.waitingSince.set(id, performance.now());
+      if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
+        console.log(
+          `core budget: holding ${id}; price ${price.toFixed(1)} cores; claimed ${claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}`,
+        );
+        this.reportedAt = now;
+      }
     }
     return admitted;
   }
@@ -172,7 +186,7 @@ export class CoreBudget {
     if (claim.pgid !== null && groupAlive(claim.pgid))
       throw new Error(`task group ${claim.pgid} still holds core claim for '${id}'`);
     this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(this.run, id);
-    this.held.delete(id);
+    this.claims.delete(id);
   }
 
   close() {

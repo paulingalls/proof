@@ -291,6 +291,7 @@ The package has its own tests for its own behaviour, on synthetic repos it build
 - **R13. Metadata only:** task, key, outcome, host, commit, seconds, timestamps,
   dimension hashes and contradiction records. Never logs or output: app-a's logs can contain
   private personal data.
+  - **Amendment, Paul, 2026-12-27:** the seconds a task waited for the host's core budget are permitted result metadata (`held_seconds`): from its first refused claim to its admission, summed over reacquisitions. Older and manually recorded rows carry none.
   - **Amendment, Paul, 2026-12-26:** per-attempt CPU seconds are permitted result metadata,
     paired with that attempt's wall seconds. CPU includes waited descendants. Historical
     pricing uses the 90th percentile of recorded CPU seconds divided by positive wall seconds

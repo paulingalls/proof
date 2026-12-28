@@ -111,6 +111,19 @@ figure. Opening a store adds the nullable column in place under the schema trans
 schema version stays 2. Existing rows remain NULL, and older clients can still insert by named
 columns without supplying CPU. No history is backfilled.
 
+Executed tasks also store nullable `results.held_seconds DOUBLE PRECISION` in Postgres
+and the local replica: wall time from the first refused core claim to admission, summed
+over reacquisitions after provider waits. Jobs and lanes before the first refusal and
+provider starts are excluded. Time after refusal still counts while a cheaper task in
+the same run holds the job slot. Overlapping tasks each count their wait, so sums are
+task time, not elapsed time. Never held is 0; NULL means unmeasured (older clients,
+manual `proof record`, invalidations or a refusal still open when recording).
+A verified strict-inputs flake stores NULL on its first row and the duration only on
+its final row, counting one admission once. Held time never affects `seconds`, prices,
+cores, keys or savings. Any command from 0.51.0 that opens a store adds the column in
+place under the existing schema transaction/lock. Schema version stays 2, nothing is
+backfilled, and older clients keep inserting by named columns without supplying it.
+
 The first client at this version migrates a fresh, unversioned or schema-1 store to schema 2
 under the schema transaction/lock. Any command opening the store can migrate it, including
 `doctor`. A client predating schema 2 then exits 2 naming the stored and supported versions until it
