@@ -4,7 +4,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hold } from './support/budget';
 import { output, Postgres, waitFor, watchOutput } from './support/postgres';
-import { clone, directory, gated, setup, task } from './support/work';
+import { clone, directory, gated, launch, setup, task } from './support/work';
 
 const postgres = new Postgres();
 beforeAll(async () => {
@@ -352,4 +352,38 @@ test('a waiting worker sees a whole post and finishes short while long runs', as
     child.kill('SIGTERM');
     await done;
   }
+});
+
+test('a worker leaves a job open while its past peak does not fit beside what runs', async () => {
+  const control = directory();
+  const f = await setup(postgres, {
+    a: task(gated(control, 'a')),
+    b: task(gated(control, 'b')),
+    small: task(`echo hit >> '${control}/small'`),
+  });
+  expect(f.poster.cli(['plan'], f.env).code).toBe(0);
+  for (const [id, gb] of [
+    ['a', 5],
+    ['b', 4],
+    ['small', 1],
+  ] as const)
+    await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, peak_gb, host, "commit", dirty, finished_at)
+      VALUES ('work', ${id}, 'history', 'green', 10, 1, ${gb}, 'host', 'commit', 0, '2026-12-28T00:00:00Z')`;
+  expect(f.post().code).toBe(0);
+  const worker = launch(f.worker, ['work', '--once'], { ...f.workerEnv, PROOF_MEMORY_GB: '8' });
+  await waitFor(async () => existsSync(join(control, 'a')) && existsSync(join(control, 'small')));
+  await waitFor(async () => worker.out().includes('needs 4.0 GB with '));
+  await Bun.sleep(300);
+  expect(existsSync(join(control, 'b'))).toBe(false);
+  expect(await f.sql`SELECT claim_token FROM jobs WHERE task = 'b'`).toEqual([
+    { claim_token: null },
+  ]);
+  writeFileSync(join(control, 'release-a'), '');
+  await waitFor(async () => existsSync(join(control, 'b')));
+  writeFileSync(join(control, 'release-b'), '');
+  const done = await worker.done;
+  expect(done.code, done.err).toBe(0);
+  const [{ peak }] =
+    await f.sql`SELECT peak_gb AS peak FROM results WHERE task = 'b' AND key <> 'history'`;
+  expect(peak).toBeGreaterThan(0);
 });

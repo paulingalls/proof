@@ -132,6 +132,7 @@ Configuration environment:
     Deleting generate-events.jsonl resets local generation figures.
   HOME: fallback base for configuration and state paths.
   PROOF_CPUS: shared core budget capacity; positive safe integer, default os.availableParallelism().
+  PROOF_MEMORY_GB: memory that budget may claim; positive decimal, default three quarters of the host's.
   PROOF_MAX_LOAD: load per CPU at which work claims no more jobs; positive decimal, default 1.5.
   PROOF_LANES=name=N,...: override declared lane limits for a run.
 
