@@ -13,7 +13,6 @@ function sample() {
   return now;
 }
 
-/** Idle share of the CPU over the last ten seconds, or a quarter of one when nothing is known. */
 export function idleShare() {
   samples = samples.filter(({ at }) => performance.now() - at < 10_000);
   if (!samples.length) samples.push(sample());

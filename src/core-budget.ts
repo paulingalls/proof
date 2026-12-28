@@ -230,13 +230,11 @@ export class CoreBudget {
     return fits(usage, this.prices.get(id) ?? 1, this.memoryOf(id));
   }
 
-  /** Starts a pass over the waiting tasks, which reads the ledger afresh. */
   pass() {
     this.refusal.clear();
     this.elsewhere = undefined;
   }
 
-  /** Tells this host's workers that a run has a task which must run alone. */
   solo(alone: boolean) {
     if (alone === this.alone) return;
     this.write('marking a solo task', () =>

@@ -109,7 +109,6 @@ export class Jobs {
     this.query = backend.query;
   }
 
-  /** Failed jobs' log tails can be read with this key from now on. */
   async addLogReader(host: string, publicKey: string) {
     await this.query(
       'INSERT INTO log_readers (public_key, host) VALUES (?, ?) ON CONFLICT DO NOTHING',

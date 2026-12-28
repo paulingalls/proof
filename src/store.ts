@@ -66,9 +66,7 @@ export class Store {
     } catch (error) {
       try {
         await store.close();
-      } catch {
-        /* Preserve the initialization failure. */
-      }
+      } catch {}
       throw error;
     }
   }

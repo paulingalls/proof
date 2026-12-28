@@ -8,7 +8,6 @@ import {
 } from './core-budget';
 import type { Job } from './jobs';
 
-/** Jobs arrive in posting order, with numeric IDs breaking ties at the registry. */
 export function chooseJobs(
   jobs: Job[],
   usage: CoreUsage,

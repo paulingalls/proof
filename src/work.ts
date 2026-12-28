@@ -80,7 +80,6 @@ export async function work(args: string[]) {
     process.on(signal, handler);
     return { signal, handler };
   });
-  // Finishes the jobs it holds and claims no more; the other signals return them unfinished.
   const drain = () => {
     if (!draining) console.log('work: draining; claiming no more jobs');
     draining = true;

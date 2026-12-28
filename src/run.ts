@@ -404,9 +404,7 @@ export async function executeRun({
     try {
       await providers.stopExcept(new Set());
       console.log([...summary, ...providers.failures()].join('\n'));
-    } catch {
-      /* Preserve the command failure. */
-    }
+    } catch {}
     throw error;
   } finally {
     try {

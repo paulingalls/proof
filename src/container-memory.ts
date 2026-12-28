@@ -114,7 +114,6 @@ export class ContainerMemory {
   private largest = 0;
   private reserved = 0;
   private inLine = false;
-  /** The job a worker keeps its place in line for. */
   private awaited: string | undefined;
   private unknownUntil = -Infinity;
   private readonly checkedAt = new Map<string, number>();
@@ -165,7 +164,6 @@ export class ContainerMemory {
     return this.providers.values().reduce((total, gb) => total + gb, 0) + largest;
   }
 
-  /** Adds what these tasks' providers need, one instance for each lane slot they can use. */
   private include(ids: string[]) {
     const users = new Map<string, number>();
     for (const id of ids)
@@ -180,7 +178,6 @@ export class ContainerMemory {
     for (const id of ids) this.largest = Math.max(this.largest, this.task(id).containerGb ?? 0);
   }
 
-  /** Whether the task may start now; `others` are the run's other tasks still to finish. */
   admit(
     id: string,
     others: { waiting: string[]; active: string[] },
@@ -235,7 +232,6 @@ export class ContainerMemory {
     if (gb !== undefined) this.running.set(id, gb);
   }
 
-  /** Returns the shares of providers that have stopped and of tasks that are done. */
   settle(needed: Set<string>, remaining: string[], remote: Set<string>, finished?: string) {
     if (finished !== undefined) this.running.delete(finished);
     if (!this.reserved) {
@@ -264,7 +260,6 @@ export class ContainerMemory {
     return db;
   }
 
-  /** `wait` keeps a place in line, `try` does not, and `force` always succeeds. */
   private take(
     id: string,
     wanted: number,
@@ -362,7 +357,6 @@ export class ContainerMemory {
     return false;
   }
 
-  /** Needing containers again, the run joins the end of the line. */
   private leave() {
     this.db?.query('DELETE FROM reservations WHERE run = ?').run(this.run);
     this.db?.query('DELETE FROM background_reservations WHERE run = ?').run(this.run);

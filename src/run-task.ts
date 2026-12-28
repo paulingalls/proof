@@ -42,9 +42,7 @@ type Context = {
   since?: Since;
   rerunReason?: string;
   expectedKey?: string;
-  /** What the run decided at its start, while nothing it read has changed. */
   decided?: Awaited<ReturnType<typeof decide>>;
-  /** Someone else waits for this result and is told which host proved it. */
   posted?: boolean;
   live: boolean;
   logFailed: () => void;

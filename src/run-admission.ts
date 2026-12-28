@@ -22,7 +22,6 @@ export interface ClaimSource {
     reconsider: boolean,
   ) => Promise<{ open: string[]; yielded: boolean } | { unavailable: string }>;
   priority?: (id: string) => RunPriority;
-  /** Set when a worker is to finish what it holds and start nothing else. */
   draining?: () => boolean;
   posted?: (id: string) => boolean;
   claim(

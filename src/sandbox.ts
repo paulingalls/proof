@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import type { BlobPool, Files } from './blob-pool';
+import type { BlobPool, RegularFiles } from './blob-pool';
 import { type RefTree, readBlobs } from './git';
 import { reclaim } from './memory';
 import { Scratch } from './scratch';
@@ -324,7 +324,7 @@ export class Sandbox {
         return blob ? [blob] : [];
       }),
     );
-    const regular: Files = new Map();
+    const regular: RegularFiles = new Map();
     for (const path of ordered) {
       const { mode, blob } = tree.entry(path);
       if (blob && mode !== '120000' && source(path) === 'committed')

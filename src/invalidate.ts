@@ -40,9 +40,7 @@ export async function invalidate(args: string[]) {
   } catch (error) {
     try {
       await store.close();
-    } catch {
-      /* Preserve the command failure. */
-    }
+    } catch {}
     throw error;
   } finally {
     await store.close();

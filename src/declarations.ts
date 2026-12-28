@@ -28,7 +28,6 @@ export type Task = {
   generated?: [string, string][];
   env?: string[];
   keyed?: string[];
-  /** Peak GB of the containers the task starts itself. */
   containerGb?: number;
   unkeyed?: { has(path: string): boolean };
   superOnly?: Set<string>;
