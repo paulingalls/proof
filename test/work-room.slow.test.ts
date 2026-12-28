@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { existsSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { output, Postgres, waitFor, watchOutput } from './support/postgres';
 import { clone, directory, setup, task } from './support/work';
@@ -134,6 +134,63 @@ test('an empty ledger takes one oversized job and leaves the next open', async (
     expect(await f.sql`SELECT outcome FROM jobs`).toEqual(Array(2).fill({ outcome: 'green' }));
   } finally {
     writeFileSync(join(control, 'release'), '');
+    child.kill('SIGTERM');
+    await done;
+  }
+});
+
+test('drains consecutive grants of the earliest commit with one checkout and preparation per commit', async () => {
+  const control = directory();
+  const f = await setup(
+    postgres,
+    Object.fromEntries(
+      ['a', 'b'].map((id) => [
+        id,
+        task(
+          `value=$(cat input); cat input >> '${control}/${id}'; touch "${control}/ready-$value-${id}"; while [ ! -f "${control}/release-$value-${id}" ]; do sleep 0.05; done`,
+          { dimensions: ['version'] },
+        ),
+      ]),
+    ),
+    {
+      dimensions: { version: 'echo hit >> .git/dimensions; cat input' },
+      worker: { setup: 'echo hit >> .git/setup', inputs: ['input'] },
+    },
+  );
+  f.worker.write('.git/hooks/post-checkout', '#!/bin/sh\ngit rev-parse HEAD >> .git/checkouts\n');
+  chmodSync(join(f.worker.path, '.git/hooks/post-checkout'), 0o755);
+  const older = f.poster.git('rev-parse', 'HEAD');
+  expect(f.post().code).toBe(0);
+  const newer = f.poster.commit({ input: 'new' });
+  expect(f.post().code).toBe(0);
+  const child = f.worker.spawnCli(['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '1' });
+  const done = output(child);
+  try {
+    for (const value of ['old', 'new']) {
+      for (const id of ['a', 'b']) {
+        await waitFor(async () => existsSync(join(control, `ready-${value}-${id}`)));
+        expect(f.worker.git('rev-parse', 'HEAD')).toBe(value === 'old' ? older : newer);
+        if (value === 'old') {
+          expect(
+            await f.sql`SELECT claim_host, outcome FROM jobs WHERE "commit" = ${newer}`,
+          ).toEqual(Array(2).fill({ claim_host: null, outcome: null }));
+        }
+        writeFileSync(join(control, `release-${value}-${id}`), '');
+      }
+    }
+    const result = await done;
+    expect(result.code).toBe(0);
+    expect(result.err).toBe('');
+    for (const id of ['a', 'b']) expect(readFileSync(join(control, id), 'utf8')).toBe('oldnew');
+    expect(await f.sql`SELECT outcome FROM jobs`).toEqual(Array(4).fill({ outcome: 'green' }));
+    expect(readFileSync(join(f.worker.path, '.git/checkouts'), 'utf8')).toBe(
+      `${older}\n${newer}\n`,
+    );
+    expect(readFileSync(join(f.worker.path, '.git/setup'), 'utf8')).toBe('hit\nhit\n');
+    expect(readFileSync(join(f.worker.path, '.git/dimensions'), 'utf8')).toBe('hit\nhit\n');
+  } finally {
+    for (const value of ['old', 'new'])
+      for (const id of ['a', 'b']) writeFileSync(join(control, `release-${value}-${id}`), '');
     child.kill('SIGTERM');
     await done;
   }

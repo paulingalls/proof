@@ -29,6 +29,9 @@ export async function work(args: string[]) {
   let waiting = false;
   let waitingForRoom = false;
   let budget: CoreBudget | undefined;
+  let prepared:
+    | { commit: string; tree: RefTree; document: ReturnType<typeof declarations> }
+    | undefined;
   let recoveryDeadline: number | undefined;
   const handlers = (
     [
@@ -154,16 +157,23 @@ export async function work(args: string[]) {
       }
       waiting = false;
       startRenewal();
-      checkoutJob((batch[0] as (typeof batch)[number]).commit);
-      const tree = new RefTree(resolveRef('HEAD'));
-      const root = workerRoot(tree);
-      if (root.project !== project)
-        throw new Error(`job commit declares project '${root.project}', expected '${project}'`);
-      await prepareWorker(root.worker, project);
-      if (interrupted) break;
-      if (renewalFailure !== undefined) throw renewalFailure;
-      resetDimensions();
-      const document = declarations(tree);
+      const commit = (batch[0] as (typeof batch)[number]).commit;
+      if (prepared?.commit !== commit || resolveRef('HEAD') !== commit) {
+        checkoutJob(commit);
+        const tree = new RefTree(resolveRef('HEAD'));
+        const root = workerRoot(tree);
+        if (root.project !== project)
+          throw new Error(`job commit declares project '${root.project}', expected '${project}'`);
+        await prepareWorker(root.worker, project);
+        if (interrupted) break;
+        if (renewalFailure !== undefined) throw renewalFailure;
+        resetDimensions();
+        prepared = { commit, tree, document: declarations(tree) };
+      } else {
+        const dirty = dirtyPaths();
+        if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
+      }
+      const { tree, document } = prepared;
       const runnable = [];
       for (const job of batch) {
         if (!held.has(job.id)) continue;

@@ -46,6 +46,7 @@ tasks:
       - test/support/postgres.ts
       - test/support/jobs.ts
       - test/support/budget.ts
+      - test/support/work.ts
       - test/support/imports.ts
       - package.json
       - tsconfig.json

@@ -337,51 +337,6 @@ test('uncertain and offline results return their claims after sharing recovers a
   }
 });
 
-test('claims all eligible tasks of the earliest posted commit and drains them before the next checkout', async () => {
-  const control = directory();
-  const f = await setup(
-    postgres,
-    Object.fromEntries(
-      ['a', 'b'].map((id) => [
-        id,
-        task(
-          `cat input >> '${control}/${id}'; touch '${control}/ready-${id}'; while [ ! -f '${control}/release' ]; do sleep 0.05; done`,
-          { dimensions: ['version'] },
-        ),
-      ]),
-    ),
-    { dimensions: { version: 'echo hit >> .git/dimensions; cat input' } },
-  );
-  const older = f.poster.git('rev-parse', 'HEAD');
-  expect(f.post().code).toBe(0);
-  const newer = f.poster.commit({ input: 'new' });
-  expect(f.post().code).toBe(0);
-  const child = f.worker.spawnCli(['work', '--once'], f.workerEnv);
-  try {
-    await waitFor(
-      async () => existsSync(join(control, 'ready-a')) && existsSync(join(control, 'ready-b')),
-    );
-    expect(f.worker.git('rev-parse', 'HEAD')).toBe(older);
-    const rows = await f.sql`SELECT "commit", claim_host FROM jobs ORDER BY id`;
-    expect(rows.map((row: { claim_host: string | null }) => row.claim_host)).toEqual([
-      hostname(),
-      hostname(),
-      null,
-      null,
-    ]);
-    writeFileSync(join(control, 'release'), '');
-    await waitFor(async () => child.exitCode !== null);
-    expect((await output(child)).code).toBe(0);
-    expect(f.worker.git('rev-parse', 'HEAD')).toBe(newer);
-    for (const id of ['a', 'b']) expect(readFileSync(join(control, id), 'utf8')).toBe('oldnew');
-    expect(await f.sql`SELECT outcome FROM jobs`).toEqual(Array(4).fill({ outcome: 'green' }));
-    expect(readFileSync(join(f.worker.path, '.git/dimensions'), 'utf8')).toBe('hit\nhit\n');
-  } finally {
-    child.kill('SIGKILL');
-    await child.exited;
-  }
-});
-
 test('a waiting worker takes a later post and its real outcomes release post --wait', async () => {
   const f = await setup(postgres);
   f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
