@@ -8,7 +8,9 @@ guard's GUARDED_ID: a parent that exits between polls reparents its children to
 pid 1 before the tree walk can see them, and the marker survives that. macOS
 shows the environment of bun, node and python processes but hides it for system
 binaries (/bin/sh, /bin/sleep), so those are found only through a tracked
-ancestor; one whose parent exits within a poll can still escape. On exit,
+ancestor; one whose parent exits within a poll can still escape. A pid is tracked
+only with its start time and forgotten once gone: macOS reuses pids within minutes
+here, and a remembered one would name, and kill, another project's process. On exit,
 timeout or when the tracked set's total RSS passes the cap, SIGKILLs every tracked
 process still alive. Exit: cmd's code; 124 timeout; 125 memory cap; 126 strays.
 """
@@ -36,33 +38,40 @@ marker = f"GUARDED_ID={secrets.token_hex(8)}"
 def table():
     # -E appends each process's environment (visible for this user's processes only).
     out = subprocess.run(
-        ["ps", "-axEww", "-o", "pid=,ppid=,rss=,command="], capture_output=True, text=True
+        ["ps", "-axEww", "-o", "pid=,ppid=,rss=,lstart=,command="], capture_output=True, text=True
     ).stdout
     rows, marked = {}, set()
     for line in out.splitlines():
-        pid, ppid, rss, *_ = line.split(None, 3)
-        rows[int(pid)] = (int(ppid), int(rss))
+        pid, ppid, rss, *start = line.split(None, 8)[:8]
+        rows[int(pid)] = (int(ppid), int(rss), " ".join(start))
         if marker in line:
             marked.add(int(pid))
     return rows, marked
 
 
-child = subprocess.Popen(
-    cmd, start_new_session=True, env={**os.environ, marker.split("=")[0]: marker.split("=")[1]}
-)
-tracked = {child.pid}
-start, code = time.monotonic(), None
-while True:
-    rows, marked = table()
-    tracked |= marked
+def follow(tracked, rows, marked):
+    """The tracked processes still alive, with every marked one and all descendants."""
+    found = {p for p, start in tracked.items() if p in rows and rows[p][2] == start} | marked
     grew = True
     while grew:
         grew = False
-        for pid, (ppid, _) in rows.items():
-            if ppid in tracked and pid not in tracked:
-                tracked.add(pid)
+        for pid, (ppid, *_) in rows.items():
+            if ppid in found and pid not in found:
+                found.add(pid)
                 grew = True
-    rss_gb = sum(rows[p][1] for p in tracked if p in rows) / 1024 / 1024
+    return {p: rows[p][2] for p in found}
+
+
+child = subprocess.Popen(
+    cmd, start_new_session=True, env={**os.environ, marker.split("=")[0]: marker.split("=")[1]}
+)
+# Unreaped until poll() below, so its pid cannot be reused before the first table.
+tracked = {child.pid: table()[0][child.pid][2]}
+start, code = time.monotonic(), None
+while True:
+    rows, marked = table()
+    tracked = follow(tracked, rows, marked)
+    rss_gb = sum(rows[p][1] for p in tracked) / 1024 / 1024
     if (rc := child.poll()) is not None:
         code = rc
         break
@@ -77,16 +86,21 @@ while True:
     time.sleep(0.25)
 
 rows, marked = table()
-alive = [p for p in tracked | marked if p in rows]
+alive = list(follow(tracked, rows, marked))
+strays = [p for p in alive if p != child.pid]
+# Without -E: the environment may hold secrets, and a pid alone names nothing once it is dead.
+named = strays and subprocess.run(
+    ["ps", "-ww", "-o", "pid=,ppid=,stat=,etime=,command=", "-p", ",".join(map(str, strays))],
+    capture_output=True, text=True,
+).stdout.rstrip()
 for pid in alive:
     try:
         os.kill(pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
-strays = [p for p in alive if p != child.pid]
 if strays and code == 0:
-    print(f"guarded: killed {len(strays)} processes left after a clean exit: {strays}", file=sys.stderr)
+    print(f"guarded: killed {len(strays)} processes left after a clean exit: {strays}\n{named}", file=sys.stderr)
     code = 126
 elif strays:
-    print(f"guarded: killed {len(strays)} tracked processes", file=sys.stderr)
+    print(f"guarded: killed {len(strays)} tracked processes:\n{named}", file=sys.stderr)
 sys.exit(code)
