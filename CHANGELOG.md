@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.50.1
+
+- Incomplete tasks name the signal that ended their command in the result line and
+  retained log, for example `killed by SIGTERM`. Run cancellation and budget kills
+  keep their existing diagnostics; a numeric exit code alone does not imply a signal.
+
 ## 0.50.0
 
 - proof runs on Linux. The process table reads `/proc` there; a process group whose only
