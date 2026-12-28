@@ -135,7 +135,9 @@ export function heldClaims({
       const host = result?.proofHost ?? hostname();
       try {
         const tail =
-          outcome === 'green' ? undefined : prepareJobTail(job, logs(job.task), result?.retained);
+          outcome === 'green'
+            ? undefined
+            : prepareJobTail(job, logs(job.task), await registry().logReaders(), result?.retained);
         await registry().finish(job.id, job.claim_token as string, outcome, host, tail);
       } catch (error) {
         if (error instanceof UnreachableStore && unavailable) {

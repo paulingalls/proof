@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.66.0
+
+- Every machine that posts or works for the store can read the end of a failed job's log, still
+  encrypted. Before, only the posting machine could.
+- `run` and `post` print that log when a red from another machine refuses a task.
+
 ## 0.65.1
 
 - An unchanged red refuses a run only if it failed on this host's platform or on one the task's

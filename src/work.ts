@@ -10,6 +10,7 @@ import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
 import { startHeartbeat } from './heartbeat';
 import { heldClaims } from './held-claims';
 import { HostLoad, maximumLoad } from './host-load';
+import { logPublicKey } from './job-logs';
 import { type Job, Jobs, renewalMilliseconds } from './jobs';
 import { key } from './key';
 import { committedTree } from './plan';
@@ -57,6 +58,7 @@ export async function work(args: string[]) {
   const { url } = storeConfig(project);
   if (!url) throw new Error('work requires a shared store');
   let jobs = new Jobs(store.shared);
+  await jobs.addLogReader(hostname(), logPublicKey());
   const declined: string[] = [];
   let failed = false;
   let interrupted = 0;

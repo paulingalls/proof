@@ -770,7 +770,8 @@ Postgres. `post --wait` prints it under the finished line: at most 200 lines and
 bytes including the cut marker and display newline. A long line keeps its suffix. Green jobs
 send no tail. Ordinary `proof run` results and SQLite keep no log text.
 
-Only the original poster's state-directory key can read the tail. First posting creates
+Every host registered in the store when the task fails can read the tail; posting or working
+registers a host. A refusal for another machine's red prints it. First posting creates
 `job-logs/private.pem` (mode 600 in a mode-700 directory); later posts reuse it. Losing that
 key loses access, and a different state directory gets a posting-host-only message. Reposting
 an open job keeps its original recipient. Each tail uses a fresh AES-256-GCM secret and nonce,
@@ -783,7 +784,7 @@ enter the task key (selected declaration bytes still do). The waiter names the w
 retained log path; that path and the opt-out reason are plaintext metadata. Old posters
 without a public key send no tail. Missing captures, exhausted leases and expired tails
 produce an explicit reason. A tail can contain anything a test printed, including sensitive
-data, visible to anyone with access to the posting host's private key or displayed output.
+data, visible to anyone with access to a registered host's private key or displayed output.
 
 Use your repository's set and task names. Reposting finds the same open job for a project,
 key and job kind. An ordinary and a fresh job for the same key can remain open together.
