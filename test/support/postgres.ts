@@ -242,8 +242,8 @@ export class Postgres {
   }
 }
 
-export async function waitFor(check: () => Promise<boolean>) {
-  const deadline = Date.now() + 10_000;
+export async function waitFor(check: () => Promise<boolean>, seconds = 10) {
+  const deadline = Date.now() + seconds * 1000;
   while (!(await check())) {
     if (Date.now() >= deadline) throw new Error('timed out waiting for blocked database operation');
     await Bun.sleep(10);
