@@ -242,6 +242,12 @@ test('a killed owner retains its claim until every member of its detached group 
   try {
     await until(() => a.has('child') && a.has('leader'));
     pgid = Number(a.read('leader'));
+    // The task can run before its group is committed; killed in between, the owner's claim is freed.
+    using ledger = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
+    ledger.exec('PRAGMA busy_timeout = 5000');
+    await until(
+      () => ledger.query('SELECT 1 FROM claims WHERE pgid = ?').get(pgid as number) !== null,
+    );
     first.child.kill('SIGKILL');
     await first.child.exited;
     a.mark('release-leader');
