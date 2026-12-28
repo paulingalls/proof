@@ -143,7 +143,7 @@ for (const base of [undefined, 2]) {
     const follower = fixture({ b: task(command('b')) });
     share(blocker, follower, String(capacity), 'follower');
     seed(blocker, 'blocker', [capacity]);
-    if (base !== undefined) seed(f, 'a', [1, 2, 1, 1, 1, 1, 1, 1, 1, 10]);
+    if (base !== undefined) seed(f, 'a', [1, 2, 1, 1, 1, 1, 1, 1, 1, 1]);
     const first = launch(blocker, env);
     let second: ReturnType<typeof launch> | undefined;
     let third: ReturnType<typeof launch> | undefined;

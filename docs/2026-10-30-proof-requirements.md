@@ -496,8 +496,11 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   Fit uses the core budget's own pruned snapshot rule, including overload and admitting one
   oversized job on an empty ledger, and the existing container capacity owner. Unknown
   dimensions are unconstrained. Posted needs guide placement; current history and provider
-  costs still control admission. The posted peak includes own container GB on macOS too,
-  making placement conservative there; admission adds it only on Linux.
+  costs still control admission.
+  **Amendment, Paul, 2026-12-28 — a job is judged by what the accepting host will claim:**
+  approved. The row carries the measured peak GB and the task's own container GB apart, replacing
+  the combined peak above; each host adds the containers by its own rule, on Linux only, through
+  the function its budget uses. A Mac no longer passes over a job it has room for.
   A job older than ten minutes wins oldest-first ahead of fit on a host that can run it
   alone under those same oversized rules. Its worker takes nothing else until it starts
   or ceases to be open, retaining its turns in the core and container lines.
