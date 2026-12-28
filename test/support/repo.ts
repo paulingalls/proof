@@ -137,6 +137,8 @@ export class Repo {
       cwd,
       env: this.cliEnv(overrides),
     });
+    if (result.exitCode === null)
+      throw new Error(`proof ${args.join(' ')} was killed by ${result.signalCode}`);
     // Non-enumerable so existing toEqual comparisons of cli() results stay exact.
     return Object.defineProperty(
       {

@@ -81,7 +81,7 @@ of all test time.
 
 ## Install
 
-`proof` needs [Bun](https://bun.sh) 1.4.4 or later and git. It isn't published to npm; depend on the
+`proof` needs [Bun](https://bun.sh) 1.5.0 or later and git. It isn't published to npm; depend on the
 latest tagged release from GitHub:
 
 ```sh
@@ -1040,7 +1040,7 @@ descendant on exit, timeout or memory cap. It is a repository script, not part o
 package: proof's own suite spawns many `proof run` processes against synthetic
 repositories, and one runaway sweep is enough to exhaust a shared machine.
 
-The Linux gate requires Docker and builds a local image from `oven/bun:1.4.4` with git and procps
+The Linux gate requires Docker and builds a local image from `oven/bun:1.5.0` with git and procps
 once, then runs as the image's non-root user with no network. Run it from the repository root:
 
 ```sh
