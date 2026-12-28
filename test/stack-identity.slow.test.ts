@@ -51,8 +51,6 @@ test('dotenv declarations validate fields, exclusions, projections and checkout 
     ...['/outside', '../outside', 'a//b', './a', '.git/a', 'a/'].map(
       (dotenv) => [{ dotenv }, 'unsafe dotenv'] as const,
     ),
-    [{ path: 'example.conf', 'dotenv-keys': false }, 'dotenv-keys must be true'],
-    [{ path: 'example.conf', json: ['A'], 'dotenv-keys': true }, 'not both'],
   ] as const) {
     const f = fixture([input]);
     const r = f.cli('plan');
@@ -64,36 +62,6 @@ test('dotenv declarations validate fields, exclusions, projections and checkout 
   expect(f.cli('lint').code).toBe(0);
   f.repo.write('stack.conf', 'FLAG=one');
   expect(f.cli('lint').code).toBe(0);
-});
-
-test('tracked dotenv names project at refs, retain whole inputs and reject dirty edits', () => {
-  const input = { path: 'example.conf', 'dotenv-keys': true };
-  const f = fixture([input], { 'example.conf': 'export A=one\nB="two#literal" # comment\n' });
-  const a = f.repo.git('rev-parse', 'HEAD');
-  expect(success(f.cli('run'))).toContain('green gate');
-  expect(success(f.cli('plan'))).toContain('PROVEN gate');
-  const b = f.repo.commit({ 'example.conf': "# comment\nB='different'\nA = changed # inline\n" });
-  expect(success(f.cli('plan'))).toContain('PROVEN gate');
-  for (const staged of [false, true]) {
-    f.repo.write('example.conf', 'A=dirty\nB=two');
-    if (staged) f.repo.git('add', 'example.conf');
-    expect(success(f.cli('plan'))).toContain("undecidable: dirty input 'example.conf'");
-    f.repo.git('reset', '--hard', b);
-  }
-  const c = f.repo.commit({ 'example.conf': 'A=x\nB=y\nC=' });
-  expect(success(f.cli('why', 'gate'))).toContain('changed member example.conf dotenv-keys');
-  expect(
-    success(
-      f.repo.check([
-        { name: 'values', from: a, to: b, expect: [] },
-        { name: 'names', from: b, to: c, expect: ['gate'] },
-      ]),
-    ),
-  ).toContain('PASS names');
-  f.repo.commit({ 'proof.yaml': declaration([input, 'example.conf']) });
-  expect(success(f.cli('run'))).toContain('green gate');
-  f.repo.commit({ 'example.conf': 'A=changed\nB=y\nC=' });
-  expect(success(f.cli('plan'))).toContain('RUN gate');
 });
 
 test('checkout dotenv values, missing and malformed files never enter either store key', async () => {
@@ -116,39 +84,6 @@ test('checkout dotenv values, missing and malformed files never enter either sto
   expect(await remote.sql`SELECT env_hashes FROM proofs`).toEqual([{ env_hashes: '[]' }]);
   f.repo.commit({ 'proof.yaml': declaration(['proof.yaml', '!proof.yaml']) });
   expect(JSON.parse(cli('plan', '--json'))[0]).toMatchObject({ key, state: 'PROVEN' });
-});
-
-test('missing and malformed tracked dotenv projections run undecidable without publication or leaks', () => {
-  const secret = 'invalid-private-marker';
-  const path = 'example.conf';
-  const input = { path, 'dotenv-keys': true };
-  const f = fixture([input], { [path]: 'A=valid' });
-  expect(success(f.cli('run'))).toContain('green gate');
-  const db = new Database(join(f.env.PROOF_STATE_DIR, 'proof.db'));
-  const before = db.query('SELECT * FROM results').all();
-  for (const bad of [
-    undefined,
-    `A=ok\n${secret}`,
-    `A=ok\nB="${secret}`,
-    `A=ok\nB='x'tail`,
-    `A=ok\nB="x"#tail`,
-  ]) {
-    if (bad === undefined) {
-      rmSync(join(f.repo.path, path));
-      f.repo.git('add', path);
-      f.repo.git('commit', '-qm', 'remove');
-    } else f.repo.commit({ [path]: bad });
-    for (const args of [['plan'], ['why', 'gate'], ['run']]) {
-      const r = f.cli(...args);
-      const out = success(r);
-      expect(out).toContain('undecidable');
-      expect(out).toContain(path);
-      if (bad !== undefined) expect(out).toContain('line 2');
-      expect(out + r.err).not.toContain(secret);
-    }
-    expect(db.query('SELECT * FROM results').all()).toEqual(before);
-  }
-  db.close();
 });
 
 test('deprecated dotenv declarations ignore tracked values at old refs; ignored links provide access', () => {

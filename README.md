@@ -455,9 +455,7 @@ exempt:
   and cannot be restored by task `keyed`; every declaration reader enforces these rules.
   Included and generated declarations add `super-only` entries to the root list.
   Repos without `super-only` retain their existing keys, including existing unkeyed policy.
-  Adoption changes affected keys once. With `carry: true`, `proof rekey --apply` can
-  migrate an existing green if the inputs are unchanged at its commit; an edited input
-  refuses with `input changed`. Without carry, adoption reruns once. A new task always
+  Adoption changes affected keys, so those tasks rerun once. A new task always
   needs its own proof. With `--since`, an unproven task whose complete key is unchanged
   is UNREACHED; an existing valid proof stays PROVEN. The fresh super run is the backstop.
 - **Maestro inputs**, such as `{maestro: flows/journey.yaml}`, select the flow and its
@@ -470,15 +468,6 @@ exempt:
   task undecidable, naming the flow and reference. Declare other runtime reads, such as
   `assertScreenshot` reference images, with globs. For a declared task `a`, use
   `proof plan --json`, `proof run --tasks a`, and `proof lint` to inspect, execute and check ownership.
-- **Dotenv names** are tree-derived inputs:
-  ```yaml
-  inputs:
-    - {path: example.conf, dotenv-keys: true}
-  ```
-  `dotenv-keys` projects sorted unique names from a tracked file at the requested ref.
-  Committed value-only changes preserve proof; dirty tracked edits run undecidable.
-  Blank lines, comments, optional `export`, empty values and single-line quotes are accepted.
-  Missing, unreadable or malformed tracked files run undecidable without printing source.
 
   `{dotenv: path, exclude: [names]}` is deprecated and ignored, even if the file is missing
   or malformed. Remove it and use `links: [stack.conf]` when a task needs an ignored file.
@@ -701,7 +690,7 @@ accepts whole seconds from 1 to 2147483; without it there is no budget. Timing s
 the task command spawns, after provider startup and sandbox construction. At expiry, proof
 immediately kills the whole process group with SIGKILL and records red, with
 `killed at budget after 900 seconds` in the summary. Other tasks continue. An interrupt
-already in progress takes precedence and records incomplete. Like `lane` and `carry`,
+already in progress takes precedence and records incomplete. Like `lane`,
 `timeout` does not enter keys; editing a selected file such as `proof.yaml` still changes
 its key by its bytes. See [run output](docs/commands.md) for progress and exit status.
 
@@ -723,7 +712,7 @@ observed cores.
 RSS can miss compressed memory. Providers outlive tasks and are excluded; Docker containers
 are not descendants and are excluded. A process that leaves the group and loses its parent
 between samples can escape counting. Tracked live descendants continue counting after group
-changes and reparenting. `max-gb` stays out of keys and carry decisions, like `timeout`.
+changes and reparenting. `max-gb` stays out of keys, like `timeout`.
 After a red at an unchanged key, raising either budget requires
 `proof run --rerun-red "raised task budget"`; editing a selected declaration file still changes
 its key through the file's bytes.
@@ -764,7 +753,7 @@ Both print the same usage and description; `proof run -h` also works. Every comm
 these help forms.
 
 `plan`, `run`, `why`, `status`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`,
-`doctor`, `rekey`, `post`, `work`, `host` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
+`doctor`, `post`, `work`, `host` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
 
 `proof post` asks a worker to run unproven tasks declaring `platforms`. The field accepts a
 nonempty list of `darwin` and/or `linux`, without repeats. It is scheduling metadata, never
@@ -1067,15 +1056,6 @@ and `--set <name>` may appear in any order, for example
 `--tasks <id> ...` consumes the remaining IDs and must come last, though
 `--strict-inputs`, `--offer` and `--priority` also work after it. Repeated or conflicting flags, missing values and unknown arguments
 exit 2 with usage.
-
-`proof rekey [--apply]` carries valid older proofs to today's keys without running tasks.
-The env-move route works for every task. Add `carry: true` to a task to also carry across
-input declaration changes when today's inputs already existed unchanged at the green commit.
-Opt in only when files absent from the old sandbox could not change what ran (for example,
-a test runner discovering tests by glob). `carry` accepts only booleans and does not enter keys.
-On a clean HEAD, run `proof rekey` to preview each task, source commit and added input file,
-then `proof rekey --apply` to publish ordinary proofs. See
-[rekey details](docs/commands.md#rekey) for refusals and backend behavior.
 
 ## Sharing proofs across machines
 

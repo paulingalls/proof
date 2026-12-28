@@ -203,7 +203,7 @@ export function key(id: string, task: Task, tree: RefTree, dirty: string[] = [])
   };
 }
 
-export function serializeKey(
+function serializeKey(
   id: string,
   parts: Pick<ReturnType<typeof keyParts>, 'declaration' | 'files' | 'members' | 'generated'>,
   identities: [string, string][],

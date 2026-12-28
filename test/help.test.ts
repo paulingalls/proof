@@ -26,7 +26,6 @@ const usages: Record<string, string> = {
   host: 'usage: proof host [--drain | --stop | --start [<worker>...]]',
   plan: 'usage: proof plan [--since <ref>] [--set <name>] [--json]',
   record: 'usage: proof record <task> --outcome green|red|incomplete [--seconds N]',
-  rekey: 'usage: proof rekey [--apply]',
   lint: 'usage: proof lint',
   run: 'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal]',
   doctor: 'usage: proof doctor',
@@ -135,7 +134,6 @@ for (const cwd of [repo.path, outside]) {
       '$name',
       "'!'",
       '{path, json: [members]}',
-      '{path, dotenv-keys: true}',
       '{dotenv, exclude?: [names]}',
       '{imports-of: entry}',
       '{maestro: flow}',
@@ -221,12 +219,6 @@ test('installed reference paths resolve from a relocated module with spaces', ()
   } finally {
     rmSync(copy, { recursive: true, force: true });
   }
-});
-
-test('rekey help describes permanent opt-in carry', () => {
-  const out = repo.cli(['help', 'rekey']).out;
-  expect(out).toContain('carry: true');
-  expect(out.toLowerCase()).not.toContain('temporar');
 });
 
 test('plan and stats help describe totals and never-green inventory', () => {

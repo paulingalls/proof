@@ -1,6 +1,5 @@
 import type { Task } from './declarations';
 import { dimension } from './dimensions';
-import { dotenv } from './dotenv';
 import type { RefTree } from './git';
 import { select } from './key';
 import { manifestMembers } from './workspaces';
@@ -98,26 +97,6 @@ export function keyParts(task: Task, tree: RefTree, historical = false) {
     const { mode } = tree.entry(path);
     if (!mode) {
       reasons.push(`unavailable input '${path}'`);
-      continue;
-    }
-    if ('dotenv-keys' in input) {
-      const member = 'dotenv-keys';
-      const id = JSON.stringify([path, member]);
-      projections.add(id);
-      if (mode !== '100644' && mode !== '100755') {
-        reasons.push(`input '${path}': not a regular file`);
-        continue;
-      }
-      try {
-        const names = [...dotenv(read(path), path).keys()].sort();
-        members.set(id, [path, mode, member, hash(JSON.stringify(names))]);
-      } catch (error) {
-        reasons.push(
-          error instanceof Error && error.message.startsWith(`input '${path}': invalid dotenv`)
-            ? error.message
-            : `unavailable input '${path}'`,
-        );
-      }
       continue;
     }
     let value: unknown;
