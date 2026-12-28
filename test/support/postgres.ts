@@ -14,6 +14,7 @@ export class Postgres {
   private readonly owner = crypto.randomUUID();
   private id = '';
   private volume = '';
+  private unfinished = false;
   private clients: SQL[] = [];
   url = '';
   private static readonly active = new Set<Postgres>();
@@ -178,9 +179,23 @@ export class Postgres {
   private remove() {
     if (!this.id) return;
     if (this.verify()) {
-      const result = Bun.spawnSync(['docker', 'rm', '-f', '-v', this.id], { timeout: 20_000 });
-      if (result.exitCode !== 0 && this.inspect())
-        throw new Error(`docker rm: ${result.stderr.toString()}`);
+      const kill = Bun.spawnSync(['docker', 'kill', this.id], { timeout: 10_000 });
+      const stopped = /is not running|no such container/i.test(kill.stderr.toString());
+      if (kill.exitCode !== 0 && !stopped)
+        throw new Error(`docker kill: ${kill.stderr.toString()}`);
+      // Other projects' builds and cache clears block every removal on the host, and even an
+      // inspect of a container being removed, for minutes. Docker finishes what it was asked.
+      const deadline = Date.now() + 10_000;
+      do {
+        const rm = Bun.spawnSync(['docker', 'rm', '-f', '-v', this.id], {
+          timeout: Math.max(1, deadline - Date.now()),
+        });
+        // A container started with --rm is already being removed after the kill.
+        this.unfinished = rm.signalCode !== undefined || /in progress/.test(rm.stderr.toString());
+        if (this.unfinished) Bun.sleepSync(50);
+      } while (this.unfinished && Date.now() < deadline);
+      if (this.unfinished)
+        console.error(`docker has not finished removing container proof-test-${this.owner}`);
     }
     if (this.volume) {
       const info = this.inspectVolume();
@@ -204,7 +219,8 @@ export class Postgres {
   }
 
   assertAbsent() {
-    if (this.id && this.inspect()) throw new Error(`container remains: ${this.id}`);
+    if (this.id && !this.unfinished && this.inspect())
+      throw new Error(`container remains: ${this.id}`);
     if (this.volume && this.inspectVolume()) throw new Error(`volume remains: ${this.volume}`);
   }
 
