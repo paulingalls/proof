@@ -175,6 +175,11 @@ a task selects the declaration's changed bytes (for example, `proof.yaml`) as in
 Capacity is `PROOF_CPUS` (a positive safe integer in decimal notation, without leading
 zeros, whitespace or exponent notation) or `os.availableParallelism()`.
 Runs sharing a state directory should use the same `PROOF_CPUS`.
+The budget also counts memory: a task claims its all-time p90 `peak_gb` from green results, zero
+without history, and waits while the claims would exceed three quarters of the host's memory or
+`PROOF_MEMORY_GB` (a positive decimal number, else exit 2). The rest is for the system and for
+containers, which no task's peak includes. A hold for memory appends
+`; needs <n> GB with <m> of <M> GB claimed`. A task needing more than that runs alone.
 An invalid value exits 2 before work starts, even with an empty selection.
 
 A refused run joins a shared queue in arrival order. Retries refresh its place; each
@@ -1780,11 +1785,14 @@ workers:
       TOKEN: ''
 ```
 
-`workers` maps names to `{path, fresh?, env?}`. `fresh: true` runs `proof work --fresh`,
+`workers` maps names to `{path, fresh?, quiet?, env?}`. `fresh: true` runs `proof work --fresh`,
 so a clone that takes fresh jobs is a second entry with its own path. Paths are absolute git checkout roots (linked
 worktrees work). Env maps names to strings, including empty strings, added to the
 host's own environment; PATH is inherited unless overridden. `PROOF_HOST_PID` is
-reserved for the host. Missing or malformed files, duplicate keys, unknown fields,
+reserved for the host. `quiet: ['06:15-08:15']` lists daily windows, in the host's local time, in
+which that worker is stopped; one may cross midnight. A busy worker returns its jobs unfinished
+when a window starts, and the host starts it again within five seconds of the end.
+Missing or malformed files, duplicate keys, unknown fields,
 invalid entries, missing installed proof or a nonempty `.env` fail with entry context
 and exit 2 before any worker starts. Only `.env` metadata is inspected, never its content.
 

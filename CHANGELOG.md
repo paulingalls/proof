@@ -1,12 +1,28 @@
 # Changelog
 
-## Unreleased
+## 0.65.0
 
 - An overloaded `run --offer` leaves unclaimed platform tasks to live workers on other hosts
   with room and the matching job kind. Local-only tasks still start. After a minute without
   matching remote progress, held tasks start here; store loss also releases the hold.
 - `PROOF_MAX_LOAD` governs offered admission as well as workers. Help now lists the supported
   `--offer` combinations correctly.
+
+## 0.64.0
+
+- A worker in `host.yaml` can name daily quiet hours, `quiet: ['06:15-08:15']`. The host stops it
+  when they start and brings it back when they end, so a nightly that needs the machine to itself
+  no longer needs someone to take the worker down.
+
+## 0.63.1
+
+- `run`, `plan`, `post` and `stats` read a long history once instead of once per task. With 102,000
+  results and 563 tasks, pricing a run took 1.4 s and now takes 0.06 s.
+
+## 0.63.0
+
+- The shared core budget also counts memory. Each result stores its task's peak, and a task waits
+  while past peaks would exceed three quarters of the host's memory (`PROOF_MEMORY_GB` overrides).
 
 ## 0.62.3
 

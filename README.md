@@ -85,7 +85,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.62.1"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.64.0"
 bunx proof --version
 ```
 
@@ -1217,11 +1217,14 @@ child SIGTERM; the host starts it again alone. Restarting the host stops every w
 one returns its jobs unfinished. An idle worker keeps the version it started with until it takes a
 job from a newer commit; `proof doctor` in the project shows each worker's version.
 
-`workers` maps names to `{path, fresh?, env?}`. `fresh: true` runs `proof work --fresh`,
+`workers` maps names to `{path, fresh?, quiet?, env?}`. `fresh: true` runs `proof work --fresh`,
 so a clone that takes fresh jobs is a second entry with its own path. Paths are absolute git checkout roots (linked
 worktrees work). Env maps names to strings, including empty strings, added to the
 host's own environment; PATH is inherited unless overridden. `PROOF_HOST_PID` is
-reserved for the host. Missing or malformed files, duplicate keys, unknown fields,
+reserved for the host. `quiet: ['06:15-08:15']` lists daily windows, in the host's local time, in
+which that worker is stopped; one may cross midnight. A busy worker returns its jobs unfinished
+when a window starts, and the host starts it again within five seconds of the end.
+Missing or malformed files, duplicate keys, unknown fields,
 invalid entries, missing installed proof or a nonempty `.env` fail with entry context
 and exit 2 before any worker starts. Only `.env` metadata is inspected, never its content.
 

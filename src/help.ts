@@ -132,6 +132,7 @@ Configuration environment:
     Deleting generate-events.jsonl resets local generation figures.
   HOME: fallback base for configuration and state paths.
   PROOF_CPUS: shared core budget capacity; positive safe integer, default os.availableParallelism().
+  PROOF_MEMORY_GB: memory that budget may claim; positive decimal, default three quarters of the host's.
   PROOF_MAX_LOAD: load per CPU at which workers hold off and offered runs leave work to other hosts; positive decimal, default 1.5.
   PROOF_LANES=name=N,...: override declared lane limits for a run.
 
@@ -166,6 +167,7 @@ workers:
     path: /srv/project
     env: {PATH: /opt/bun/bin:/usr/bin:/bin, TOKEN: ''}
 An entry with fresh: true runs work --fresh; give it a clone of its own.
+quiet: ["06:15-08:15"] keeps that worker stopped between those local times each day.
 Env strings extend the host environment; empty strings are allowed. All entries are
 validated before any start. Paths must be absolute git checkout roots with installed
 node_modules/.bin/proof; proof's own clone uses bun --no-env-file src/cli.ts instead.

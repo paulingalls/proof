@@ -51,6 +51,7 @@ export async function runAttempt({
 }: Context) {
   let seconds: number | null = null;
   let cpuSeconds: number | null = null;
+  let peakGb: number | null = null;
   let outcome: 'incomplete' | 'green' | 'red' = 'incomplete';
   let unbuilt: string | undefined;
   let declarations: string | undefined;
@@ -117,6 +118,7 @@ export async function runAttempt({
             : 'red';
     seconds = (performance.now() - started) / 1000;
     cpuSeconds = result.cpuSeconds ?? null;
+    peakGb = result.peak === undefined ? null : result.peak / 2 ** 30;
     const signalHint =
       result.signal && !processes.cancelled && !result.budgetKilled
         ? `killed by ${result.signal}`
@@ -151,5 +153,5 @@ export async function runAttempt({
       (reading ? `; ${reading}` : '') +
       logSuffix(retained);
   }
-  return { outcome, seconds, cpuSeconds, unbuilt, log, omitted, delivered, retained };
+  return { outcome, seconds, cpuSeconds, peakGb, unbuilt, log, omitted, delivered, retained };
 }

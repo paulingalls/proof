@@ -253,6 +253,7 @@ export async function runTask(
           result.outcome = 'incomplete';
           result.seconds = null;
           result.cpuSeconds = null;
+          result.peakGb = null;
         } else {
           const retry = new Sandbox();
           sandboxes.push(retry);
@@ -324,6 +325,7 @@ export async function runTask(
             decision.rerunReason,
             recorded.cpuSeconds,
             recorded === flake ? null : held,
+            recorded.peakGb,
           );
           sharing = stored.sharing;
           if (stored.deletedLocal) summary.push(`deleted proof local ${id} ${current.key}`);

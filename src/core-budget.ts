@@ -1,11 +1,11 @@
 import { Database, SQLiteError } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { statePath } from './config';
 import type { Provider, Task } from './declarations';
 import { groupAlive, processAlive } from './process-table';
-import { cores } from './timing';
+import { cores, memory } from './timing';
 
 export function hostCapacity() {
   const value = process.env.PROOF_CPUS;
@@ -16,27 +16,53 @@ export function hostCapacity() {
   return capacity;
 }
 
+/** The rest is for the system and for containers, whose memory no task's peak includes. */
+export function hostMemory() {
+  const value = process.env.PROOF_MEMORY_GB;
+  if (value === undefined) return (totalmem() / 2 ** 30) * 0.75;
+  const gb = Number(value);
+  if (!/^\d+(\.\d+)?$/.test(value) || !(gb > 0) || !Number.isFinite(gb))
+    throw new Error('PROOF_MEMORY_GB must be a positive decimal number');
+  return gb;
+}
+
 export function taskPrices(
   rows: Parameters<typeof cores>[0],
   tasks: Map<string, Task>,
   providers: Map<string, Provider>,
 ) {
   const prices = new Map<string, number>();
+  const own = Map.groupBy(rows, (row) => row.task);
   for (const [id, task] of tasks) {
-    let price = Math.max(0.1, cores(rows.filter((row) => row.task === id)) ?? 1);
+    let price = Math.max(0.1, cores(own.get(id) ?? []) ?? 1);
     for (const name of task.needs ?? []) price += providers.get(name)?.cores ?? 0;
     prices.set(id, price);
   }
   return prices;
 }
 
-export type CoreUsage = { count: number; claimed: number; capacity: number };
+export type CoreUsage = {
+  count: number;
+  claimed: number;
+  capacity: number;
+  memory: number;
+  memoryCapacity: number;
+};
 
-function fits(usage: CoreUsage, price: number) {
-  return usage.count === 0 || usage.claimed + price <= usage.capacity;
+const roomInMemory = (usage: CoreUsage, gb: number) => usage.memory + gb <= usage.memoryCapacity;
+
+function fits(usage: CoreUsage, price: number, gb: number) {
+  return usage.count === 0 || (usage.claimed + price <= usage.capacity && roomInMemory(usage, gb));
 }
 
-type Claim = { run: string; task: string; owner: number; pgid: number | null; price: number };
+type Claim = {
+  run: string;
+  task: string;
+  owner: number;
+  pgid: number | null;
+  price: number;
+  memory: number;
+};
 
 type Waiter = { run: string; owner: number; requested: number };
 
@@ -53,6 +79,8 @@ export class CoreBudget {
   private readonly run = crypto.randomUUID();
   private readonly claims = new Set<string>();
   private prices = new Map<string, number>();
+  private memories = new Map<string, number>();
+  private readonly memoryCapacity = hostMemory();
   private readonly waitingSince = new Map<string, number>();
   private readonly waited = new Map<string, number>();
   private reportedAt: number | undefined;
@@ -67,7 +95,8 @@ export class CoreBudget {
       this.write('opening', () =>
         this.db.exec(`CREATE TABLE IF NOT EXISTS claims (
           run TEXT NOT NULL, task TEXT NOT NULL, owner INTEGER NOT NULL,
-          pgid INTEGER, price REAL NOT NULL, PRIMARY KEY (run, task)
+          pgid INTEGER, price REAL NOT NULL, memory REAL NOT NULL DEFAULT 0,
+          PRIMARY KEY (run, task)
         );
         CREATE TABLE IF NOT EXISTS waiters (
           sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
@@ -75,6 +104,13 @@ export class CoreBudget {
         );
         CREATE TABLE IF NOT EXISTS solos (run TEXT PRIMARY KEY, owner INTEGER NOT NULL)`),
       );
+      const known = this.db
+        .query("SELECT 1 FROM pragma_table_info('claims') WHERE name = 'memory'")
+        .get();
+      if (!known)
+        this.write('adding memory', () =>
+          this.db.exec('ALTER TABLE claims ADD COLUMN memory REAL NOT NULL DEFAULT 0'),
+        );
     } catch (error) {
       this.db.close();
       throw error;
@@ -82,25 +118,30 @@ export class CoreBudget {
   }
 
   history(
-    rows: Parameters<typeof cores>[0],
+    rows: (Parameters<typeof cores>[0][number] & { peak_gb: number | null })[],
     tasks: Map<string, Task>,
     providers: Map<string, Provider>,
   ) {
+    for (const [id, own] of Map.groupBy(rows, (row) => row.task))
+      this.memories.set(id, memory(own) ?? 0);
     this.prices = taskPrices(rows, tasks, providers);
   }
 
   private liveUsage(): CoreUsage {
     let count = 0;
     let claimed = 0;
+    let memory = 0;
     for (const claim of this.db.query<Claim, []>('SELECT * FROM claims').all()) {
       if (!processAlive(claim.owner) && (claim.pgid === null || !groupAlive(claim.pgid))) {
         this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(claim.run, claim.task);
       } else {
         count++;
         claimed += claim.price;
+        memory += claim.memory;
       }
     }
-    return { count, claimed, capacity: this.capacity };
+    const { capacity, memoryCapacity } = this;
+    return { count, claimed, capacity, memory, memoryCapacity };
   }
 
   private transact<T>(work: () => T) {
@@ -176,7 +217,7 @@ export class CoreBudget {
     if (this.owns(id)) return true;
     const price = this.prices.get(id) ?? 1;
     const known = this.refusal;
-    if (known && (!known.usage || known.earlier || !fits(known.usage, price)))
+    if (known && (!known.usage || known.earlier || !fits(known.usage, price, this.memoryOf(id))))
       return this.refuse(id, price, known);
     let reading: { usage: CoreUsage; earlier: number; admitted: boolean };
     try {
@@ -197,6 +238,10 @@ export class CoreBudget {
     return true;
   }
 
+  private memoryOf(id: string) {
+    return this.memories.get(id) ?? 0;
+  }
+
   private reserve(id: string, price: number) {
     const now = Date.now();
     const usage = this.liveUsage();
@@ -210,11 +255,11 @@ export class CoreBudget {
     }
     const position = live.findIndex((waiter) => waiter.run === this.run);
     const earlier = position < 0 ? live.length : position;
-    const admitted = earlier === 0 && fits(usage, price);
+    const admitted = earlier === 0 && fits(usage, price, this.memoryOf(id));
     if (admitted) {
       this.db
-        .query('INSERT INTO claims (run, task, owner, price) VALUES (?, ?, ?, ?)')
-        .run(this.run, id, process.pid, price);
+        .query('INSERT INTO claims (run, task, owner, price, memory) VALUES (?, ?, ?, ?, ?)')
+        .run(this.run, id, process.pid, price, this.memoryOf(id));
       this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
     } else {
       this.db
@@ -232,12 +277,19 @@ export class CoreBudget {
     if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
       const { usage, earlier } = reading;
       const state = usage
-        ? `claimed ${usage.claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}`
+        ? `claimed ${usage.claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}${this.shortage(usage, id)}`
         : `${this.path} is locked`;
       console.log(`core budget: holding ${id}; price ${price.toFixed(1)} cores; ${state}`);
       this.reportedAt = now;
     }
     return false;
+  }
+
+  private shortage(usage: CoreUsage, id: string) {
+    const gb = this.memoryOf(id);
+    return roomInMemory(usage, gb)
+      ? ''
+      : `; needs ${gb.toFixed(1)} GB with ${usage.memory.toFixed(1)} of ${usage.memoryCapacity.toFixed(1)} GB claimed`;
   }
 
   bind(id: string, pgid: number) {

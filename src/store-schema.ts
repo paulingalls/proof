@@ -23,6 +23,7 @@ export async function initialize(backend: Backend) {
       ['rerun_reason', 'TEXT'],
       ['cpu_seconds', 'DOUBLE PRECISION'],
       ['held_seconds', 'DOUBLE PRECISION'],
+      ['peak_gb', 'DOUBLE PRECISION'],
     ]) {
       const column = await query(
         backend.remote
