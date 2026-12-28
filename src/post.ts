@@ -1,13 +1,13 @@
 import { hostname } from 'node:os';
-import { taskPrices } from './core-budget';
 import { declarations, selectTasks } from './declarations';
 import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
 import { logPublicKey, readAndDecryptJobTail } from './job-logs';
+import { jobNeeds } from './job-needs';
 import { type Job, type JobKind, Jobs, type Worker } from './jobs';
 import { decide, linkInspector } from './plan';
 import { priorityUsage, validateRerunReason } from './run-options';
 import { shareGenerated } from './shared-generation';
-import { localDay, Store } from './store';
+import { Store } from './store';
 
 export const postUsage =
   'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--fresh | --rerun-red <reason>]';
@@ -106,13 +106,10 @@ export async function post(args: string[]) {
         reason: !fresh && 'rerunReason' in decision ? decision.rerunReason : undefined,
       });
     }
-    const today = localDay(new Date());
-    const prices = taskPrices(
-      (
-        await store.history(document.project, today, today, {
-          tasks: eligible.map(({ task }) => task),
-        })
-      ).results,
+    const needs = await jobNeeds(
+      store,
+      document.project,
+      eligible.map(({ task }) => task),
       document.tasks,
       document.providers,
     );
@@ -130,7 +127,7 @@ export async function post(args: string[]) {
       document.project,
       commit,
       hostname(),
-      eligible.map((candidate) => ({ ...candidate, price: prices.get(candidate.task) })),
+      eligible.map((candidate) => ({ ...candidate, ...needs.get(candidate.task) })),
       logPublicKey(),
       kind,
       document.generatedIdentity,

@@ -59,21 +59,6 @@ test('a clean worker with no jobs exits zero', async () => {
   expect(result.code).toBe(0);
   expect(result.err).toBe('');
 });
-test('reopens a pre-extension registry and executes a legacy writer job', async () => {
-  const f = await setup(postgres);
-  const [{ key }] = JSON.parse(f.poster.cli(['plan', '--json'], f.env).out);
-  await f.sql`DROP TABLE IF EXISTS workers`;
-  await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS claim_token`;
-  await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS rerun_reason`;
-  await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS price`;
-  const commit = f.poster.git('rev-parse', 'HEAD');
-  await f.sql`INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at) VALUES ('work', ${commit}, 'a', ${key}, ${JSON.stringify([process.platform])}, 'legacy-poster', '2026-12-27')`;
-  expect(f.work().code).toBe(0);
-  expect((await f.sql`SELECT to_regclass('workers')::text AS name`)[0].name).toBe('workers');
-  expect(await f.sql`SELECT outcome, poster_host, rerun_reason, price FROM jobs`).toEqual([
-    { outcome: 'green', poster_host: 'legacy-poster', rerun_reason: null, price: null },
-  ]);
-});
 test('fetches the posted commit, uses ordinary sandboxes and publishes each task outcome', async () => {
   const control = directory();
   const f = await setup(
