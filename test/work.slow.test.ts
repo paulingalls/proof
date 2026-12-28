@@ -481,3 +481,41 @@ for (const active of [false, true])
       }
     }
   });
+
+test('a stop while the worker reads a commit starts none of its jobs', async () => {
+  const control = directory();
+  const f = await setup(
+    postgres,
+    { a: task(`touch '${control}/ran'`, { dimensions: ['d'] }) },
+    { dimensions: { d: `test ! -f '${control}/armed' || kill -TERM $PPID; echo same` } },
+  );
+  expect(f.post().code).toBe(0);
+  writeFileSync(join(control, 'armed'), '');
+  const result = await output(f.worker.spawnCli(['work'], f.workerEnv));
+  expect(result.code, result.err).toBe(143);
+  expect(existsSync(join(control, 'ran'))).toBe(false);
+  expect(await f.sql`SELECT outcome, claim_host FROM jobs`).toEqual([
+    { outcome: null, claim_host: null },
+  ]);
+});
+
+test('a task that ignores the stop still ends at its own timeout and returns its job', async () => {
+  const control = directory();
+  const f = await setup(postgres, {
+    a: task(`trap '' TERM; touch '${control}/ready'; while :; do sleep 0.1; done`, { timeout: 3 }),
+  });
+  expect(f.post().code).toBe(0);
+  const child = f.worker.spawnCli(['work'], f.workerEnv);
+  const done = output(child);
+  try {
+    await waitFor(async () => existsSync(join(control, 'ready')));
+    child.kill('SIGTERM');
+    expect(await Promise.race([done.then(({ code }) => code), Bun.sleep(12_000)])).toBe(143);
+    expect(await f.sql`SELECT outcome, claim_host FROM jobs`).toEqual([
+      { outcome: null, claim_host: null },
+    ]);
+  } finally {
+    child.kill('SIGKILL');
+    await done;
+  }
+});
