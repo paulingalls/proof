@@ -399,13 +399,30 @@ A failed start retains its log under
 `logs/<project>/providers/<name>/`, with its own ten-log budget. Laned instances use
 `stack[0]`, `stack[1]`, etc. in diagnostics, headers and encoded log paths;
 a ready start deletes its capture. Background processes left by provider starts no longer
-send output to the terminal after startup finishes. Provider stops keep their inherited streams.
+send output to the terminal after startup finishes. Ordinary provider stops keep their inherited
+streams. Recovery stops capture output using the same provider log layout and retention;
+successful recovery deletes its capture.
 
 ### Provider environment
 
-Provider `start` and `stop` receive `PROOF_RUN_PID`, the invoking proof process's pid,
+Provider `start` and ordinary `stop` receive `PROOF_RUN_PID`, the invoking proof process's pid,
 overriding any inherited value. That process stays alive while the provider is in use.
-Tasks do not receive `PROOF_RUN_PID`.
+A recovery stop receives the original dead owner's pid and recorded `PROOF_LANE_SLOT`, using
+its recorded checkout and command with the new caller's environment. Tasks do not receive
+`PROOF_RUN_PID`.
+
+`stop` may run in a later proof process than `start`, after a start that did not finish,
+and must succeed when there is nothing left to stop. Before attempting a start with a stop,
+proof writes a private record under `<state>/provider-records/` with the checkout, owner pid,
+provider display name, slot and stop command, never provider exports. Ordinary stop removes
+its record after it runs, including on failure. At run entry, before starting providers,
+proof atomically claims and replays records from dead owners in that checkout. Signal-0
+permission errors mean alive; only no-such-process means dead. Other existing checkouts are
+left alone. A missing checkout is reported by provider and directory once, then discarded
+without executing its stop. Failed recovery prints the provider, dead run and retained log
+path, keeps the record for retry at every entry, and continues with this run's tasks; the
+tasks determine the exit status. There is no age-based expiry. A killed recovery process's
+claim can be taken by a later entry when its claimant is dead.
 
 A provider's `start` receives `PROOF_PROVIDER_ENV`, an absolute path to a precreated mode-600
 file in a private mode-700 directory under the state directory. To hand an address to its tasks:
@@ -540,11 +557,13 @@ the budget and the task records incomplete with exit 129/130/143. Timers are cle
 `timeout` does not enter keys, except that editing a selected declaration file changes its
 input bytes as usual.
 
-An optional `max-gb: 1` caps task RSS at one binary GB (2^30 bytes). It accepts positive
+An optional `max-gb: 1` caps task memory at one binary GB (2^30 bytes). It accepts positive
 whole numbers, has no default, and does not enter keys or change carry policy. A shared
-sampler runs once a second only while task commands run, reading parent, process group
-and resident bytes with `proc_pidinfo(PROC_PIDTASKALLINFO)` on macOS, or `/proc/<pid>/stat`
-and `VmRSS` in `/proc/<pid>/status` on Linux (kB converted to bytes). It spawns
+sampler runs once a second only while task commands run. On macOS it reads parent and process
+group with `proc_pidinfo(PROC_PIDTASKALLINFO)` and the physical footprint with
+`proc_pid_rusage`; on Linux, `/proc/<pid>/stat`, and `VmRSS` plus `VmSwap` in
+`/proc/<pid>/status` (kB converted to bytes). Both count memory the system has compressed or
+swapped out: resident size alone falls as memory runs short, when a cap matters most. It spawns
 no subprocess. It sums process-group members and descendants and retains
 live tracked PIDs even after group changes or reparenting. Exceeding the cap takes the same
 SIGKILL, drain and marker cleanup path as timeout. The task records red, siblings continue,
@@ -554,7 +573,7 @@ with a task-memory sampler diagnostic.
 
 Each executed task's result includes `; peak <n.n> GB; cores <n.n>` before diagnostics and log paths.
 It describes the attempt whose log is printed, including on retries. It is the larger of
-the highest sampled total RSS and the child's `resourceUsage().maxRSS` in bytes (including
+the highest sampled total memory and the child's `resourceUsage().maxRSS` in bytes (including
 waited grandchildren), so commands shorter than a sampling interval still report a peak.
 Peaks are printed, not stored, on every platform. Proven, unreached and refused tasks have none.
 Use the printed peaks to choose caps.
@@ -1690,6 +1709,7 @@ launchd: save as `~/Library/LaunchAgents/dev.proof.host.plist`:
   </dict>
   <key>KeepAlive</key><true/>
   <key>ExitTimeOut</key><integer>300</integer>
+  <key>ProcessType</key><string>Interactive</string>
   <key>StandardOutPath</key><string>/Users/worker/proof-host.log</string>
   <key>StandardErrorPath</key><string>/Users/worker/proof-host.err</string>
 </dict></plist>
@@ -1713,6 +1733,11 @@ WantedBy=default.target
 
 `KillMode=mixed` lets the host forward SIGTERM and wait for worker cleanup;
 `TimeoutStopSec=infinity` leaves that wait to proof. launchd kills a job 20 seconds after
-SIGTERM unless `ExitTimeOut` gives it longer; 0 would let one stop block a shutdown. Enable user lingering if this
+SIGTERM unless `ExitTimeOut` gives it longer; 0 would let one stop block a shutdown.
+Without `ProcessType` Interactive, launchd runs the workers at a lower priority than anything
+started from a terminal, and on a busy Mac their tests time out. Enable user lingering if this
 Linux user service must survive logout. Logs go to the journal (systemd) or the
 explicit output paths (launchd).
+
+When a worker's clone retires, stop its worker and run the project's own teardown there
+before deleting it: a container the project keeps per checkout otherwise outlives the clone.

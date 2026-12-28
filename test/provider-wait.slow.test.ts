@@ -124,9 +124,7 @@ test('provider wait retains the lane slot and reuses its instance', async () => 
   });
   const running = spawn(f, '--jobs', '2');
   try {
-    await until(() => f.has('c') || f.has('d'));
-    await Bun.sleep(200);
-    expect(f.has('c') && f.has('d')).toBe(true);
+    await until(() => f.has('c') && f.has('d'));
     expect(f.has('a') || f.has('b')).toBe(false);
     f.mark('release');
     f.mark('start');

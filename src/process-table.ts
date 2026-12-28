@@ -29,6 +29,7 @@ function load() {
   const proc = dlopen('/usr/lib/libproc.dylib', {
     proc_listallpids: { args: ['ptr', 'i32'], returns: 'i32' },
     proc_pidinfo: { args: ['i32', 'i32', 'u64', 'ptr', 'i32'], returns: 'i32' },
+    proc_pid_rusage: { args: ['i32', 'i32', 'ptr'], returns: 'i32' },
   });
   const system = dlopen('/usr/lib/libSystem.B.dylib', {
     sysctl: { args: ['ptr', 'u32', 'ptr', 'ptr', 'ptr', 'u64'], returns: 'i32' },
@@ -66,12 +67,20 @@ export function memoryRows(): MemoryRow[] {
     const rows: MemoryRow[] = [];
     // SDK proc_taskallinfo: identical size/alignment and offsets on arm64 and x86_64.
     const buffer = Buffer.alloc(232);
+    // SDK rusage_info_v0.
+    const usage = Buffer.alloc(96);
     const parent = process.ppid;
     for (const pid of pids(native)) {
       if (pid <= 0 || native.proc_pidinfo(pid, 2, 0, buffer, buffer.length) !== buffer.length)
         continue;
       if (buffer.readUInt32LE(12) !== pid) continue;
-      const bytes = Number(buffer.readBigUInt64LE(144));
+      // Resident size drops to almost nothing once macOS compresses or swaps idle pages, so a
+      // cap on it fails exactly when memory is short. The footprint keeps counting them.
+      if (native.proc_pid_rusage(pid, 0, usage) !== 0) {
+        if (pid === process.pid) throw new Error('proc_pid_rusage failed for own process');
+        continue;
+      }
+      const bytes = Number(usage.readBigUInt64LE(72));
       if (!Number.isSafeInteger(bytes)) continue;
       rows.push({ pid, parent: buffer.readUInt32LE(16), group: buffer.readUInt32LE(100), bytes });
     }

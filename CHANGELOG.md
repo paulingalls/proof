@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.58.0
+
+- Runs record attempted provider instances before startup and recover dead owners' stops
+  at the next run in that checkout, preserving the original pid and lane slot. Failed
+  recovery retains a diagnostic log and retries on the next entry. Missing checkouts are
+  reported once and discarded; provider exports are never recorded.
+
+## 0.57.1
+
+- `max-gb` and printed peaks count memory the system has compressed or swapped out: physical
+  footprint on macOS, `VmRSS` plus `VmSwap` on Linux. Resident size alone falls as memory runs
+  short (a 700 MB process read as 9 MB), so a cap could fail to fire. Peaks can read higher
+  than before; a cap set close to an old peak may need another look.
+- proof needs Bun 1.5.0 or later.
+
 ## 0.57.0
 
 - `proof host` reads `host.yaml` beside the store file and keeps each clone's pinned
