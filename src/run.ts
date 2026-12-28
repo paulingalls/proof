@@ -215,7 +215,11 @@ export async function executeRun({
       source = offering?.source;
     }
     const today = localDay(new Date());
-    const history = (await store.history(initial.project, today, today)).results;
+    const history = (
+      await store.history(initial.project, today, today, {
+        tasks: ids.filter((id) => decisions.get(id)?.state !== 'PROVEN'),
+      })
+    ).results;
     const prices = pricesFor(history);
     budget.history(history, initial.tasks, initial.providers);
     const heldSeconds = budget.heldSeconds.bind(budget);
