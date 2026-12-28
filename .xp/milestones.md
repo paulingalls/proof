@@ -7,6 +7,17 @@ remaining distance in one line: a cheap read over records or files, never a test
 run. A dated source prints its own trend. Candidates are optional discoveries
 belonging to this goal; start the next slate there.
 
+## Answers come fast
+Goal: Paul, 2026-12-28: the time from a push to its answer is the main measure. Hours saved and queue share do not show how long a person or an agent waits.
+Measure: psql "$(head -1 ~/.config/proof/store)" -v ON_ERROR_STOP=1 -Atc "WITH e AS (SELECT project p, commit c, finished_at::timestamptz - make_interval(secs => coalesce(seconds,0)) a, finished_at::timestamptz b, 1 n FROM results WHERE dirty=0 AND finished_at::timestamptz > now() - interval '14 days' UNION ALL SELECT project, commit, posted_at::timestamptz, posted_at::timestamptz, 0 FROM jobs WHERE posted_at::timestamptz > now() - interval '14 days'), g AS (SELECT *, CASE WHEN a > max(b) OVER (PARTITION BY p,c ORDER BY a,b ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) + interval '5 min' THEN 1 ELSE 0 END s FROM e), r AS (SELECT *, sum(s) OVER (PARTITION BY p,c ORDER BY a,b) k FROM g), t AS (SELECT p, extract(epoch FROM max(b)-min(a))/60 m, max(b) < now() - interval '7 days' old FROM r GROUP BY p,c,k HAVING sum(n) >= 5), w AS (SELECT p, old, count(*) n, percentile_cont(0.5) WITHIN GROUP (ORDER BY m) h, percentile_cont(0.9) WITHIN GROUP (ORDER BY m) q FROM t GROUP BY p,old) SELECT 'minutes to an answer, median/p90: ' || string_agg(format('%s %s/%s of %s (week before %s)', w.p, round(w.h::numeric,1), round(w.q::numeric,1), w.n, coalesce(round(o.h::numeric,1) || '/' || round(o.q::numeric,1), 'none')), '; ' ORDER BY w.n DESC) FROM w LEFT JOIN w o ON o.p=w.p AND o.old WHERE NOT w.old AND w.n >= 20"
+An answer is one burst of at least five results on one commit, from its first task start or job
+post to its last result; a gap over five minutes starts a new burst. It is an estimate: no push
+time is stored, so a wait before the first start or post is missed; an all-proven run writes no
+result, so the best case is invisible; nightlies are mixed in.
+2026-12-28: legacy 8.7/26.1 (week before 7.1/17.0); divineruin 4.8/19.8 (3.4/19.3); simplyhuman 1.0/18.0 (0.3/9.3); proof 1.9/5.7.
+The other milestones own the causes: needless runs, contention and placement.
+Candidates: a run records its own start, end and set, if this estimate misleads.
+
 ## Run only what might fail
 Goal: Paul: "only running what actually needs to run after a change, nothing extra"; 99% is fine, and wasted test time is a defect (docs/2026-10-30-proof-requirements.md §1).
 Measure: sqlite3 -readonly ~/.local/state/proof/proof.db "WITH r AS (SELECT project, task, \"commit\" c, seconds/3600.0 h, finished_at < strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days') old FROM results x WHERE project IN ('divineruin','legacy') AND dirty=0 AND finished_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-14 days') AND NOT EXISTS (SELECT 1 FROM results g WHERE g.project=x.project AND g.task=x.task AND g.key=x.key AND g.id<x.id AND g.outcome='green' AND g.dirty=0)), b AS (SELECT project, old, sum(h) h, count(DISTINCT task)>=200 AND sum(task='native-maestro')=0 big FROM r GROUP BY project, old, c), p AS (SELECT project, old, sum(big)||' ('||round(sum(big*h),1)||' of '||round(sum(h),1)||' h)' t FROM b GROUP BY 1,2) SELECT 'runs of 200+ unproven tasks, 7d: '||group_concat(project||' '||t||', previous 7d '||coalesce((SELECT t FROM p q WHERE q.project=p.project AND q.old=1),'none'),'; ') FROM p WHERE old=0"
