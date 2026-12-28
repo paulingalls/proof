@@ -9,7 +9,8 @@ const clock = 'test/support/fast-clock.ts';
 const reads: Record<string, string[]> = {
   doctor: ['docs/store.md'],
   post: [clock],
-  workers: [clock],
+  workers: [clock, 'bun.lock'],
+  'work-load': [clock],
   'work-recovery': [clock],
 };
 

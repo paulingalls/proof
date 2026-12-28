@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { version } from '../package.json';
 import { signalProcess } from '../src/process-signal';
 import { exited, output, Postgres, waitFor, watchOutput } from './support/postgres';
-import { clone, directory, setup, task } from './support/work';
+import { clone, directory, launch, setup, task } from './support/work';
 
 const postgres = new Postgres(true);
 beforeAll(async () => {
@@ -279,4 +279,61 @@ test('two clones register both kinds on one host and stopping one preserves the 
     fresh.kill('SIGTERM');
     await Promise.all([ordinaryDone, freshDone]);
   }
+});
+
+test('previous-release workers and waiting posters keep working after the room migration', async () => {
+  const f = await setup(postgres);
+  const oldCli = new URL('../node_modules/proof-previous/src/cli.ts', import.meta.url).pathname;
+  const old = (repo: typeof f.worker, args: string[], env: typeof f.env) =>
+    Bun.spawn([process.execPath, '--no-env-file', oldCli, ...args], {
+      cwd: repo.path,
+      env: repo.cliEnv(env),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+  const worker = old(f.worker, ['work'], f.workerEnv);
+  let text = '';
+  const worked = watchOutput(worker, (out) => {
+    text = out;
+  });
+  try {
+    await waitFor(async () => text.includes('waiting for jobs'));
+    const doctor = f.poster.cli(['doctor'], f.env);
+    expect(doctor.code, doctor.err).toBe(0);
+    expect(doctor.out).toContain('proof 0.60.2; live');
+    expect(await f.sql`SELECT no_room FROM workers`).toEqual([{ no_room: null }]);
+    f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
+    const poster = old(f.poster, ['post', '--wait'], f.env);
+    const posted = await output(poster);
+    expect(posted.code, posted.err).toBe(0);
+    expect(posted.out).toContain('green on');
+  } finally {
+    worker.kill('SIGTERM');
+    await worked;
+  }
+});
+
+test('waiting ordinary and fresh jobs report only their own live worker kind', async () => {
+  const f = await setup(postgres);
+  expect(f.poster.cli(['plan'], f.env).code).toBe(0);
+  await f.sql`INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at, no_room)
+    VALUES ('work', 'remote-host', ${process.platform}, 2, 0, 'test', clock_timestamp(), 'host is full'),
+    ('work', 'fresh:remote-host', ${`fresh:${process.platform}`}, 2, 0, 'test', clock_timestamp(), NULL)`;
+  f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
+  const minute = join(f.poster.path, '.git/minute');
+  const env = { ...f.env, FAST_CLOCK_MINUTE: minute };
+  const ordinary = launch(f.poster, ['post', '--wait'], env);
+  const fresh = launch(f.poster, ['post', '--fresh', '--wait'], env);
+  await waitFor(
+    async () => ordinary.out().includes('posted job') && fresh.out().includes('posted job'),
+  );
+  await Bun.sleep(500);
+  writeFileSync(minute, '');
+  await waitFor(
+    async () => ordinary.out().includes('waiting:') && fresh.out().includes('waiting:'),
+  );
+  const line = (text: string) => text.split('\n').find((line) => line.startsWith('waiting:'));
+  expect(line(ordinary.out())).toContain('remote-host (host is full)');
+  expect(line(fresh.out())).not.toContain('remote-host');
+  expect(line(fresh.out())).not.toContain('no live');
 });

@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, renameSync, writeFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, hostname } from 'node:os';
 import { join } from 'node:path';
 import { Postgres, waitFor } from './support/postgres';
-import { directory, gated, launch, setup, task } from './support/work';
+import { directory, document, gated, launch, setup, task } from './support/work';
 
 const postgres = new Postgres();
 beforeAll(async () => {
@@ -52,11 +52,15 @@ test('a worker takes nothing while its host is loaded, finishes what it holds, a
   const host = loaded();
   const f = await setup(postgres, { a: task(gated(host.control, 'a')) });
   await postElsewhere(f);
-  const worker = launch(f.worker, ['work'], { ...f.workerEnv, ...host.env });
+  const worker = launch(f.worker, ['work'], {
+    ...f.workerEnv,
+    ...host.env,
+    FAST_CLOCK_MS: '20000',
+  });
   await waitFor(async () => existsSync(join(host.control, 'a')));
   host.set(1.5);
   f.poster.commit({
-    'proof.yaml': await Bun.file(join(f.poster.path, 'proof.yaml')).text(),
+    'proof.yaml': document({ a: task(gated(host.control, 'b')) }),
     input: 'new',
   });
   await postElsewhere(f);
@@ -72,7 +76,26 @@ test('a worker takes nothing while its host is loaded, finishes what it holds, a
     { held: true, outcome: 'green' },
     { held: false, outcome: null },
   ]);
+  const reason = lines(worker.out()).join('').slice('work: no room; '.length);
+  expect((await f.sql`SELECT * FROM workers`)[0]?.no_room).toBe(reason);
+  expect(f.poster.cli(['doctor'], f.env).out).toContain(`no room: ${reason}`);
+  const clock = loaded();
+  const poster = launch(f.poster, ['post', '--wait'], { ...f.env, ...clock.env });
+  await waitFor(async () => poster.out().includes('already posted job'));
+  await Bun.sleep(500);
+  clock.set(0, 1);
+  await waitFor(async () => poster.out().includes('waiting:'));
+  expect(poster.out()).toContain(`${hostname()} (${reason})`);
+  expect((await jobs())[1]).toEqual({ held: false, outcome: null });
   host.set(1.4);
+  await waitFor(async () => existsSync(join(host.control, 'b')));
+  await waitFor(async () => (await f.sql`SELECT * FROM workers`)[0]?.no_room === null);
+  expect(f.poster.cli(['doctor'], f.env).out).not.toContain('no room:');
+  clock.set(0, 2);
+  await waitFor(async () => poster.out().includes('waiting: unclaimed 0'));
+  expect(poster.out().trim().split('\n').at(-1)).not.toContain(reason);
+  writeFileSync(join(host.control, 'release-b'), '');
+  expect((await poster.done).code).toBe(0);
   await waitFor(async () => (await jobs())[1].outcome === 'green');
 });
 

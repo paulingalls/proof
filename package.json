@@ -27,6 +27,7 @@
     "@types/bun": "1.5.0",
     "lefthook": "2.2.2",
     "typescript": "^5.7.0",
-    "proof-last": "git+https://github.com/paulingalls/proof.git#v0.14.1"
+    "proof-last": "git+https://github.com/paulingalls/proof.git#v0.14.1",
+    "proof-previous": "git+https://github.com/paulingalls/proof.git#v0.60.2"
   }
 }
