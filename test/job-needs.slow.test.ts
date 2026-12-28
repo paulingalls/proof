@@ -67,16 +67,23 @@ const task = (platforms?: string[], sets = ['s']) => ({
 test('posts selected unproven platform tasks with plan keys and reports skips and existing jobs', async () => {
   const { repo, sql, env, cli } = await setup(
     {
-      a: { ...task(['linux']), needs: ['p'] },
+      a: { ...task(['linux']), needs: ['p', 'q'], 'container-gb': 2 },
       local: task(),
       proven: task(['darwin']),
       other: task(['linux'], ['other']),
       historic: task(['linux'], ['other']),
+      declared: { ...task(['linux'], ['other']), 'container-gb': 1 },
     },
-    { providers: { p: { start: 'echo must-not-execute', cores: 2 } } },
+    {
+      providers: {
+        p: { start: 'true', cores: 2, 'container-gb': 3 },
+        q: { start: 'true', 'container-gb': 4 },
+      },
+    },
   );
   expect(cli('record', 'proven', '--outcome', 'green').code).toBe(0);
   await sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at) VALUES ('post', 'historic', 'unrelated-key', 'green', 2, 8, 'history-host', 'old-commit', 0, '2026-12-27')`;
+  await sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, peak_gb, host, "commit", dirty, finished_at) VALUES ('post', 'a', 'old-1', 'green', 2, 2, 1, 'host', 'old', 0, '2026-12-26'), ('post', 'a', 'old-2', 'green', 6, 6, 3, 'host', 'old', 0, '2026-12-27')`;
   const plan = JSON.parse(cli('plan', '--json').out);
   const posted = cli('post', '--set', 's');
   expect(posted.err).toBe('');
@@ -87,11 +94,14 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   expect(posted.out).toContain('proven: already PROVEN');
   expect(posted.out).not.toContain('must-not-execute');
   const rows =
-    await sql`SELECT id::text AS id, task, key, project, "commit", platforms, poster_host, posted_at, price FROM jobs`;
+    await sql`SELECT id::text AS id, task, key, project, "commit", platforms, poster_host, posted_at, price, expected_seconds, peak_gb, container_gb FROM jobs`;
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({
     task: 'a',
     price: 3,
+    expected_seconds: 4,
+    peak_gb: 5,
+    container_gb: 9,
     project: 'post',
     commit: repo.git('rev-parse', 'HEAD'),
     key: plan.find((row: { task: string }) => row.task === 'a').key,
@@ -116,17 +126,32 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   expect(supported.out).not.toContain('no live worker');
   expect(await sql`SELECT task, price FROM jobs ORDER BY task`).toEqual([
     { task: 'a', price: 3 },
+    { task: 'declared', price: 1 },
     { task: 'historic', price: 4 },
     { task: 'other', price: 1 },
+  ]);
+  expect(
+    await sql`SELECT task, expected_seconds, peak_gb, container_gb FROM jobs WHERE task != 'a' ORDER BY task`,
+  ).toEqual([
+    { task: 'declared', expected_seconds: null, peak_gb: null, container_gb: 1 },
+    { task: 'historic', expected_seconds: 2, peak_gb: null, container_gb: null },
+    { task: 'other', expected_seconds: null, peak_gb: null, container_gb: null },
   ]);
   await sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at) VALUES ('post', 'a', 'unrelated-key', 'green', 1, 8, 'history-host', 'old-commit', 0, '2026-12-27')`;
   // A newer commit with the same content key keeps the original job's commit and price.
   repo.commit({ unrelated: 'new commit' });
   repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   expect(cli('post', '--tasks', 'a').out).toContain(`already posted job ${rows[0].id}`);
-  expect((await sql`SELECT "commit", price FROM jobs WHERE task = 'a'`)[0]).toEqual({
+  expect(
+    (
+      await sql`SELECT "commit", price, expected_seconds, peak_gb, container_gb FROM jobs WHERE task = 'a'`
+    )[0],
+  ).toEqual({
     commit: rows[0].commit,
     price: 3,
+    expected_seconds: 4,
+    peak_gb: 5,
+    container_gb: 9,
   });
   await sql`UPDATE workers SET platform = 'darwin', claimed = capacity WHERE project = 'post'`;
   // A claimed job keeps the platforms it was claimed under; a waiting one takes the new commit's.
@@ -149,11 +174,24 @@ test('reopens a pre-extension registry and executes a legacy writer job', async 
   await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS claim_token`;
   await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS rerun_reason`;
   await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS price`;
+  for (const column of ['class', 'expected_seconds', 'peak_gb', 'container_gb'])
+    await f.sql.unsafe(`ALTER TABLE jobs DROP COLUMN IF EXISTS ${column}`);
   const commit = f.poster.git('rev-parse', 'HEAD');
   await f.sql`INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at) VALUES ('work', ${commit}, 'a', ${key}, ${JSON.stringify([process.platform])}, 'legacy-poster', '2026-12-27')`;
   expect(f.work().code).toBe(0);
   expect((await f.sql`SELECT to_regclass('workers')::text AS name`)[0].name).toBe('workers');
-  expect(await f.sql`SELECT outcome, poster_host, rerun_reason, price FROM jobs`).toEqual([
-    { outcome: 'green', poster_host: 'legacy-poster', rerun_reason: null, price: null },
+  expect(
+    await f.sql`SELECT outcome, poster_host, rerun_reason, price, class, expected_seconds, peak_gb, container_gb FROM jobs`,
+  ).toEqual([
+    {
+      outcome: 'green',
+      poster_host: 'legacy-poster',
+      rerun_reason: null,
+      price: null,
+      class: null,
+      expected_seconds: null,
+      peak_gb: null,
+      container_gb: null,
+    },
   ]);
 });

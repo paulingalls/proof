@@ -29,6 +29,7 @@ test('offer without workers runs the mixed selection and closes its jobs', async
     expect(f.poster.cli(['record', 'proven', '--outcome', 'green'], f.env).code).toBe(0);
     await f.sql`INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at)
       VALUES ('work', 'other-platform-only', 'darwin', 1, 0, 'test', clock_timestamp())`;
+    await f.sql`INSERT INTO results (project, task, key, outcome, seconds, peak_gb, host, "commit", dirty, finished_at) VALUES ('work', 'a', 'history', 'green', 2, 1, 'host', 'old', 0, '2026-12-27')`;
     const result = f.poster.cli(
       [
         'run',
@@ -50,12 +51,19 @@ test('offer without workers runs the mixed selection and closes its jobs', async
     expect(result.out).toContain('local-green');
     expect(result.out).not.toContain('must-not-run');
     controls.push(result.out.match(/^summary: .+$/m)?.[0]);
-    const rows = await f.sql`SELECT task, outcome FROM jobs ORDER BY task`;
+    const rows =
+      await f.sql`SELECT task, outcome, expected_seconds, peak_gb, container_gb FROM jobs ORDER BY task`;
     expect(rows).toEqual(
       offer
         ? [
-            { task: 'a', outcome: 'green' },
-            { task: 'red', outcome: 'red' },
+            { task: 'a', outcome: 'green', expected_seconds: 2, peak_gb: 1, container_gb: null },
+            {
+              task: 'red',
+              outcome: 'red',
+              expected_seconds: null,
+              peak_gb: null,
+              container_gb: null,
+            },
           ]
         : [],
     );
