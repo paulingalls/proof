@@ -7,7 +7,8 @@ if (!out) throw new Error('PROOF_DECLARATIONS is unset: run through proof');
 // Files a test reads without importing them.
 const reads: Record<string, string[]> = { doctor: ['docs/store.md'] };
 
-// Any host with the checkout and Bun can run the rest.
+// These start their own Postgres container on a port Docker picks, so any Mac with Docker can
+// run them. Not Linux: they have not run there.
 const services = /support\/(postgres|work)'|\bdocker\b/i;
 
 // A green on Linux counts on the Macs too, so these stay on a Mac: files with cases that
@@ -33,7 +34,7 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
       ...(reads[name] ?? []),
     ],
     sets: ['merge'],
-    ...(services.test(text) ? {} : { platforms: mac ? ['darwin'] : ['darwin', 'linux'] }),
+    platforms: mac || services.test(text) ? ['darwin'] : ['darwin', 'linux'],
   };
 }
 for (const name of [...Object.keys(reads), ...bothPlatforms])
