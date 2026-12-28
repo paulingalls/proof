@@ -3,13 +3,19 @@ import { taskPrices } from './core-budget';
 import { declarations, selectTasks } from './declarations';
 import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
 import { postingPublicKey, readAndDecryptJobTail } from './job-logs';
-import { type Job, Jobs } from './jobs';
+import { type Job, type JobKind, Jobs, type Worker } from './jobs';
 import { decide, linkInspector } from './plan';
 import { validateRerunReason } from './run-options';
 import { localDay, Store } from './store';
 
 export const postUsage =
   'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--fresh | --rerun-red <reason>]';
+
+function matchingWorkers(workers: Worker[], kind: JobKind, platforms: string[]) {
+  return workers.filter(
+    (worker) => worker.live && worker.kind === kind && platforms.includes(worker.platform),
+  );
+}
 
 export async function post(args: string[]) {
   const fresh = args.includes('--fresh');
@@ -128,11 +134,7 @@ export async function post(args: string[]) {
       const workers = await jobs.workers(document.project);
       for (const group of postedPlatforms) {
         const platforms: string[] = JSON.parse(group);
-        if (
-          !workers.some(
-            (worker) => worker.live && worker.kind === kind && platforms.includes(worker.platform),
-          )
-        )
+        if (!matchingWorkers(workers, kind, platforms).length)
           console.log(`no live ${fresh ? 'fresh ' : ''}worker takes [${platforms.join(', ')}]`);
       }
     }
