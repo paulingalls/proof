@@ -1,5 +1,6 @@
 import { Admissions } from './admission';
 import { BlobPool } from './blob-pool';
+import { ContainerMemory } from './container-memory';
 import { CoreBudget, hostCapacity } from './core-budget';
 import { declarations, selectTasks } from './declarations';
 import { RefTree, resolveRef } from './git';
@@ -83,6 +84,7 @@ export async function executeRun({
   let logFailed = false;
   let offering: Awaited<ReturnType<typeof prepareOffer>>;
   let budget: CoreBudget | undefined;
+  let reservation: ContainerMemory | undefined;
   const processes = new RunProcesses((id, pid) => {
     if (!budget) throw new Error('core budget is not open');
     budget.bind(id, pid);
@@ -223,6 +225,13 @@ export async function executeRun({
     const longest = Math.max(0, ...prices.values());
     const unfinished = new Set(ids);
     let total = ids.length;
+    const containers = new ContainerMemory(
+      initial.project,
+      () => selected,
+      lanes,
+      source?.worker === true,
+    );
+    reservation = containers;
     const startProvider: Providers['start'] = (name, declaration, slot) => {
       if (staged && !providers.attemptedInstance(name, slot)) {
         for (const dependent of unfinished) {
@@ -241,15 +250,17 @@ export async function executeRun({
     const admissions = new Admissions(jobs, budget);
     let fatal: { error: unknown } | undefined;
     let remote = new Set<string>();
-    async function stopProviders() {
-      if (processes.aborted) return;
-      await providers.stopExcept(
-        new Set(
-          [...unfinished]
-            .filter((id) => !remote.has(id))
-            .flatMap((id) => [...(runningNeeds.get(id) ?? selected.tasks.get(id)?.needs ?? [])]),
-        ),
+    const needsOf = (ids: string[]) =>
+      new Set(
+        ids.flatMap((id) => [...(runningNeeds.get(id) ?? selected.tasks.get(id)?.needs ?? [])]),
       );
+    // Tasks on other hosts still count: one that comes back must not have lost its share.
+    const settle = (finished?: string) =>
+      containers.settle(needsOf([...unfinished]), [...unfinished], remote, finished);
+    async function stopProviders(finished?: string) {
+      if (processes.aborted) return;
+      await providers.stopExcept(needsOf([...unfinished].filter((id) => !remote.has(id))));
+      settle(finished);
     }
     async function complete(id: string, result: TaskResult) {
       if (result.gaps?.length) gaps.set(id, result.gaps);
@@ -259,7 +270,7 @@ export async function executeRun({
       if (!result.quiet) console.log(`progress: ${done}/${total} done; ${tally()}; task ${id}`);
       unfinished.delete(id);
       runningNeeds.delete(id);
-      await stopProviders();
+      await stopProviders(id);
     }
     async function execute(index: number, id: string, lane?: string, claimedReason?: string) {
       const taskSummary: string[] = [];
@@ -311,7 +322,7 @@ export async function executeRun({
         } else {
           unfinished.delete(id);
           runningNeeds.delete(id);
-          await stopProviders();
+          await stopProviders(id);
         }
       } catch (error) {
         fatal ??= { error };
@@ -336,9 +347,11 @@ export async function executeRun({
       dropped: (id) => {
         unfinished.delete(id);
         total--;
+        settle();
       },
       admissions,
       budget,
+      containers,
       lanes,
       prices,
       longest,
@@ -396,6 +409,7 @@ export async function executeRun({
       await offering?.close();
     } finally {
       budget?.close();
+      reservation?.close();
       try {
         await store.close();
       } finally {

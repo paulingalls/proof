@@ -599,6 +599,17 @@ and idle time between tasks are not counted; no claim belongs to a provider. Wit
 the provider adds no cost. Adding or changing it preserves proof keys, except when a task
 selects the changed declaration bytes (for example, `proof.yaml`) as input.
 
+Optional `container-gb` declares the most memory, in binary GB, that one instance's containers
+use at once, image builds included. A task declares it for containers it starts itself; it adds to its
+providers' numbers. Fractions are fine, and it never changes a proof key by itself. Where Docker
+runs in a VM (any host but Linux), a run reserves, before its first container, what its
+providers need, times the lane slots it can use, plus its largest task. Reservations on one host share
+three quarters of Docker's memory, or `PROOF_CONTAINER_GB`, and are granted in order of arrival. A run
+that needs more than all of it runs alone. Tasks that declare no containers do not wait, and a share
+returns when its provider stops. A worker leaves a job that does not fit for other hosts. The line
+`container memory: holding a; needs 6.0 of 14.6 GB; reserved: site pid 812 12.0 GB` names what it
+waits for. Containers that nothing declares are not counted.
+
 Above one job, a long provider start does not hold the run hostage. A task waiting on a
 start gives up its job slot until the provider is ready, then takes one back before its
 command runs, so at most `--jobs` task commands run at once. A laned task that needs an

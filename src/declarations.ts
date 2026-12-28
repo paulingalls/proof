@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import pkg from '../package.json';
 import { type Generated, type Generator, generate } from './generate';
 import { dirtyPaths, type RefTree } from './git';
-import { taskOptions } from './task-options';
+import { positive, taskOptions } from './task-options';
 import { filePatterns, resolveDelivered, resolveUnkeyed } from './unkeyed';
 import { workerDeclaration } from './worker-setup';
 import { refuseDuplicateKeys } from './yaml-keys';
@@ -16,13 +16,21 @@ export type Input =
   | { dotenv: string; exclude?: string[] }
   | { 'imports-of': string; 'python-path'?: string[]; types?: true }
   | { maestro: string };
-export type Provider = { start: string; stop?: string; lane?: string; cores?: number };
+export type Provider = {
+  start: string;
+  stop?: string;
+  lane?: string;
+  cores?: number;
+  containerGb?: number;
+};
 export type Task = {
   run: string;
   inputs: Input[];
   generated?: [string, string][];
   env?: string[];
   keyed?: string[];
+  /** Peak GB of the containers the task starts itself. */
+  containerGb?: number;
   unkeyed?: { has(path: string): boolean };
   superOnly?: Set<string>;
   delivered?: Map<string, string[]>;
@@ -271,6 +279,7 @@ export function declarations(tree: RefTree, working = false) {
           'carry',
           'timeout',
           'max-gb',
+          'container-gb',
           'artifacts',
         ],
         label,
@@ -321,6 +330,7 @@ export function declarations(tree: RefTree, working = false) {
         carry: task.carry as boolean | undefined,
         timeout: task.timeout as number | undefined,
         maxGb: task['max-gb'] as number | undefined,
+        containerGb: task['container-gb'] as number | undefined,
         inputs: patterns(task.inputs, label).map(once),
         env,
         artifacts,
@@ -360,19 +370,15 @@ export function declarations(tree: RefTree, working = false) {
   )) {
     const label = `proof.yaml provider '${text(name, 'provider name')}'`;
     const provider = mapping(value, label);
-    fields(provider, ['start', 'stop', 'lane', 'cores'], label);
-    if (
-      'cores' in provider &&
-      (typeof provider.cores !== 'number' ||
-        !Number.isFinite(provider.cores) ||
-        provider.cores <= 0)
-    )
-      throw new Error(`${label} cores: expected a positive finite number`);
+    fields(provider, ['start', 'stop', 'lane', 'cores', 'container-gb'], label);
     const lane = 'lane' in provider ? text(provider.lane, `${label} lane`) : undefined;
     if (lane !== undefined && !lanes.has(lane)) throw new Error(`${label}: unknown lane '${lane}'`);
     providers.set(name, {
       start: text(provider.start, `${label} start`),
-      ...('cores' in provider ? { cores: provider.cores as number } : {}),
+      ...('cores' in provider ? { cores: positive(provider.cores, `${label} cores`) } : {}),
+      ...('container-gb' in provider
+        ? { containerGb: positive(provider['container-gb'], `${label} container-gb`) }
+        : {}),
       lane,
       ...('stop' in provider ? { stop: text(provider.stop, `${label} stop`) } : {}),
     });
