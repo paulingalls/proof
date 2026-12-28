@@ -10,6 +10,12 @@ function docker(args: string[], timeout = 30_000) {
   return result.stdout.toString().trim();
 }
 
+/** Pinned by digest, so a present image is the right one. Pulls of one image at once can fail. */
+function pull() {
+  const present = Bun.spawnSync(['docker', 'image', 'inspect', image], { timeout: 30_000 });
+  if (present.exitCode !== 0) docker(['pull', image], 120_000);
+}
+
 export class Postgres {
   private readonly owner = crypto.randomUUID();
   private id = '';
@@ -36,7 +42,7 @@ export class Postgres {
   constructor(private readonly restartable = false) {}
 
   async start() {
-    docker(['pull', image], 120_000);
+    pull();
     const endpoint = this.restartable
       ? Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } })
       : undefined;
@@ -84,7 +90,7 @@ export class Postgres {
   }
 
   async startGuide(block: string) {
-    docker(['pull', image], 120_000);
+    pull();
     const endpoint = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
     const port = endpoint.port;
     endpoint.stop(true);
