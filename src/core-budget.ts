@@ -32,7 +32,7 @@ export function taskPrices(
 
 export type CoreUsage = { count: number; claimed: number; capacity: number };
 
-export function fits(usage: CoreUsage, price: number) {
+function fits(usage: CoreUsage, price: number) {
   return usage.count === 0 || usage.claimed + price <= usage.capacity;
 }
 

@@ -1,4 +1,4 @@
-import { type CoreUsage, fits } from './core-budget';
+import type { CoreUsage } from './core-budget';
 import type { Backend, Outcome, Query } from './store';
 
 const leaseSeconds = 90;
@@ -83,10 +83,15 @@ export async function initializeJobs(query: Query) {
 const columns =
   'id::text AS id, project, "commit", task, key, price, platforms, poster_host, posted_at, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at';
 
-type ClaimResult =
-  | { state: 'empty' }
-  | { state: 'room'; required: number }
-  | { state: 'claimed'; jobs: Job[] };
+function eligibility(project: string, platform: string, declined: string[]) {
+  // Bun encodes a jsonb-bound string as a JSON string; bind the serialized list as text.
+  return {
+    predicate: `project = ? AND outcome IS NULL AND claim_host IS NULL
+      AND claim_token IS NULL AND platforms::jsonb @> ?::text::jsonb
+      ${declined.length ? `AND id NOT IN (${declined.map(() => '?').join(', ')})` : ''}`,
+    values: [project, JSON.stringify([platform]), ...declined],
+  };
+}
 
 export class Jobs {
   private readonly query: Query;
@@ -132,6 +137,40 @@ export class Jobs {
   async post(
     project: string,
     commit: string,
+    host: string,
+    candidates: {
+      task: string;
+      key: string;
+      platforms: string[];
+      reason?: string;
+      price?: number;
+    }[],
+  ) {
+    return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
+      const results = [];
+      for (const { task, key, platforms, reason: rerunReason, price } of candidates) {
+        results.push(
+          await this.postOne(
+            query,
+            project,
+            commit,
+            task,
+            key,
+            platforms,
+            host,
+            rerunReason,
+            price,
+          ),
+        );
+      }
+      return results;
+    });
+  }
+
+  private async postOne(
+    query: Query,
+    project: string,
+    commit: string,
     task: string,
     key: string,
     platforms: string[],
@@ -139,88 +178,79 @@ export class Jobs {
     rerunReason?: string,
     price?: number,
   ) {
-    const write = async (query: Query) => {
-      const [created] = await query<Job>(
-        `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price)
+    const [created] = await query<Job>(
+      `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (project, key) WHERE outcome IS NULL DO NOTHING RETURNING ${columns}`,
-        project,
-        commit,
-        task,
-        key,
-        JSON.stringify([...platforms].sort()),
-        host,
-        new Date().toISOString(),
-        rerunReason ?? null,
-        price ?? null,
-      );
-      if (created) return { job: created, created: true, reasonApplied: true };
-      let [job] = await query<Job>(
-        `SELECT ${columns} FROM jobs WHERE project = ? AND key = ? AND outcome IS NULL`,
-        project,
-        key,
-      );
-      if (!job) throw new Error(`open job disappeared for task '${task}'`);
-      if (rerunReason !== undefined) {
-        if (job.claim_host || job.claim_token) return { job, created: false, reasonApplied: false };
-        [job] = await query<Job>(
-          `UPDATE jobs SET rerun_reason = ? WHERE id = ? AND outcome IS NULL
+      project,
+      commit,
+      task,
+      key,
+      JSON.stringify([...platforms].sort()),
+      host,
+      new Date().toISOString(),
+      rerunReason ?? null,
+      price ?? null,
+    );
+    if (created) return { job: created, created: true, reasonApplied: true };
+    let [job] = await query<Job>(
+      `SELECT ${columns} FROM jobs WHERE project = ? AND key = ? AND outcome IS NULL`,
+      project,
+      key,
+    );
+    if (!job) throw new Error(`open job disappeared for task '${task}'`);
+    if (rerunReason !== undefined) {
+      if (job.claim_host || job.claim_token) return { job, created: false, reasonApplied: false };
+      [job] = await query<Job>(
+        `UPDATE jobs SET rerun_reason = ? WHERE id = ? AND outcome IS NULL
          AND claim_host IS NULL AND claim_token IS NULL RETURNING ${columns}`,
-          rerunReason,
-          job.id,
-        );
-        if (!job) throw new Error(`open job changed for task '${task}'`);
-      }
-      return { job, created: false, reasonApplied: true };
-    };
-    return rerunReason === undefined
-      ? write(this.query)
-      : this.backend.transaction(JSON.stringify(['jobs', project]), write);
+        rerunReason,
+        job.id,
+      );
+      if (!job) throw new Error(`open job changed for task '${task}'`);
+    }
+    return { job, created: false, reasonApplied: true };
   }
 
-  async claim(
-    project: string,
-    platform: string,
-    host: string,
-    declined: string[],
-    usage: CoreUsage,
-  ): Promise<ClaimResult> {
+  async list(project: string, platform: string, declined: string[], commit?: string) {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       await this.expire(query, 'project = ?', [project]);
-      // Bun encodes a jsonb-bound string as a JSON string; bind the serialized list as text.
-      const eligible = `project = ? AND outcome IS NULL AND claim_host IS NULL
-        AND claim_token IS NULL AND platforms::jsonb @> ?::text::jsonb
-        ${declined.length ? `AND id NOT IN (${declined.map(() => '?').join(', ')})` : ''}`;
-      const values = [project, JSON.stringify([platform]), ...declined];
+      const { predicate, values } = eligibility(project, platform, declined);
+      if (commit) {
+        const current = await query<Job>(
+          `SELECT ${columns} FROM jobs WHERE ${predicate} AND "commit" = ? ORDER BY posted_at, id`,
+          ...values,
+          commit,
+        );
+        if (current.length) return current;
+      }
       const [oldest] = await query<{ commit: string }>(
-        `SELECT "commit" FROM jobs WHERE ${eligible}
+        `SELECT "commit" FROM jobs WHERE ${predicate}
          GROUP BY "commit" ORDER BY MIN(posted_at), MIN(id) LIMIT 1`,
         ...values,
       );
-      if (!oldest) return { state: 'empty' };
-      const candidates = await query<Job>(
-        `SELECT ${columns} FROM jobs WHERE ${eligible} AND "commit" = ? ORDER BY posted_at, id`,
+      if (!oldest) return [];
+      return query<Job>(
+        `SELECT ${columns} FROM jobs WHERE ${predicate} AND "commit" = ? ORDER BY posted_at, id`,
         ...values,
         oldest.commit,
       );
-      const selected: string[] = [];
-      const used = { ...usage };
-      for (const job of candidates) {
-        const price = job.price ?? 1;
-        if (!fits(used, price)) continue;
-        selected.push(job.id);
-        used.count++;
-        used.claimed += price;
-      }
-      if (!selected.length)
-        return { state: 'room', required: Math.min(...candidates.map((job) => job.price ?? 1)) };
-      const jobs = await query<Job>(
-        `UPDATE jobs SET claim_host = ?, claim_token = gen_random_uuid()::text, claimed_at = clock_timestamp()::text, renewed_at = NULL
-         WHERE id IN (${selected.map(() => '?').join(', ')}) RETURNING ${columns}`,
+    });
+  }
+
+  async claim(project: string, platform: string, host: string, declined: string[], id: string) {
+    return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
+      await this.expire(query, 'project = ?', [project]);
+      const { predicate, values } = eligibility(project, platform, declined);
+      const [job] = await query<Job>(
+        `UPDATE jobs SET claim_host = ?, claim_token = gen_random_uuid()::text,
+         claimed_at = clock_timestamp()::text, renewed_at = NULL
+         WHERE ${predicate} AND id = ? RETURNING ${columns}`,
         host,
-        ...selected,
+        ...values,
+        id,
       );
-      return { state: 'claimed', jobs };
+      return job;
     });
   }
 

@@ -275,7 +275,8 @@ test('simultaneous posters share one open identity, scoped to project and key, a
       await waitFor(
         async () =>
           (
-            await observer`SELECT pid FROM pg_locks WHERE relation = 'jobs'::regclass AND NOT granted`
+            await observer`SELECT pid FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'`
           ).length === 2,
       );
     });

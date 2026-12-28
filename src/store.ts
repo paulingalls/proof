@@ -35,7 +35,7 @@ type Skip = { task: string; day: string; count: number };
 
 export class Store {
   private closed = false;
-  private offline = false;
+  offline = false;
   private constructor(
     private readonly local: Backend,
     private readonly remote?: Backend,

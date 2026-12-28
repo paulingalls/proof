@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.53.1"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.54.0"
 bunx proof --version
 ```
 
@@ -767,13 +767,18 @@ Clean exit and handled signals remove the row. Older workers remain operational 
 Workers sharing a host and project share one row; stopping one removes it until a survivor's
 next tick. Use the same state directory for local runs and workers to share host accounting.
 
-It atomically takes a batch of this host's eligible jobs that fits its current core budget,
-one commit at a time in posting order. Posting stores the ordinary budget price, including
-needed providers; older jobs without a price count as one core. An empty budget admits one
-oversized job. The worker fetches and prepares each commit once across consecutive batches,
-leaving the checkout detached there. It uses the ordinary run path and publishes ordinary
-results/proofs. A job finishes green only with a confirmed shared
-proof; changed or unavailable keys and unshared results are returned for another worker.
+The worker lists this host's eligible jobs for one commit at a time in posting order,
+fetches and prepares that commit, then uses ordinary run admission. For each task it reserves
+cores first and atomically claims that one job. Jobs waiting for cores stay open for other
+workers, and freed cores can start another job while a long sibling still runs. Current
+history and needed providers determine the price; an empty budget admits one oversized job.
+Posting still writes prices for 0.52 workers; this version does not read them.
+One checkout serves one commit, so another commit waits for this run to end. Consecutive runs of the prepared
+commit reuse checkout and preparation. A job taken meanwhile starts nothing
+and contributes no result. During shared provider startup only its initiating job is held;
+other dependents stay open. Each completed job reports its ordinary result immediately and
+finishes green only with a confirmed shared proof. Changed or unavailable keys and unshared
+results leave jobs open for another worker.
 Workers renew every held claim every 20 seconds. After 90 seconds without renewal, another
 worker can take the job. Its third lapsed lease finishes `incomplete`, so `post --wait` exits 1
 naming it. A superseded worker reports the takeover and keeps working; any late result remains
@@ -783,7 +788,7 @@ its command, ordered input patterns or selected tracked file paths, modes or byt
 from that checkout's last successful preparation. Plain patterns and `!` negations are allowed;
 projections, named sets, unmatched patterns and empty selections are refused. Keep setup outputs
 ignored so the next checkout stays clean. Success logs are deleted; failures retain combined
-output in a named log, return all claims and exit 2. The next start retries setup, even after
+output in a named log, leave jobs open and exit 2. The next start retries setup, even after
 returning to an older identity. Preparation history belongs to the checkout, not shared state.
 Without `worker`, install linked dependencies yourself; no setup runs.
 
@@ -813,7 +818,7 @@ Do it a few tasks at a time; `proof run` keeps working beside it.
   environment file, a credential) is the operator's to supply in the worker's own environment.
   Leave `platforms` off a task that needs a real secret.
 - Install once by hand with the setup command. `proof work` runs from the clone's installed
-  dependencies, and `worker.setup` runs only after a job is claimed.
+  dependencies. `worker.setup` runs after listing a posted commit, before claiming jobs.
 - Keep setup to installs, and name the same script your other checkouts use so there is one
   copy. Setup reruns only when its command or inputs change, and a worker moves between
   commits, so state built for one commit (a migrated database, generated files) would be
@@ -823,7 +828,7 @@ Do it a few tasks at a time; `proof run` keeps working beside it.
   proof does not keep the worker running; configure the host's service manager to restart
   the worker on exit. A worker runs the proof version it was started with. When started
   from this checkout's installed proof, it exits 2 if setup installs another version,
-  naming both and asking you to start the worker again. It returns its jobs without a
+  naming both and asking you to start the worker again. It leaves jobs open without a
   lease lapse or task result. Successful setup is remembered, so restarting through the
   checkout's install skips setup and continues with the installed version. A global install
   or separate source checkout is not compared: restarting it would keep the same version.
@@ -835,8 +840,9 @@ Do it a few tasks at a time; `proof run` keeps working beside it.
 
 `--once` drains eligible work and exits 0 for green, 1 for other outcomes, or 2 for an
 operational error. An empty queue exits at once, so post before a by-hand run.
-It waits when eligible jobs exist but the host has no room, reporting
-required cores and claimed/capacity once per wait. Omit it to wait for more jobs.
+It waits when eligible jobs exist but the host has no room, using the ordinary
+`core budget: holding a; price 1.0 cores; claimed 1.0 of 1 cores` diagnostic.
+Omit it to wait for more jobs. One `post` makes all its jobs visible together.
 See [command details](docs/commands.md#work).
 
 `proof run` defaults to the machine’s `os.availableParallelism()` concurrent tasks.
