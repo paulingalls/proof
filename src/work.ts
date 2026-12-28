@@ -158,7 +158,7 @@ export async function work(args: string[]) {
       waiting = false;
       startRenewal();
       const commit = (batch[0] as (typeof batch)[number]).commit;
-      if (prepared?.commit !== commit || resolveRef('HEAD') !== commit) {
+      if (prepared?.commit !== commit) {
         checkoutJob(commit);
         const tree = new RefTree(resolveRef('HEAD'));
         const root = workerRoot(tree);
@@ -169,9 +169,6 @@ export async function work(args: string[]) {
         if (renewalFailure !== undefined) throw renewalFailure;
         resetDimensions();
         prepared = { commit, tree, document: declarations(tree) };
-      } else {
-        const dirty = dirtyPaths();
-        if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
       }
       const { tree, document } = prepared;
       const runnable = [];
