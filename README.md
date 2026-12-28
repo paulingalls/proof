@@ -1240,9 +1240,10 @@ Give every host the same shape, so a new one is a copy and a difference is a fin
   project, and an empty string for any variable that would let a test spend money;
 - no `.env` in any clone.
 
-To change one worker, bring its clone to the commit you want while it is idle and send that
-child SIGTERM; the host starts it again alone. Restarting the host stops every worker, and a busy
-one returns its jobs unfinished. An idle worker keeps the version it started with until it takes a
+To restart one worker, bring its clone to the commit you want and run `proof host --drain <worker>`:
+it finishes its running jobs first. `proof host --drain` does that for all of them and then exits, so
+the service manager starts the host on new code; `--stop` and `--start` pause workers. Workers older
+than 0.71.0 cannot drain; stop those while idle, since SIGTERM returns a busy one's jobs unfinished. An idle worker keeps the version it started with until it takes a
 job from a newer commit; `proof doctor` in the project shows each worker's version.
 
 `workers` maps names to `{path, fresh?, quiet?, env?}`. `fresh: true` runs `proof work --fresh`,
