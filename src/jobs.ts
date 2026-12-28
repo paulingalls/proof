@@ -244,6 +244,7 @@ export class Jobs {
     price?: number,
     publicKey?: string,
   ) {
+    const declared = JSON.stringify([...platforms].sort());
     const [created] = await query<StoredJob>(
       `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price, log_public_key)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -252,7 +253,7 @@ export class Jobs {
       commit,
       task,
       key,
-      JSON.stringify([...platforms].sort()),
+      declared,
       host,
       new Date().toISOString(),
       rerunReason ?? null,
@@ -266,6 +267,15 @@ export class Jobs {
       key,
     );
     if (!job) throw new Error(`open job disappeared for task '${task}'`);
+    // Content, not the platform list, makes the key: an older post may bar hosts this one allows.
+    const [moved] = await query<StoredJob>(
+      `UPDATE jobs SET platforms = ? WHERE id = ? AND platforms <> ? AND outcome IS NULL
+       AND claim_host IS NULL AND claim_token IS NULL RETURNING ${columns}`,
+      declared,
+      job.id,
+      declared,
+    );
+    job = moved ?? job;
     if (rerunReason !== undefined) {
       if (job.claim_host || job.claim_token)
         return { job: decodeJob(job), created: false, reasonApplied: false };

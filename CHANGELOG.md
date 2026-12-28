@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.60.2
+
+- Posting a job that is still waiting gives it the new commit's `platforms`. It kept the old
+  ones, so tests newly allowed on Linux went on waiting for a Mac.
+
 ## 0.60.1
 
 - `run` walks each set of linked folders once for all its tasks, and a task found proven at its
