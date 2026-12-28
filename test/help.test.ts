@@ -210,6 +210,7 @@ test('rekey help describes permanent opt-in carry', () => {
 test('plan and stats help describe totals and never-green inventory', () => {
   expect(repo.cli(['help', 'plan']).out).toContain('totals');
   expect(repo.cli(['help', 'stats']).out).toContain('never-green');
+  expect(repo.cli(['help', 'stats']).out).toContain('held time is task time, not elapsed');
 });
 
 test('run help describes shared core admission at every job count', () => {

@@ -164,10 +164,16 @@ test('calendar windows, roster scope and current RUN estimate use exactly the se
   result('a', 'red', 60, boundary(-1));
   result('a', 'incomplete', 360, boundary(-3));
   result('a', 'green', null, boundary(0));
+  result('a', 'red', null, boundary(0));
+  history.exec(
+    "UPDATE results SET held_seconds = CASE WHEN outcome = 'incomplete' THEN 90 WHEN seconds = 60 THEN 1.2345 WHEN outcome = 'green' AND seconds IS NULL THEN 0 END WHERE task = 'a'",
+  );
   result('a', 'red', 9999, boundary(1));
   result('a', 'red', 9999, new Date(+boundary(-3) - 1));
   result('a', 'red', 9999, boundary(0), 'another-project');
   result('excluded', 'green', 9999, boundary(0));
+  result('b', 'red', null, boundary(0));
+  history.exec("UPDATE results SET held_seconds = 2.5 WHERE task = 'b' AND outcome = 'red'");
   skip('a', -1, 3);
   skip('a', -3, 6);
   skip('a', 1, 9999);
@@ -181,7 +187,7 @@ test('calendar windows, roster scope and current RUN estimate use exactly the se
       TZ: 'Etc/GMT-14',
     });
   const expected =
-    'a: median 20s; 2 runs in 2d; cores 4.0\nb: median 40s; 0 runs in 2d\nc: median unavailable; 0 runs in 2d\nproven: median 30s; 0 runs in 2d\nestimated 1m for 3 RUN tasks; unpriced 1: c\nsaved 1m of 2m in 2d (50%); previous 2d: 25%\n';
+    'a: median 20s; 3 runs in 2d; cores 4.0; held 1.23s in 1 of 2 runs\nb: median 40s; 1 runs in 2d; held 2.5s in 1 of 1 runs\nc: median unavailable; 0 runs in 2d\nproven: median 30s; 0 runs in 2d\nestimated 1m for 3 RUN tasks; unpriced 1: c\nheld 3.73s in 2 of 3 runs\nsaved 1m of 2m in 2d (50%); previous 2d: 25%\n';
   expect(stats('--since', '2d', '--set', 'push')).toEqual({ code: 0, out: expected, err: '' });
   expect(stats('--set', 'push', '--since', '2d').out).toBe(expected);
   expect(stats('--since', '2d').out).toContain('excluded: median 9999s; 1 runs in 2d');
@@ -195,6 +201,9 @@ test('calendar windows, roster scope and current RUN estimate use exactly the se
     expect(report.tasks.find((row: { task: string }) => row.task === 'a').cores).toBe(4);
   }
   const report = JSON.parse(stats('--json', '--since', '2d', '--set', 'push').out);
+  expect(report.tasks[0].held).toEqual({ seconds: 1.2345, held: 1, measured: 2 });
+  expect(report.tasks[1].held).toEqual({ seconds: 2.5, held: 1, measured: 1 });
+  expect(report.tasks[2].held).toBeNull();
   expect(report.saved).toEqual({
     current: { seconds: 60, totalSeconds: 120, percent: 50, unpricedSkips: 2 },
     previous: { seconds: 120, totalSeconds: 480, percent: 25, unpricedSkips: 4 },
@@ -203,13 +212,25 @@ test('calendar windows, roster scope and current RUN estimate use exactly the se
   expect(stats('--since', '2d').out.trim().split('\n').at(-1)).toBe(
     'saved 0m of 0m in 2d (unavailable); previous 2d: unavailable',
   );
+  expect(stats('--since', '2d').out).not.toContain('held');
+  expect(JSON.parse(stats('--json', '--since', '2d').out).tasks[0].held).toBeNull();
   result('a', 'green', 0, boundary(0));
+  history.exec("UPDATE results SET held_seconds = 0 WHERE task = 'a'");
+  const zeroText = stats('--since', '2d').out.trim().split('\n');
+  expect(zeroText[0]).not.toContain('held');
+  expect(zeroText.at(-2)).toBe('held 0s in 0 of 1 runs');
   skip('a', 0, 2);
   expect(stats('--since', '2d').out.trim().split('\n').at(-1)).toBe(
     'saved 0m of 0m in 2d (unavailable); previous 2d: unavailable',
   );
   const zero = JSON.parse(stats('--json', '--since', '2d').out);
-  expect(zero.tasks[0]).toEqual({ task: 'a', median: 0, cores: null, runs: 1 });
+  expect(zero.tasks[0]).toEqual({
+    task: 'a',
+    median: 0,
+    cores: null,
+    runs: 1,
+    held: { seconds: 0, held: 0, measured: 1 },
+  });
   expect(zero.saved.current).toEqual({
     seconds: 0,
     totalSeconds: 0,
@@ -342,9 +363,18 @@ test('dimension splits reconcile window runs and JSON shares text figures', () =
       expect(report).toEqual({
         days: 2,
         tasks: [
-          { task: 'a', median: 50, cores: null, runs: 10, ...(by.length ? { split } : {}) },
-          { task: 'b', median: null, cores: null, runs: 0 },
-          ...(set.length ? [] : [{ task: 'excluded', median: null, cores: null, runs: 0 }]),
+          {
+            task: 'a',
+            median: 50,
+            cores: null,
+            runs: 10,
+            held: null,
+            ...(by.length ? { split } : {}),
+          },
+          { task: 'b', median: null, cores: null, runs: 0, held: null },
+          ...(set.length
+            ? []
+            : [{ task: 'excluded', median: null, cores: null, runs: 0, held: null }]),
         ],
         estimate: {
           seconds: 50,
