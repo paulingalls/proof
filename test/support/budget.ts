@@ -33,6 +33,7 @@ export function launch(f: Fixture, env: Record<string, string>, ...args: string[
   const errors = new Response(child.stderr).text();
   return {
     child,
+    errors,
     text: () => out,
     async green() {
       expect(await child.exited).toBe(0);
