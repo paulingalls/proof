@@ -205,3 +205,40 @@ test('pool removal failure warns without changing the outcome', () => {
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('a sandbox holds exactly its own files, whatever the sandboxes before it held', () => {
+  const r = new Repo();
+  repos.push(r);
+  const shared = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`data/${i}`, `${i}`]));
+  const list = 'find . -mindepth 1 | sort | tr "\\n" " "';
+  const expected = (...extra: string[]) =>
+    [...Object.keys(shared), 'data', ...extra]
+      .map((path) => `./${path}`)
+      .sort()
+      .join(' ');
+  const task = (inputs: string[], extra: string[]) => ({
+    inputs: ['data/**', ...inputs],
+    run: `test "$(${list})" = '${expected(...extra)} '`,
+  });
+  r.commit({
+    ...shared,
+    'own/deep/a': 'a',
+    'own/b': 'b',
+    'proof.yaml': JSON.stringify({
+      version: 1,
+      project: 'pool',
+      tasks: {
+        a: task(['own/deep/a'], ['own', 'own/deep', 'own/deep/a']),
+        b: task(['own/b'], ['own', 'own/b']),
+        c: task([], []),
+      },
+    }),
+  });
+  for (const jobs of ['1', '3']) {
+    const result = r.cli(['run', '--fresh', '--jobs', jobs], {
+      LC_ALL: 'C',
+      PROOF_STATE_DIR: join(r.path, '.git/state'),
+    });
+    expect(result.code, result.out + result.err).toBe(0);
+  }
+});

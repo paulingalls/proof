@@ -236,3 +236,38 @@ test('a worker on an overloaded host, or without Docker, holds no memory from a 
   expect(stopped.out().match(/leaving job/g)).toHaveLength(1);
   expect(await f.sql`SELECT claim_host FROM jobs`).toEqual([{ claim_host: null }]);
 });
+
+test('on an overloaded host a run with containers keeps its place in line', async () => {
+  const load = loaded();
+  load.set(9);
+  const first = fixture({ held: task(command('held')) });
+  const second = fixture({ mine: own(command('mine'), 1) });
+  const third = fixture({ later: task(command('later')) });
+  for (const f of [first, second, third])
+    Object.assign(f.env, load.env, {
+      PROOF_STATE_DIR: first.env.PROOF_STATE_DIR,
+      PROOF_CPUS: '8',
+      PROOF_CONTAINER_GB: '10',
+    });
+  const runs = [launch(first, first.env)];
+  try {
+    await until(() => first.has('held'));
+    for (const f of [second, third]) {
+      const run = launch(f, f.env);
+      runs.push(run);
+      await until(() => run.text().includes('core budget: holding'));
+    }
+    first.mark('release-held');
+    await until(() => second.has('mine') || third.has('later'));
+    expect([second.has('mine'), third.has('later')]).toEqual([true, false]);
+    second.mark('release-mine');
+    await until(() => third.has('later'));
+    third.mark('release-later');
+    for (const run of runs) await run.green();
+  } finally {
+    first.mark('release-held');
+    second.mark('release-mine');
+    third.mark('release-later');
+    for (const run of runs) await stop(run.child);
+  }
+});

@@ -23,6 +23,7 @@ async function run({ url, project, capacity, kind, every }: Beat, stopped: Promi
         pkg.version,
         budget.snapshot(),
         kind,
+        // For people to read: beats are so far apart that each measures only a quarter second.
         overload(maximumLoad()),
       );
       warned = false;
