@@ -18,6 +18,14 @@ Never run `bun test`, with or without `scripts/guarded`. A bare run is refused b
 - A red task is not rerun unchanged. Read its log first; then either change something or rerun it
   with `--rerun-red "<what you found>"`.
 
+## The slow tests run at the merge, on the workers
+
+A push runs only the quick set (secrets, lint, typecheck, fast tests). Nothing merges to main except
+through `scripts/merge-proven`, run on the pushed branch after merging `origin/main` into it: it posts
+the slow set for that commit, waits while the workers on every host run it, runs here what no worker
+may take, and merges the pull request only when the whole `merge` set is proven. Never `gh pr merge`
+by hand. After `xp.py free land` or `sprint land` opens the pull request, this script is the merge.
+
 ## Every feature is used here first
 
 - This repository is listed in each host's `~/.config/proof/store`; `proof doctor` must not say

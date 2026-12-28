@@ -32,7 +32,7 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
       'tsconfig.json',
       ...(reads[name] ?? []),
     ],
-    sets: ['push'],
+    sets: ['merge'],
     ...(services.test(text) ? {} : { platforms: mac ? ['darwin'] : ['darwin', 'linux'] }),
   };
 }
