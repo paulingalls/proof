@@ -112,7 +112,8 @@ figure. Opening a store adds the nullable column in place under the schema trans
 schema version stays 2. Existing rows remain NULL, and older clients can still insert by named
 columns without supplying CPU. No history is backfilled.
 
-Executed tasks also store nullable `results.held_seconds DOUBLE PRECISION` in Postgres
+Executed tasks also store nullable `results.peak_gb DOUBLE PRECISION`, the largest memory their
+processes held at once, and `results.held_seconds DOUBLE PRECISION` in Postgres
 and the local replica: wall time from the first refused core claim to admission, summed
 over reacquisitions after provider waits. Jobs and lanes before the first refusal and
 provider starts are excluded. Time after refusal still counts while a cheaper task in

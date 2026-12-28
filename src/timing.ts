@@ -10,6 +10,19 @@ export function median(rows: TimedResult[]) {
   );
 }
 
+function p90(samples: number[]) {
+  samples.sort((a, b) => a - b);
+  return samples.length ? (samples[Math.ceil(0.9 * samples.length) - 1] as number) : null;
+}
+
+export function memory(rows: { outcome: string; peak_gb: number | null }[]) {
+  return p90(
+    rows
+      .filter((row) => row.outcome === 'green' && row.peak_gb !== null)
+      .map((row) => row.peak_gb as number),
+  );
+}
+
 export function cores(rows: (TimedResult & { cpu_seconds: number | null })[]) {
   const samples = rows
     .filter(
@@ -19,9 +32,8 @@ export function cores(rows: (TimedResult & { cpu_seconds: number | null })[]) {
         row.seconds !== null &&
         row.seconds > 0,
     )
-    .map((row) => (row.cpu_seconds as number) / (row.seconds as number))
-    .sort((a, b) => a - b);
-  return samples.length ? (samples[Math.ceil(0.9 * samples.length) - 1] as number) : null;
+    .map((row) => (row.cpu_seconds as number) / (row.seconds as number));
+  return p90(samples);
 }
 
 export function pricesFor(rows: TimedResult[]) {
