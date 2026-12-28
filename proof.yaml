@@ -5,7 +5,7 @@ worker:
   inputs: [package.json, bun.lock]
 generate:
   run: bun --no-env-file scripts/generate-tasks.ts
-  inputs: [scripts/generate-tasks.ts, test/*.slow.test.ts]
+  inputs: [scripts/generate-tasks.ts, test/*.slow.test.ts, src/**]
 inputs:
   code:
     - src/**
@@ -18,15 +18,18 @@ tasks:
   lint:
     run: bun run lint
     inputs: [$code, biome.json, .gitignore]
+    keyed: [src/**]
     links: [node_modules]
     sets: [commit, merge]
   typecheck:
     run: bun run typecheck
     inputs: [$code]
+    keyed: [src/**]
     links: [node_modules]
     sets: [commit, merge]
   test-fast:
     run: bun run test-fast
+    keyed: [src/**]
     inputs:
       - scripts/**
       - src/**
@@ -40,6 +43,13 @@ tasks:
     sets: [commit, merge]
   test-linux:
     run: bun run test-linux
+    keyed:
+      - src/process-table-linux.ts
+      - src/process-table.ts
+      - src/process-signal.ts
+      - src/run-process.ts
+      - src/task-memory.ts
+      - src/timing.ts
     platforms: [darwin]
     inputs:
       - src/**

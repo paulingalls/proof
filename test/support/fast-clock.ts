@@ -1,0 +1,12 @@
+// Preloaded into a spawned CLI whose test would otherwise wait out a real timer.
+import { existsSync } from 'node:fs';
+
+// Shortens one exact interval: if the product changes it, nothing matches and the test times out.
+const from = Number(process.env.FAST_CLOCK_MS);
+const interval = globalThis.setInterval;
+globalThis.setInterval = ((run: () => void, ms?: number, ...args: unknown[]) =>
+  interval(run, ms === from ? 500 : ms, ...args)) as typeof setInterval;
+// The clock is a minute ahead once this file exists.
+const minute = process.env.FAST_CLOCK_MINUTE;
+const now = Date.now;
+if (minute) Date.now = () => now() + (existsSync(minute) ? 60_000 : 0);

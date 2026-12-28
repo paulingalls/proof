@@ -15,6 +15,7 @@ export function withoutResources(output: string) {
 }
 
 const cli = new URL('../../src/cli.ts', import.meta.url).pathname;
+const fastClock = new URL('./fast-clock.ts', import.meta.url).pathname;
 
 export function isolatedEnv() {
   const env = Object.fromEntries(
@@ -122,7 +123,9 @@ export class Repo {
   }
 
   spawnCli(args: string[], overrides: Record<string, string | undefined> = {}, cwd = this.path) {
-    return Bun.spawn([process.execPath, cli, ...args], {
+    const clock =
+      overrides.FAST_CLOCK_MS || overrides.FAST_CLOCK_MINUTE ? ['--preload', fastClock] : [];
+    return Bun.spawn([process.execPath, ...clock, cli, ...args], {
       cwd,
       env: this.cliEnv(overrides),
       stdout: 'pipe',

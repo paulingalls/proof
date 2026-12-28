@@ -65,8 +65,8 @@ async function fixture(names = ['a']) {
   poster.git('push', 'origin', 'HEAD:refs/heads/posted');
   const posted = poster.cli(['post'], env(poster));
   expect(posted.code, posted.err).toBe(0);
-  function spawn(repo: Repo, args: string[]) {
-    const child = repo.spawnCli(args, env(repo));
+  function spawn(repo: Repo, args: string[], clock = {}) {
+    const child = repo.spawnCli(args, { ...env(repo), ...clock });
     children.push(child);
     let err = '';
     const stderr = (async () => {
@@ -80,7 +80,8 @@ async function fixture(names = ['a']) {
     );
     return { child, result, stderr: () => err };
   }
-  const work = () => spawn(clone(source), ['work', '--once']);
+  // Renews every half second instead of every twenty.
+  const work = () => spawn(clone(source), ['work', '--once'], { FAST_CLOCK_MS: '20000' });
   const starts = () => readdirSync(control).filter((name) => name.startsWith('start-'));
   async function started(count: number) {
     await waitFor(async () => starts().length === count);
@@ -163,8 +164,14 @@ test('a working worker keeps both jobs beyond ninety seconds and finishes each o
   const first = f.work();
   const pids = await f.started(2);
   const claims = await f.sql`SELECT id, claim_token FROM jobs ORDER BY id`;
-  const deadline = Date.now() + 95_000;
-  while (Date.now() < deadline) await Bun.sleep(250);
+  // Claimed over ninety seconds ago: only the renewals keep the claims.
+  await f.sql`UPDATE jobs SET claimed_at = (clock_timestamp() - interval '95 seconds')::text,
+    renewed_at = clock_timestamp() - interval '80 seconds'`;
+  await waitFor(
+    async () =>
+      (await f.sql`SELECT id FROM jobs WHERE renewed_at > clock_timestamp() - interval '5 seconds'`)
+        .length === 2,
+  );
   const second = f.work();
   await waitFor(async () => second.child.exitCode !== null || f.starts().length !== 2);
   expect(f.starts()).toHaveLength(2);
@@ -179,7 +186,7 @@ test('a working worker keeps both jobs beyond ninety seconds and finishes each o
     { task: 'a', outcome: 'green' },
     { task: 'b', outcome: 'green' },
   ]);
-}, 150_000);
+});
 
 test('a renewal outage is reported and retried without surrendering the claim', async () => {
   const f = await fixture();
