@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.62.0
+
+- A worker uses the declarations its poster generated instead of generating them again. On one
+  project that took 88 s on a slower host, longer than another host needed for the whole batch.
+
 ## 0.61.1
 
 - A worker claims nothing while another run on its host has a `solo` task running or more to come.

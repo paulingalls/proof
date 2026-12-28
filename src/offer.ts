@@ -10,6 +10,7 @@ import { postingHead, printJobOutcome } from './post';
 import { UnreachableStore } from './postgres';
 import type { ClaimSource, Observation } from './run-admission';
 import type { TaskResult } from './run-task';
+import { shareGenerated } from './shared-generation';
 import { localDay, type Store } from './store';
 
 export async function prepareOffer(
@@ -60,6 +61,11 @@ export async function prepareOffer(
   }
   let posted: Awaited<ReturnType<Jobs['post']>>;
   try {
+    if (eligible.length && view.generatedIdentity)
+      await shareGenerated(store.shared, view.project, {
+        identity: view.generatedIdentity,
+        files: view.generated,
+      });
     posted = await jobs.post(
       view.project,
       commit,
@@ -67,6 +73,7 @@ export async function prepareOffer(
       eligible.map((task) => ({ ...task, price: prices.get(task.task) })),
       postingPublicKey(),
       kind,
+      view.generatedIdentity,
     );
   } catch (error) {
     if (!(error instanceof UnreachableStore)) throw error;

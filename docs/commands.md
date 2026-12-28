@@ -1330,6 +1330,12 @@ local generator log under the state directory's `logs/<project>/generators/gener
 committed fallback is used. Merged declaration errors also exit 2 and name the generator; cache hits
 need no execution log. Generator logs never reach the stores.
 
+`post` and `run --offer` also store the output, compressed, in the shared store and name it on
+each job. A worker without that entry reads it before its first job at a commit and prints
+`work: using the declarations its poster generated`. It still computes the identity itself, and
+generates when the store has no matching entry. The store keeps each project's 32 most recently used.
+Output must therefore not depend on the host that generates it.
+
 See the [runnable README example](../README.md). Run `proof check` whenever the generator changes.
 proof cannot detect a generator bug that omits an input; shell and Dockerfile tracing stay in the
 repository's generator.

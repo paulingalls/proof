@@ -36,6 +36,7 @@ const represents: Record<string, string> = {
   dotenv: 'stack-identity',
   flakes: 'flakes',
   generate: 'generate generate-refusals generated-input',
+  'shared-generation': 'shared-generation',
   git: 'staged since run-overhead why offer offer-recovery',
   heartbeat: 'workers',
   'heartbeat-thread': 'workers',

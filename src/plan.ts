@@ -253,7 +253,7 @@ export function dirtyGenerated(
   if (!document.generate || !dirty.length) return undefined;
   const selected = selection(document.generate, tree, dirty);
   if (!dirty.some((path) => selected.has(path))) return undefined;
-  const working = generate(document.generate, tree, dirty, document.project);
+  const { files: working } = generate(document.generate, tree, dirty, document.project);
   const before = new Map(document.generated);
   const after = new Map(working);
   const name = [...new Set([...before.keys(), ...after.keys()])]
