@@ -1335,6 +1335,10 @@ each job. A worker without that entry reads it before its first job at a commit 
 `work: using the declarations its poster generated`. It still computes the identity itself, and
 generates when the store has no matching entry. The store keeps each project's 32 most recently used.
 Output must therefore not depend on the host that generates it.
+Installed packages are not in the identity. A generator that imports from them shares whatever
+the posting checkout has installed, and a worker no longer declines by generating something else.
+List the lockfile in `generate.inputs`, and install from it before `post` or `run --offer`: a stale
+install beside a new lockfile still generates from the old packages.
 
 See the [runnable README example](../README.md). Run `proof check` whenever the generator changes.
 proof cannot detect a generator bug that omits an input; shell and Dockerfile tracing stay in the
