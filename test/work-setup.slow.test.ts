@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import pkg from '../package.json';
 import { exited, output, Postgres, waitFor } from './support/postgres';
 import { Repo } from './support/repo';
 
@@ -84,9 +85,113 @@ describe('worker preparation', () => {
       const result = poster.cli(['post', ...args], env);
       expect(result.code, result.err).toBe(0);
     };
-    const work = (checkout = worker) => checkout.cli(['work', '--once'], workerEnv);
+    const work = (checkout = worker, cli?: string) => {
+      if (!cli) return checkout.cli(['work', '--once'], workerEnv);
+      const result = Bun.spawnSync([process.execPath, '--no-env-file', cli, 'work', '--once'], {
+        cwd: join(checkout.path, 'node_modules'),
+        env: checkout.cliEnv(workerEnv),
+      });
+      return {
+        code: result.exitCode,
+        out: result.stdout.toString(),
+        err: result.stderr.toString(),
+      };
+    };
     return { source, poster, worker, sql, env, workerEnv, post, work };
   }
+
+  test('restarts a checkout-installed worker after setup replaces its version', async () => {
+    const f = await fixture();
+    const control = join(f.source.path, '.git');
+    const markers = ['generator', 'provider', 'a', 'b'].map((name) => join(control, name));
+    const install = join(f.worker.path, 'node_modules', pkg.name);
+    const versions = ['0.0.1', '0.0.2'];
+    for (const version of versions) {
+      const root = join(f.worker.path, 'node_modules', `proof-${version}`);
+      cpSync(new URL('../src', import.meta.url), join(root, 'src'), { recursive: true });
+      f.worker.write(
+        `node_modules/proof-${version}/package.json`,
+        JSON.stringify({ ...pkg, version }),
+      );
+    }
+    mkdirSync(dirname(install), { recursive: true });
+    symlinkSync(join(f.worker.path, 'node_modules/proof-0.0.1'), install);
+    const cli = join(install, 'src/cli.ts');
+    const worker = { setup: 'sh setup.sh', inputs: ['setup.sh', 'pin'] };
+    const extra = {
+      tasks: Object.fromEntries(
+        ['a', 'b'].map((id) => [id, { ...task(`touch '${control}/${id}'`), needs: ['service'] }]),
+      ),
+      providers: { service: { start: `touch '${control}/provider'` } },
+      generate: {
+        run: `touch '${control}/generator'; echo '{}' > "$PROOF_DECLARATIONS/empty.yaml"`,
+        inputs: ['input'],
+      },
+    };
+    f.poster.commit({
+      'proof.yaml': document(worker, extra),
+      pin: versions[0] as string,
+      'setup.sh': `mkdir -p .prepared
+echo setup >> .prepared/count
+rm -f node_modules/${pkg.name}
+ln -s "../proof-$(cat pin)" node_modules/${pkg.name}
+`,
+    });
+    f.post();
+    const unchanged = f.work(f.worker, cli);
+    expect(unchanged.code, unchanged.err + unchanged.out).toBe(0);
+    expect(bytes(f.worker, '.prepared/count')).toBe('setup\n');
+    expect(await f.sql`SELECT outcome FROM jobs`).toEqual(Array(2).fill({ outcome: 'green' }));
+
+    const changedCommit = f.poster.commit({ pin: versions[1] as string, input: 'changed' });
+    f.post();
+    const ids = await f.sql`SELECT id FROM jobs WHERE "commit" = ${changedCommit} ORDER BY id`;
+    expect(ids).toHaveLength(2);
+    for (const marker of markers) rmSync(marker, { force: true });
+    const changed = f.work(f.worker, cli);
+    expect(changed.code, changed.err + changed.out).toBe(2);
+    for (const version of versions) expect(changed.err).toContain(version);
+    expect(changed.err).toContain('start the worker again');
+    expect(await f.sql`SELECT id FROM jobs WHERE outcome IS NULL ORDER BY id`).toEqual(ids);
+    expect(
+      await f.sql`SELECT claim_host, claim_token, claimed_at, renewed_at, lease_lapses
+        FROM jobs WHERE outcome IS NULL`,
+    ).toEqual(
+      Array(2).fill({
+        claim_host: null,
+        claim_token: null,
+        claimed_at: null,
+        renewed_at: null,
+        lease_lapses: 0,
+      }),
+    );
+    expect(await f.sql`SELECT * FROM results WHERE "commit" = ${changedCommit}`).toEqual([]);
+    expect(
+      await f.sql`SELECT * FROM proofs WHERE key IN
+      (SELECT key FROM jobs WHERE "commit" = ${changedCommit})`,
+    ).toEqual([]);
+    for (const marker of markers) expect(existsSync(marker)).toBe(false);
+    expect(bytes(f.worker, '.git/proof-worker-setup')).toMatch(/^[a-f0-9]{64}\n$/);
+    expect(bytes(f.worker, '.prepared/count')).toBe('setup\nsetup\n');
+
+    const restarted = f.work(f.worker, cli);
+    expect(restarted.code, restarted.err + restarted.out).toBe(0);
+    expect(
+      await f.sql`SELECT id FROM jobs WHERE "commit" = ${changedCommit} AND outcome = 'green'
+      ORDER BY id`,
+    ).toEqual(ids);
+    expect(bytes(f.worker, '.prepared/count')).toBe('setup\nsetup\n');
+    for (const marker of markers) expect(existsSync(marker)).toBe(true);
+
+    f.poster.commit({ pin: versions[0] as string, input: 'external' });
+    f.post();
+    const external = f.work();
+    expect(external.code, external.err + external.out).toBe(0);
+    expect(bytes(f.worker, '.prepared/count')).toBe('setup\n'.repeat(3));
+    expect(await f.sql`SELECT outcome FROM jobs WHERE outcome IS DISTINCT FROM 'green'`).toEqual(
+      [],
+    );
+  });
 
   test('prepares the posted bytes before cold generation, independently in each checkout', async () => {
     const f = await fixture(

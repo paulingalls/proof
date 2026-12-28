@@ -747,7 +747,13 @@ worker:
   inputs: [package.json, bun.lock]
 ```
 
-Then drain posted work:
+For a by-hand run, post first in the poster checkout:
+
+```sh
+proof post
+```
+
+Then, in the worker checkout, drain posted work:
 
 ```sh
 proof work --once
@@ -781,6 +787,25 @@ output in a named log, return all claims and exit 2. The next start retries setu
 returning to an older identity. Preparation history belongs to the checkout, not shared state.
 Without `worker`, install linked dependencies yourself; no setup runs.
 
+#### Moving a project onto posted jobs
+
+Do it a few tasks at a time; `proof run` keeps working beside it.
+
+1. Pin a version with `post` and `work`. No key changes.
+2. In the root `proof.yaml`, declare `worker: {setup, inputs}` with the install script your
+   other checkouts use.
+3. Add `platforms` to a few cheap tasks that need no services and no secret. List only the
+   platforms a task has really run on.
+4. Push. Only a clean commit on a remote-tracking branch can be posted.
+5. With a worker ready on another host, post from yours: `proof post --tasks a b --wait`.
+   A task already PROVEN posts nothing; `proof invalidate` it first for a trial. Post before
+   starting `proof work --once`, which exits at once on an empty queue.
+6. Check that each `finished job` line names the worker's host. If another clone proved the
+   task first, the job still finishes green, naming that host.
+7. Then move tasks that need services. Give each its services through a provider that starts
+   them for the run on ports it chooses: fixed ports collide with another checkout on the
+   worker's host, and a long-lived database carries one commit's migrations into the next.
+
 #### Setting up a worker host
 
 - Give the worker a clone that nothing else uses. It checks out detached commits and refuses a
@@ -795,7 +820,13 @@ Without `worker`, install linked dependencies yourself; no setup runs.
   inherited by the next. Supply that state from a [provider](#providers), which starts it
   for the run.
 - The worker takes its turn in the host's core budget with every other proof run there.
-  proof does not keep the worker running; use the host's service manager.
+  proof does not keep the worker running; configure the host's service manager to restart
+  the worker on exit. A worker runs the proof version it was started with. When started
+  from this checkout's installed proof, it exits 2 if setup installs another version,
+  naming both and asking you to start the worker again. It returns its jobs without a
+  lease lapse or task result. Successful setup is remembered, so restarting through the
+  checkout's install skips setup and continues with the installed version. A global install
+  or separate source checkout is not compared: restarting it would keep the same version.
 - A task that is already PROVEN at the commit posts nothing.
 - Tools a task finds on `PATH` are the worker host's own. Versions and the operating system
   are not in a key unless the task declares a dimension for them, so a green from one
@@ -803,7 +834,8 @@ Without `worker`, install linked dependencies yourself; no setup runs.
   is returned with its key mismatch, not run.
 
 `--once` drains eligible work and exits 0 for green, 1 for other outcomes, or 2 for an
-operational error. It waits when eligible jobs exist but the host has no room, reporting
+operational error. An empty queue exits at once, so post before a by-hand run.
+It waits when eligible jobs exist but the host has no room, reporting
 required cores and claimed/capacity once per wait. Omit it to wait for more jobs.
 See [command details](docs/commands.md#work).
 

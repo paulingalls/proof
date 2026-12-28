@@ -1,5 +1,7 @@
+import { readFileSync, realpathSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { version } from '../package.json';
+import { join } from 'node:path';
+import pkg from '../package.json';
 import { CoreBudget, hostCapacity } from './core-budget';
 import { declarations, workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
@@ -17,6 +19,14 @@ export const workUsage = 'usage: proof work [--once]';
 
 export async function work(args: string[]) {
   if (args.length && (args.length !== 1 || args[0] !== '--once')) throw new Error(workUsage);
+  const install = join(process.cwd(), 'node_modules', pkg.name);
+  const runningRoot = realpathSync(new URL('..', import.meta.url));
+  let checkoutInstalled = false;
+  try {
+    checkoutInstalled = realpathSync(install) === runningRoot;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
   const capacity = hostCapacity();
   const dirty = dirtyPaths();
   if (dirty.length) throw new Error(`work requires a clean tree: ${dirty.join(', ')}`);
@@ -60,7 +70,13 @@ export async function work(args: string[]) {
     const claims = [...held];
     try {
       if (!budget) throw new Error('worker core budget is not open');
-      await jobs.registerWorker(project, hostname(), process.platform, version, budget.snapshot());
+      await jobs.registerWorker(
+        project,
+        hostname(),
+        process.platform,
+        pkg.version,
+        budget.snapshot(),
+      );
       const renewed = claims.length ? await jobs.renew(claims) : new Set<string>();
       renewalWarning = false;
       for (const [id, token] of claims)
@@ -133,7 +149,13 @@ export async function work(args: string[]) {
   }
   try {
     budget = new CoreBudget(capacity);
-    await jobs.registerWorker(project, hostname(), process.platform, version, budget.snapshot());
+    await jobs.registerWorker(
+      project,
+      hostname(),
+      process.platform,
+      pkg.version,
+      budget.snapshot(),
+    );
     startRenewal();
     while (!interrupted) {
       if (renewalFailure !== undefined) throw renewalFailure;
@@ -171,6 +193,15 @@ export async function work(args: string[]) {
         await prepareWorker(root.worker, project);
         if (interrupted) break;
         if (renewalFailure !== undefined) throw renewalFailure;
+        if (checkoutInstalled) {
+          const { version } = JSON.parse(readFileSync(join(install, 'package.json'), 'utf8'));
+          if (typeof version !== 'string' || !version.trim())
+            throw new Error(`installed proof at '${install}' has no valid version`);
+          if (version !== pkg.version)
+            throw new Error(
+              `worker is running proof ${pkg.version}, but setup installed ${version}; start the worker again`,
+            );
+        }
         resetDimensions();
         prepared = { commit, tree, document: declarations(tree) };
       }
