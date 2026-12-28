@@ -255,7 +255,7 @@ export async function work(args: string[]) {
                 candidate.id,
                 kind,
               );
-              // Claimed here or taken elsewhere, it has ceased to be open: the other jobs may start.
+              // Claimed here or taken elsewhere, it has ceased to be open: other jobs may start.
               if (candidate.id === intent) intent = undefined;
               if (!job) return { state: 'taken' };
               claims.held.set(job.id, job.claim_token as string);
