@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import pkg from '../package.json';
 import { storeConfig } from './config';
 import { CoreBudget, hostCapacity } from './core-budget';
-import { declarations, workerRoot } from './declarations';
+import { workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
 import { startHeartbeat } from './heartbeat';
@@ -12,6 +12,7 @@ import { heldClaims } from './held-claims';
 import { HostLoad, maximumLoad } from './host-load';
 import { type Job, Jobs, renewalMilliseconds } from './jobs';
 import { key } from './key';
+import { committedTree } from './plan';
 import { UnreachableStore } from './postgres';
 import { executeRun } from './run';
 import { runOptions } from './run-options';
@@ -62,9 +63,7 @@ export async function work(args: string[]) {
   let waiting = false;
   let budget: CoreBudget | undefined;
   let heartbeat: ReturnType<typeof startHeartbeat> | undefined;
-  let prepared:
-    | { commit: string; tree: RefTree; document: ReturnType<typeof declarations> }
-    | undefined;
+  let prepared: ({ commit: string } & ReturnType<typeof committedTree>) | undefined;
   const handlers = (
     [
       ['SIGINT', 130],
@@ -101,6 +100,7 @@ export async function work(args: string[]) {
     fresh,
     logs: (task) => prepared?.document.tasks.get(task)?.logs,
     declined: (id) => declined.push(id),
+    stopping: () => interrupted !== 0,
     failed: () => {
       failed = true;
     },
@@ -142,6 +142,7 @@ export async function work(args: string[]) {
       waiting = false;
       const commit = (candidates[0] as Job).commit;
       if (prepared?.commit !== commit) {
+        prepared = undefined;
         checkoutJob(commit);
         const tree = new RefTree(resolveRef('HEAD'));
         const root = workerRoot(tree);
@@ -162,7 +163,7 @@ export async function work(args: string[]) {
         resetDimensions();
         const generated = candidates.find((job) => job.generated !== null)?.generated;
         if (generated) await fetchGenerated(store.shared, project, generated);
-        prepared = { commit, tree, document: declarations(tree) };
+        prepared = { commit, ...committedTree() };
       }
       const { tree, document } = prepared;
       const runnable = [];

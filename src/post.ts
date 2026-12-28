@@ -106,7 +106,11 @@ export async function post(args: string[]) {
     }
     const today = localDay(new Date());
     const prices = taskPrices(
-      (await store.history(document.project, today, today)).results,
+      (
+        await store.history(document.project, today, today, {
+          tasks: eligible.map(({ task }) => task),
+        })
+      ).results,
       document.tasks,
       document.providers,
     );

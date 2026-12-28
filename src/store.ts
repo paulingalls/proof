@@ -426,14 +426,26 @@ export class Store {
     return read(this.local.query);
   }
 
-  async history(project: string, start: string, end: string, dimension?: string) {
+  /** Name `tasks` unless every one is needed: a long history is hundreds of megabytes in memory. */
+  async history(
+    project: string,
+    start: string,
+    end: string,
+    { dimension, tasks }: { dimension?: string; tasks?: string[] } = {},
+  ) {
+    const only = !tasks
+      ? ''
+      : tasks.length
+        ? `AND r.task IN (${tasks.map(() => '?').join(', ')})`
+        : 'AND 1 = 0';
     const read = async (query: Query) => ({
       results: await query<HistoryResult>(
         `SELECT r.task, r.outcome, r.seconds, r.cpu_seconds, r.held_seconds, r.peak_gb, r.finished_at, d.value AS dimension_value
         FROM results r LEFT JOIN dimension_values d ON d.result_id = r.id AND d.name = ?
-        WHERE r.project = ? AND r.outcome <> 'manual'`,
+        WHERE r.project = ? AND r.outcome <> 'manual' ${only}`,
         dimension ?? null,
         project,
+        ...(tasks ?? []),
       ),
       skips: await query<Skip>(
         'SELECT task, day, count FROM skips WHERE project = ? AND day >= ? AND day < ?',

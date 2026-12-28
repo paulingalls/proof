@@ -69,8 +69,8 @@ export async function planTree(
     );
     if (summarize) {
       const today = localDay(new Date());
-      const history = await store.history(project, today, today);
       const running = rows.filter((row) => row.state === 'RUN').map((row) => row.task);
+      const history = await store.history(project, today, today, { tasks: running });
       const cost = estimate(running, pricesFor(history.results));
       const proven = rows.filter((row) => row.state === 'PROVEN').length;
       const unreached = rows.filter((row) => row.state === 'UNREACHED').length;
@@ -233,11 +233,18 @@ export class Since {
 
 let committed: { tree: RefTree; document: ReturnType<typeof declarations> } | undefined;
 
-export function currentTree() {
+/** One copy for the process: a large project's declarations take hundreds of megabytes. */
+export function committedTree() {
   if (committed?.tree.commit !== resolveRef('HEAD')) {
+    committed = undefined;
     const tree = new RefTree('HEAD');
     committed = { tree, document: declarations(tree) };
   }
+  return committed;
+}
+
+export function currentTree() {
+  const committed = committedTree();
   const { tree } = committed;
   let document = committed.document;
   const dirty = dirtyPaths();

@@ -1,10 +1,21 @@
 # Changelog
 
-## 0.64.1
+## 0.64.3
 
 - An unchanged red refuses a run only if it failed on this host's platform or on one the task's
   `platforms` list in this checkout. Trying a Mac-only task on Linux no longer blocks other clones.
   Each result now records its platform; reds from older versions still refuse everywhere.
+
+## 0.64.2
+
+- A worker told to stop returns the job it was running to the queue, so another host can take it.
+  It used to finish that job as incomplete, which failed the waiting post.
+
+## 0.64.1
+
+- A worker keeps one copy of a commit's declarations instead of two, and stores each repeated path
+  once. For a project with 57 MB of generated declarations that is about 310 MB instead of 740 MB.
+- `run`, `post` and `plan` read the past results of only the tasks they may run.
 
 ## 0.64.0
 
