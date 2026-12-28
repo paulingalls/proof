@@ -6,13 +6,12 @@ import { CoreBudget, hostCapacity } from './core-budget';
 import { declarations, workerRoot } from './declarations';
 import { resetDimensions } from './dimensions';
 import { checkoutJob, dirtyPaths, RefTree, resolveRef } from './git';
-import { prepareJobTail } from './job-logs';
-import { type Job, Jobs, LostClaim, renewalMilliseconds } from './jobs';
+import { heldClaims } from './held-claims';
+import { type Job, Jobs } from './jobs';
 import { key } from './key';
 import { UnreachableStore } from './postgres';
 import { executeRun } from './run';
 import { runOptions } from './run-options';
-import type { TaskResult } from './run-task';
 import { Store } from './store';
 import { prepareWorker } from './worker-setup';
 
@@ -50,7 +49,6 @@ export async function work(args: string[]) {
   const { project } = workerRoot(new RefTree(resolveRef('HEAD')));
   let store = await Store.open(project, true, 'work');
   let jobs = new Jobs(store.shared);
-  const held = new Map<string, string>();
   const declined: string[] = [];
   let failed = false;
   let interrupted = 0;
@@ -59,7 +57,6 @@ export async function work(args: string[]) {
   let prepared:
     | { commit: string; tree: RefTree; document: ReturnType<typeof declarations> }
     | undefined;
-  let recoveryDeadline: number | undefined;
   const handlers = (
     [
       ['SIGINT', 130],
@@ -82,20 +79,18 @@ export async function work(args: string[]) {
   };
   const hostTimer = hostPid === undefined ? undefined : setInterval(checkHost, 1000);
   checkHost();
-  let closing = false;
-  let renewalTimer: ReturnType<typeof setInterval> | undefined;
-  let renewing: Promise<void> | undefined;
-  let renewalFailure: unknown;
-  let renewalWarning = false;
-  function takeover(id: string) {
-    if (held.delete(id))
-      console.error(
-        `job ${id}: another worker took it over; its result stays ${fresh ? 'a fresh' : 'an ordinary'} result`,
-      );
-  }
-  async function renew() {
-    const claims = [...held];
-    try {
+  const claims = heldClaims({
+    registry: () => jobs,
+    reopen: async () => {
+      try {
+        await store.close();
+      } catch (error) {
+        if (!(error instanceof UnreachableStore)) throw error;
+      }
+      store = await Store.open(project, true, 'work');
+      jobs = new Jobs(store.shared);
+    },
+    tick: async () => {
       if (!budget) throw new Error('worker core budget is not open');
       await jobs.registerWorker(
         project,
@@ -105,109 +100,14 @@ export async function work(args: string[]) {
         budget.snapshot(),
         kind,
       );
-      const renewed = claims.length ? await jobs.renew(claims) : new Set<string>();
-      renewalWarning = false;
-      for (const [id, token] of claims)
-        if (!renewed.has(id) && held.get(id) === token) takeover(id);
-    } catch (error) {
-      if (error instanceof UnreachableStore) {
-        if (!renewalWarning)
-          console.error(`renewal unavailable; retaining claims and retrying: ${error.message}`);
-        renewalWarning = true;
-      } else {
-        renewalFailure = error;
-        console.error(`renewal failed: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
-  }
-  function startRenewal() {
-    if (closing || renewalTimer) return;
-    renewalTimer = setInterval(() => {
-      if (!renewing && renewalFailure === undefined)
-        renewing = renew().finally(() => {
-          renewing = undefined;
-        });
-    }, renewalMilliseconds);
-  }
-  async function stopRenewal() {
-    clearInterval(renewalTimer);
-    renewalTimer = undefined;
-    await renewing;
-  }
-  async function release(id: string) {
-    const token = held.get(id);
-    if (!token) throw new Error(`missing held claim for job ${id}`);
-    const deadline = recoveryDeadline ?? Date.now() + 30_000;
-    let failure: UnreachableStore | undefined;
-    do {
-      try {
-        if (failure) {
-          await stopRenewal();
-          try {
-            await store.close();
-          } catch (error) {
-            if (!(error instanceof UnreachableStore)) throw error;
-          }
-          store = await Store.open(project, true, 'work');
-          jobs = new Jobs(store.shared);
-          startRenewal();
-        }
-        await jobs.release(id, token);
-        held.delete(id);
-        recoveryDeadline = undefined;
-        return true;
-      } catch (error) {
-        if (error instanceof LostClaim) {
-          takeover(error.id);
-          recoveryDeadline = undefined;
-          return false;
-        }
-        if (!(error instanceof UnreachableStore)) throw error;
-        const changed = failure?.message !== error.message;
-        failure = error;
-        recoveryDeadline = deadline;
-        if (changed)
-          console.error(
-            `release of job ${id} unavailable; retaining claim and retrying: ${error.message}`,
-          );
-        await Bun.sleep(250);
-      }
-    } while (Date.now() < deadline);
-    throw new Error(`cannot release held jobs ${[...held.keys()].join(', ')}: ${failure?.message}`);
-  }
-  async function complete(job: Job, result?: TaskResult) {
-    if (!held.has(job.id)) return;
-    const green = result?.proofHost !== undefined;
-    const outcome = green
-      ? 'green'
-      : result?.outcome === 'refused'
-        ? 'red'
-        : result?.sharing === 'shared' &&
-            (result.outcome === 'red' || result.outcome === 'incomplete')
-          ? result.outcome
-          : undefined;
-    if (outcome) {
-      const host = result?.proofHost ?? hostname();
-      try {
-        const tail =
-          outcome === 'green'
-            ? undefined
-            : prepareJobTail(job, prepared?.document.tasks.get(job.task)?.logs, result?.retained);
-        await jobs.finish(job.id, job.claim_token as string, outcome, host, tail);
-      } catch (error) {
-        if (!(error instanceof LostClaim)) throw error;
-        takeover(error.id);
-        return;
-      }
-      held.delete(job.id);
-      console.log(`finished job ${job.id}: ${job.task} ${outcome} on ${host}`);
-    } else {
-      if (!(await release(job.id))) return;
-      declined.push(job.id);
-      console.log(`returned job ${job.id}: ${job.task}; not finished`);
-    }
-    if (!green && result?.outcome !== 'declined') failed = true;
-  }
+    },
+    fresh,
+    logs: (task) => prepared?.document.tasks.get(task)?.logs,
+    declined: (id) => declined.push(id),
+    failed: () => {
+      failed = true;
+    },
+  });
   try {
     budget = new CoreBudget(capacity);
     await jobs.registerWorker(
@@ -218,9 +118,9 @@ export async function work(args: string[]) {
       budget.snapshot(),
       kind,
     );
-    startRenewal();
+    claims.startRenewal();
     while (!interrupted) {
-      if (renewalFailure !== undefined) throw renewalFailure;
+      claims.check();
       const candidates = await jobs.list(
         project,
         process.platform,
@@ -246,7 +146,7 @@ export async function work(args: string[]) {
           throw new Error(`job commit declares project '${root.project}', expected '${project}'`);
         await prepareWorker(root.worker, project);
         if (interrupted) break;
-        if (renewalFailure !== undefined) throw renewalFailure;
+        claims.check();
         if (versionRoot) {
           const { version } = JSON.parse(readFileSync(join(versionRoot, 'package.json'), 'utf8'));
           if (typeof version !== 'string' || !version.trim())
@@ -275,8 +175,6 @@ export async function work(args: string[]) {
       }
       if (!runnable.length) continue;
       const byTask = new Map(runnable.map((job) => [job.task, job]));
-      // Release recovery reopens the registry connection; completions must not reopen it concurrently.
-      let completing = Promise.resolve();
       await executeRun({
         ...runOptions(fresh ? ['--fresh'] : []),
         requested: runnable.map((job) => job.task),
@@ -287,6 +185,7 @@ export async function work(args: string[]) {
           ),
         ),
         source: {
+          worker: true,
           claim: async (id) => {
             const candidate = byTask.get(id);
             if (!candidate) throw new Error(`missing candidate '${id}'`);
@@ -300,9 +199,9 @@ export async function work(args: string[]) {
                 kind,
               );
               if (!job) return { state: 'taken' };
-              held.set(job.id, job.claim_token as string);
+              claims.held.set(job.id, job.claim_token as string);
               byTask.set(id, job);
-              startRenewal();
+              claims.startRenewal();
               return { state: 'claimed', rerunReason: job.rerun_reason ?? undefined };
             } catch (error) {
               if (!(error instanceof UnreachableStore)) throw error;
@@ -313,20 +212,17 @@ export async function work(args: string[]) {
         completed: (id, result) => {
           const job = byTask.get(id);
           if (!job) throw new Error(`missing candidate '${id}'`);
-          completing = completing.then(() => complete(job, result));
-          return completing;
+          return claims.complete(job, result);
         },
       });
-      if (renewalFailure !== undefined) throw renewalFailure;
+      claims.check();
       for (const job of byTask.values()) {
-        if (held.has(job.id)) await complete(job);
+        if (claims.held.has(job.id)) await claims.complete(job);
       }
     }
   } finally {
-    closing = true;
-    await stopRenewal();
     try {
-      for (const id of held.keys()) await release(id);
+      await claims.close();
     } finally {
       try {
         try {
@@ -341,6 +237,6 @@ export async function work(args: string[]) {
       }
     }
   }
-  if (renewalFailure !== undefined) throw renewalFailure;
+  claims.check();
   return interrupted || (failed ? 1 : 0);
 }

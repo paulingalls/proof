@@ -9,6 +9,7 @@ import type { RunProcesses } from './run-process';
 type Candidate = { index: number; id: string; lane?: string };
 
 export interface ClaimSource {
+  worker?: boolean;
   claim(
     id: string,
   ): Promise<
@@ -72,7 +73,7 @@ export async function dispatch({
     }
     // This run's store never reconnects, so a job claimed now could not publish. The source
     // lists what is left again for a run with a new connection.
-    if (source && offline()) for (const { id } of pending.splice(0)) dropped(id);
+    if (source?.worker && offline()) for (const { id } of pending.splice(0)) dropped(id);
     let gated = false;
     const excluded = new Set<string>();
     try {
@@ -80,7 +81,7 @@ export async function dispatch({
         pending.length &&
         jobCount() < jobs &&
         !processes.aborted &&
-        !(source && processes.cancelled) &&
+        !(source?.worker && processes.cancelled) &&
         !(processes.interrupted && !providers.live())
       ) {
         const next = admission(
@@ -111,7 +112,7 @@ export async function dispatch({
           }
         }
         if (
-          !source &&
+          !source?.worker &&
           jobs > 1 &&
           !processes.cancelled &&
           candidate.lane !== undefined &&

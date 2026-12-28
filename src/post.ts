@@ -3,7 +3,7 @@ import { taskPrices } from './core-budget';
 import { declarations, selectTasks } from './declarations';
 import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
 import { postingPublicKey, readAndDecryptJobTail } from './job-logs';
-import { Jobs } from './jobs';
+import { type Job, Jobs } from './jobs';
 import { decide } from './plan';
 import { validateRerunReason } from './run-options';
 import { localDay, Store } from './store';
@@ -152,11 +152,7 @@ async function waitForJobs(jobs: Jobs, ids: string[]) {
       const rows = await jobs.read(ids);
       for (const job of rows) {
         if (!job.outcome || reported.has(job.id)) continue;
-        console.log(`finished job ${job.id}: ${job.task} ${job.outcome} on ${job.finishing_host}`);
-        if (job.outcome !== 'green') {
-          const tail = await readAndDecryptJobTail(job);
-          process.stdout.write(tail.text + (tail.text.endsWith('\n') ? '' : '\n'));
-        }
+        await printJobOutcome(job);
         reported.add(job.id);
         if (job.outcome !== 'green') failed = true;
       }
@@ -179,5 +175,13 @@ async function waitForJobs(jobs: Jobs, ids: string[]) {
   } finally {
     process.off('SIGINT', onInt);
     process.off('SIGTERM', onTerm);
+  }
+}
+
+export async function printJobOutcome(job: Job) {
+  console.log(`finished job ${job.id}: ${job.task} ${job.outcome} on ${job.finishing_host}`);
+  if (job.outcome !== 'green') {
+    const tail = await readAndDecryptJobTail(job);
+    process.stdout.write(tail.text + (tail.text.endsWith('\n') ? '' : '\n'));
   }
 }
