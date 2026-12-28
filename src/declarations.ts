@@ -12,7 +12,6 @@ export type Input =
   | string
   | { generated: string }
   | { path: string; json: string[] }
-  | { path: string; 'dotenv-keys': true }
   | { dotenv: string; exclude?: string[] }
   | { 'imports-of': string; 'python-path'?: string[]; types?: true }
   | { maestro: string };
@@ -41,7 +40,6 @@ export type Task = {
   platforms?: ('darwin' | 'linux')[];
   logs?: 'local';
   lane?: string;
-  carry?: boolean;
   timeout?: number;
   maxGb?: number;
   artifacts?: string[];
@@ -131,12 +129,7 @@ function patterns(value: unknown, context: string): Input[] {
       );
       return { dotenv: path, ...(exclude ? { exclude: [...new Set(exclude)].sort() } : {}) };
     }
-    fields(projection, ['path', 'json', 'dotenv-keys'], label);
-    if ('dotenv-keys' in projection) {
-      if ('json' in projection) throw new Error(`${label}: use json or dotenv-keys, not both`);
-      if (projection['dotenv-keys'] !== true) throw new Error(`${label}: dotenv-keys must be true`);
-      return { path: text(projection.path, `${label} path`), 'dotenv-keys': true };
-    }
+    fields(projection, ['path', 'json'], label);
     if (!Array.isArray(projection.json) || !projection.json.length) {
       throw new Error(`${label}: json must be a nonempty member list`);
     }
@@ -276,6 +269,7 @@ export function declarations(tree: RefTree, working = false) {
           'lane',
           'dimensions',
           'keyed',
+          // Ignored since 0.72.0; refused once no project declares it.
           'carry',
           'timeout',
           'max-gb',
@@ -327,7 +321,6 @@ export function declarations(tree: RefTree, working = false) {
       const links = 'links' in task ? linkList(task.links, label) : undefined;
       tasks.set(id, {
         run: text(task.run, `${label} run`),
-        carry: task.carry as boolean | undefined,
         timeout: task.timeout as number | undefined,
         maxGb: task['max-gb'] as number | undefined,
         containerGb: task['container-gb'] as number | undefined,

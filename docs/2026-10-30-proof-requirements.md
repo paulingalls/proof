@@ -120,6 +120,9 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     a file absent from the historical sandbox could change test discovery and what ran.
     This extends rekey and deletes no mechanism; it avoids rerunning green journeys solely
     because selection was tuned.
+    **Withdrawn by Paul, 2026-12-28:** no project ever ran `rekey`. The command goes in 0.72.0;
+    a changed declaration reruns its tasks once. `carry` is accepted and ignored until no project
+    declares it, then refused. `dotenv-keys`, which no project used, goes with it.
   - **Amendment, Paul, 2026-11-02:** `env` is a sandbox pass-through allowlist only.
     `{dotenv}` remains accepted but is ignored: changed values or an unavailable file cannot
     change a key or decidability. Remove it and use `links` for ignored-file access.

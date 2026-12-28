@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Removed `proof rekey` and the `dotenv-keys` input form; no project used either. `carry` is
+  accepted and ignored, and will be refused later: take it out. No keys change.
+
 ## 0.71.1
 
 - `proof host` starts the other workers when one clone is unusable (a nonempty `.env`, no installed

@@ -140,27 +140,6 @@ test('staged and dirty runs read their selected tree; dirty output never publish
   expect(row().state).toBe('RUN');
 });
 
-test('generated input cannot carry across changed matched output', () => {
-  fixture(undefined, { carry: true });
-  run();
-  r.commit({ selected: `${selected}# changed\n` });
-  const result = cli('rekey', '--apply');
-  expect(result.code, result.out + result.err).toBe(0);
-  expect(result.out).toContain('local: carried 0');
-  expect(row().state).toBe('RUN');
-  const script = readFileSync(join(r.path, 'generator.sh'), 'utf8');
-  r.commit({
-    'generator.sh': `${script}
-cp other "$PROOF_DECLARATIONS/nested/added.yaml"`,
-  });
-  run();
-  r.commit({ 'generator.sh': script });
-  const dropped = cli('rekey', '--apply');
-  expect(dropped.code, dropped.out + dropped.err).toBe(0);
-  expect(dropped.out).toContain('local: carried 0');
-  expect(row().state).toBe('RUN');
-});
-
 test('provider cannot export the reserved declarations directory', () => {
   fixture(['check.sh']);
   const doc = JSON.parse(readFileSync(join(r.path, 'proof.yaml'), 'utf8'));

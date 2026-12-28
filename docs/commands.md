@@ -660,7 +660,7 @@ the budget and the task records incomplete with exit 129/130/143. Timers are cle
 input bytes as usual.
 
 An optional `max-gb: 1` caps task memory at one binary GB (2^30 bytes). It accepts positive
-whole numbers, has no default, and does not enter keys or change carry policy. A shared
+whole numbers, has no default, and does not enter keys. A shared
 sampler runs once a second only while task commands run. On macOS it reads parent and process
 group with `proc_pidinfo(PROC_PIDTASKALLINFO)` and the physical footprint with
 `proc_pid_rusage`; on Linux, `/proc/<pid>/stat`, and `VmRSS` plus `VmSwap` in
@@ -931,8 +931,7 @@ JSON projections. There is no projection opt-in for this pin. All other bytes an
 presence stay keyed; repository aliases such as `proof-last` stay keyed. Locks containing
 pins print SHA-256 identities; locks without pins retain Git blob ids. A committed pin-only
 upgrade reports `no inputs changed` and stays PROVEN. Dirty pin edits RUN without publishing;
-`run --staged` retains the committed key. Sandboxes, generator identity and historical
-whole-blob rekey comparisons stay exact. Adoption invalidates pin readers once. Accepted
+`run --staged` retains the committed key. Sandboxes, and generator identity stay exact. Adoption invalidates pin readers once. Accepted
 risk: a release changing execution semantics keeps greens until the fresh super.
 Plan's dirty-input eligibility stays the same. Resolver-only manifests print
 `delivered keyed member package.json <member> <mode> <hash>` lines instead of a `delivered keyed file package.json` line.
@@ -1236,77 +1235,6 @@ a locally retained proof then runs offline with `contested: red at <commit>`, us
 existing contest representation for the manual deletion. See [store operations](store.md).
 
 
-## Rekey
-
-`proof rekey [--apply]` carries surviving green proofs to today's keys without running
-tasks or starting providers. It selects every declared task at committed HEAD and resolves
-this machine's dimensions. The checkout must be clean, including unrelated untracked files.
-A dirty checkout prints `dirty tree: 1` (one refused invocation), exits 2 with the clean-checkout
-error, and opens no store. Invalid HEAD declarations also exit 2.
-
-```sh
-proof rekey
-proof rekey --apply
-```
-
-The default previews changes; `--apply` publishes them. Each carried task prints its source
-commit C, followed by `added input <path>` for every added input file, sorted. Both routes
-publish an ordinary proof under today's key, referencing the original result at C. Thus `plan`
-and other clones use the same plain lookup; decision-time keys and behavior are unchanged.
-
-- **Env move, every task:** the candidate's key must recompute from HEAD's declaration and
-  selected inputs with its stored identities. Dimensions must match this machine. This retains
-  migration of scheme-4 proofs created before environment values stopped keying.
-- **Declaration changes, only `carry: true`:** when today's key has no proof, consider the newest
-  surviving green with this machine's dimension identities (finish time, then result id), per
-  backend. Never fall back to an older candidate if that one fails. C must be available, with
-  declarations read from C's tree, including its generator. Historical declarations are memoized
-  per C for this invocation; generators retain their existing persistent content cache.
-  The task's `run` and `links` must match. Every path selected today must exist at C with the
-  same mode and raw blob; projection-only paths compare mode and selected members instead,
-  permitting an unselected member to change. Every member counts, including unkeyed and super-only
-  members. Whole-file comparisons include unkeyed and super-only paths and package-version-only
-  edits. No path selected at C may be deleted from HEAD, including projection paths. Merely removing a path from today's
-  declaration is allowed if it still exists in HEAD's tree.
-
-Adding unchanged inputs to `super-only` is eligible for the `carry: true` route:
-preview with `proof rekey`, then publish with `proof rekey --apply`. It references the
-existing result without running the task. Newly listed inputs changed since C refuse
-with `input changed`; tasks without `carry: true` rerun once on adoption.
-
-`carry` is optional boolean metadata, excluded from keys like sets and lanes. Opt in only when
-adding a file absent from C's sandbox could not change what ran there: test discovery by glob,
-for example, can make that unsafe. Absent or false never uses the declaration-change route.
-
-Without `--apply`, no proof or result rows are written. Both modes open and initialize the
-normal stores, so opening an older schema still migrates it. With `--apply`, each backend
-inserts proofs in one transaction, pointing to its own existing result ids. Old proofs, results,
-timestamps and dimension values stay intact. Repeating apply writes nothing new. Remote
-results are not copied into the local replica. Apply prints only rows actually inserted.
-
-Each backend prints `local:` or `shared:`, a carried (or would-carry) proof count, skipped proof
-count, unchanged proof count and undecidable task count. It prints each skipped reason, even
-zero: `commit unavailable`, `declarations unavailable`, `declaration differs`, `input deleted`,
-`input changed`, `contested`, `destination rejected`, `null identities`, `dimensions differ`,
-`key differs`, `already present`. Counts are proof rows except undecidable tasks and dirty
-invocations. Each historical candidate counts once; its other rows retain their env-move
-classification. Already-current keys count as unchanged, including legacy NULL identities.
-NULL identities cannot be reconstructed. A historical declaration failure, missing task or
-undecidable historical selection counts as `declarations unavailable`, with a diagnostic and C
-on stderr once per C; the task stays RUN.
-
-Eligible contested sources in either backend veto that destination on both, including env
-siblings. A contradiction naming a carry task's source result at any key also vetoes it, even
-if a carried proof was deleted. Local observed contests and unshared reds apply to remote-only
-candidates too. A red or manual result at the destination rejects the carry. Existing destination
-proofs, including contested proofs, are never overwritten.
-
-A configured unreachable store exits 2 in either mode before carrying any proofs; there is no
-local fallback. Both backends are read before writes. Transactions are per backend, not across
-backends: a later failure may leave valid earlier carries; rerun idempotently. Run rekey
-in a quiet window; it does not coordinate with concurrent result writers. Ordinary and fresh
-red/contest rules continue under carried keys.
-
 ## Generated declarations
 
 Root `generate: {run, inputs, links?}` runs `run` through `sh -c` in a selection-only sandbox.
@@ -1341,8 +1269,7 @@ The sorted names and whole-file text enter the task key, including comments, for
 trailing newlines. There is no package-version or declaration-meaning normalization for these
 bytes. Changes to unmatched output or generator sources that preserve matched text keep proof.
 `why` reports `added generated file`, `removed generated file` and `changed generated file`
-with relative paths. `rekey` carry requires current selected files to match historical output
-exactly and previously selected names to remain present in current output.
+with relative paths.
 
 The form requires root `generate`. It is refused in `generate.inputs`, even through nested
 named sets: a generator cannot read its own output. Non-string or empty/whitespace globs,
@@ -1428,10 +1355,7 @@ When upgrading from 0.42.0, add `types: true` to type-checking imports-of inputs
 adopting the new default. Deploy the declaration and dependency upgrade together:
 0.42.0 refuses the new field. Unchanged selected bytes keep their keys; narrowed
 selections get new keys and normally run. The opt-in retains the old selection and
-key meaning. Carry is never automatic: eligible `carry: true` tasks can use
-`proof rekey` to inspect a dry run, then `proof rekey --apply` under its existing
-checks. Eligibility depends on the task and proof history; narrowing alone does not
-promise a carry.
+key meaning.
 
 ## Python import inputs
 
