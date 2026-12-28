@@ -5,6 +5,11 @@
 - The shared core budget also counts memory. Each result stores its task's peak, and a task waits
   while past peaks would exceed three quarters of the host's memory (`PROOF_MEMORY_GB` overrides).
 
+## 0.62.3
+
+- `doctor` prints `Proof: <version>` and names a newer version when a live worker of any project
+  in the store runs one, so a pin that has fallen behind shows in the project's own output.
+
 ## 0.62.2
 
 - `post --wait` explains unclaimed platform groups each minute: which matching workers

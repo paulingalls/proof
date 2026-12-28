@@ -1193,6 +1193,21 @@ workers:
       TOKEN: ''
 ```
 
+Give every host the same shape, so a new one is a copy and a difference is a finding:
+
+- one `proof host` service, one `host.yaml`, one clone per entry under one folder;
+- an ordinary entry for each project the host should help, and a `fresh: true` entry with its
+  own clone for each project whose nightly posts;
+- in `env`, only what differs from the service's own: a `PATH` for the project's toolchain, a
+  value that keeps this clone's ports or container names apart from another clone of the same
+  project, and an empty string for any variable that would let a test spend money;
+- no `.env` in any clone.
+
+To change one worker, bring its clone to the commit you want while it is idle and send that
+child SIGTERM; the host starts it again alone. Restarting the host stops every worker, and a busy
+one returns its jobs unfinished. An idle worker keeps the version it started with until it takes a
+job from a newer commit; `proof doctor` in the project shows each worker's version.
+
 `workers` maps names to `{path, fresh?, env?}`. `fresh: true` runs `proof work --fresh`,
 so a clone that takes fresh jobs is a second entry with its own path. Paths are absolute git checkout roots (linked
 worktrees work). Env maps names to strings, including empty strings, added to the

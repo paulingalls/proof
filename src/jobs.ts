@@ -188,6 +188,15 @@ export class Jobs {
     );
   }
 
+  /** Every project's live workers: any of them shows what version this store has seen at work. */
+  async liveVersions() {
+    const rows = await this.query<{ proof_version: string }>(
+      `SELECT DISTINCT proof_version FROM workers
+       WHERE seen_at > clock_timestamp() - interval '${leaseSeconds} seconds'`,
+    );
+    return rows.map((row) => row.proof_version);
+  }
+
   async workers(project: string) {
     const rows = await this.query<StoredWorker>(
       `SELECT project, host, platform, capacity::double precision AS capacity, claimed, proof_version, no_room, seen_at::text AS seen_at,

@@ -1601,6 +1601,10 @@ the host default. The installed proof package supplies the version. Every 20-sec
 tick samples the host core ledger in the worker's state directory and refreshes registration,
 including when no claims are held. Handled signals and clean exit remove registration.
 
+`proof doctor` prints `Proof: <version>`, the version this checkout runs. When a live worker of
+any project in the store runs a newer one, it adds `; a live worker in this store runs <version>`:
+the pin here is behind a release already at work. The exit status does not change.
+
 Run `proof doctor` in the project to list each worker's host, project, platform, job kind, capacity,
 sampled claimed cores, proof version, live/lost status and last seen store time. A worker
 holding off appends `; no room: load <n> on <C> CPUs; maximum <m> per CPU`; once it has

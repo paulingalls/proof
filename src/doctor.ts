@@ -1,3 +1,4 @@
+import pkg from '../package.json';
 import { redacted, storeConfig } from './config';
 import { declarations } from './declarations';
 import { dimension } from './dimensions';
@@ -18,6 +19,10 @@ export async function doctor() {
   console.log(`Replica: ${diagnostic.replica}`);
   console.log(`Project: ${project}`);
   console.log(`Bun: ${Bun.version}`);
+  const newer = diagnostic.versions.filter((version) => compare(version, pkg.version) > 0);
+  console.log(
+    `Proof: ${pkg.version}${newer.length ? `; a live worker in this store runs ${newer.sort(compare).at(-1)}` : ''}`,
+  );
   for (const worker of diagnostic.workers)
     console.log(
       `Worker: ${worker.host}; project ${worker.project}; ${worker.platform}; ${worker.kind} jobs; capacity ${worker.capacity} cores; claimed ${worker.claimed.toFixed(1)} cores; proof ${worker.proof_version}; ${worker.live ? 'live' : 'lost'}; last seen ${worker.seen_at}${worker.no_room === null ? '' : `; no room: ${worker.no_room}`}`,
@@ -31,15 +36,29 @@ export async function doctor() {
   return failed ? 1 : 0;
 }
 
+function compare(a: string, b: string) {
+  const [x, y] = [a, b].map((version) => version.split('.').map(Number));
+  for (let index = 0; index < 3; index++) {
+    const difference = (x?.[index] ?? 0) - (y?.[index] ?? 0);
+    if (difference) return difference;
+  }
+  return 0;
+}
+
 async function diagnose(project: string) {
   const { url, excluded } = storeConfig(project);
   const backend = url ? postgres(url) : sqlite();
   let version: number | undefined;
   let reason: string | undefined;
   let workers: Worker[] = [];
+  let versions: string[] = [];
   try {
     version = await initialize(backend);
-    if (backend.remote) workers = await new Jobs(backend).workers(project);
+    if (backend.remote) {
+      const jobs = new Jobs(backend);
+      workers = await jobs.workers(project);
+      versions = await jobs.liveVersions();
+    }
   } catch (error) {
     if (error instanceof UnreachableStore) reason = error.message;
     else {
@@ -62,5 +81,6 @@ async function diagnose(project: string) {
     version,
     reason,
     workers,
+    versions,
   };
 }
