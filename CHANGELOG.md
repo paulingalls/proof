@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.64.3
+
+- A worker told to stop while it reads a commit starts none of that commit's jobs. It used to run
+  the whole batch first.
+
 ## 0.64.2
 
 - A worker told to stop returns the job it was running to the queue, so another host can take it.

@@ -193,10 +193,15 @@ export async function work(args: string[]) {
         source: {
           worker: true,
           // Its own host's jobs are its own work, which load never holds.
-          room: (id) => byTask.get(id)?.poster_host === hostname() || load.room() === undefined,
+          room: (id) =>
+            interrupted !== 0 ||
+            byTask.get(id)?.poster_host === hostname() ||
+            load.room() === undefined,
           claim: async (id) => {
             const candidate = byTask.get(id);
             if (!candidate) throw new Error(`missing candidate '${id}'`);
+            // A signal during the synchronous reads above predates the run's own handler.
+            if (interrupted) return { state: 'taken' };
             try {
               const job = await jobs.claim(
                 project,

@@ -481,3 +481,20 @@ for (const active of [false, true])
       }
     }
   });
+
+test('a stop while the worker reads a commit starts none of its jobs', async () => {
+  const control = directory();
+  const f = await setup(
+    postgres,
+    { a: task(`touch '${control}/ran'`, { dimensions: ['d'] }) },
+    { dimensions: { d: `test ! -f '${control}/armed' || kill -TERM $PPID; echo same` } },
+  );
+  expect(f.post().code).toBe(0);
+  writeFileSync(join(control, 'armed'), '');
+  const result = await output(f.worker.spawnCli(['work'], f.workerEnv));
+  expect(result.code, result.err).toBe(143);
+  expect(existsSync(join(control, 'ran'))).toBe(false);
+  expect(await f.sql`SELECT outcome, claim_host FROM jobs`).toEqual([
+    { outcome: null, claim_host: null },
+  ]);
+});
