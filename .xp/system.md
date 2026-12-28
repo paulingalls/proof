@@ -7,8 +7,9 @@ app-a (a Bun and Python monorepo, about 230 tasks) and app-b (a smaller Bun
 monorepo). Requirements: `docs/2026-10-30-proof-requirements.md`; design and
 review alongside it in `docs/`.
 
-**Stack**: TypeScript on Bun (>= 1.4.4), zero runtime dependencies. `bun test`,
-`tsc --noEmit`, Biome for lint and format. Store: Postgres in a pinned Docker
+**Stack**: TypeScript on Bun (>= 1.4.4), zero runtime dependencies. Tests are
+Bun tests run only as proof tasks (`bun --no-env-file src/cli.ts run --tasks ...`; a bare
+`bun test` is refused). `tsc --noEmit`, Biome for lint and format. Store: Postgres in a pinned Docker
 image (`Bun.sql`), with a local `bun:sqlite` replica.
 
 **Surfaces & acceptance**: CLI only (`proof plan|run|why|status|record|invalidate|
