@@ -46,9 +46,14 @@ export async function initializeJobs(query: Query) {
     renewed_at: 'TIMESTAMPTZ',
     lease_lapses: 'INTEGER NOT NULL DEFAULT 0 CHECK (lease_lapses >= 0)',
   };
-  for (const [column, definition] of Object.entries(additions))
-    if (!existing.some((row) => row.column_name === column))
-      await query(`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS ${column} ${definition}`);
+  const missing = Object.entries(additions).filter(
+    ([column]) => !existing.some((row) => row.column_name === column),
+  );
+  // One statement: a new store otherwise waits on the registry once for every column.
+  if (missing.length)
+    await query(
+      `ALTER TABLE jobs ${missing.map(([column, definition]) => `ADD COLUMN IF NOT EXISTS ${column} ${definition}`).join(', ')}`,
+    );
   const expired =
     "tail_created_at < clock_timestamp() - interval '7 days' AND tail_payload IS NOT NULL";
   // Avoid a write lock on every open while the schema advisory lock is held.

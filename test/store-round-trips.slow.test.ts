@@ -22,22 +22,14 @@ function counted(store: string) {
     port: 0,
     socket: {
       open(client) {
-        // A store far away delivers a burst's answers together. Passed on one by one, a busy
-        // host's answers each look like a wait of their own, though no question waited for them.
-        const held: Buffer[] = [];
-        let release: ReturnType<typeof setTimeout> | undefined;
         client.data = {
           peer: Bun.connect({
             hostname,
             port: Number(port),
             socket: {
               data(_, bytes) {
-                held.push(Buffer.from(bytes));
-                release ??= setTimeout(() => {
-                  release = undefined;
-                  asking = false;
-                  client.write(Buffer.concat(held.splice(0)));
-                }, 20);
+                asking = false;
+                client.write(bytes);
               },
               close: () => void client.end(),
             },
