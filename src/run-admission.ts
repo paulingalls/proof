@@ -1,7 +1,6 @@
 import { type Admissions, admission } from './admission';
 import type { ContainerMemory } from './container-memory';
 import type { CoreBudget, RunPriority } from './core-budget';
-import { key } from './key';
 import type { Lanes } from './lanes';
 import type { currentTree } from './plan';
 import type { Providers } from './providers';
@@ -48,7 +47,6 @@ export async function dispatch({
   providers,
   processes,
   view,
-  expectedKeys,
   startProvider,
   execute,
   fail,
@@ -70,7 +68,6 @@ export async function dispatch({
   providers: Providers;
   processes: RunProcesses;
   view: () => ReturnType<typeof currentTree>;
-  expectedKeys?: Map<string, string>;
   startProvider: Providers['start'];
   execute: (index: number, id: string, lane?: string, rerunReason?: string) => Promise<void>;
   source?: ClaimSource;
@@ -263,12 +260,7 @@ export async function dispatch({
           const waiting = task.needs?.find(
             (name) => providers.lane(name) === undefined && !providers.settled(name),
           );
-          const expected = expectedKeys?.get(candidate.id);
-          const matchesPosted =
-            expected === undefined ||
-            (!view().declaration &&
-              key(candidate.id, task, view().tree, view().dirty).key === expected);
-          if (waiting !== undefined && matchesPosted) {
+          if (waiting !== undefined) {
             excluded.add(candidate.id);
             budget.release(candidate.id);
             if (!starting && !providers.startingUnlaned()) {

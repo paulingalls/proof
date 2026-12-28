@@ -2,7 +2,7 @@ import { Database, SQLiteError } from 'bun:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { availableParallelism, totalmem } from 'node:os';
 import { join } from 'node:path';
-import { statePath } from './config';
+import { positiveDecimal, statePath } from './config';
 import type { Provider, Task } from './declarations';
 import { maximumLoad, overload } from './host-load';
 import { groupAlive, processAlive } from './process-table';
@@ -32,12 +32,7 @@ function freeMemory() {
 
 /** The rest is for the system and for containers, whose memory no task's peak includes. */
 export function hostMemory() {
-  const value = process.env.PROOF_MEMORY_GB;
-  if (value === undefined) return (totalmem() / 2 ** 30) * 0.75;
-  const gb = Number(value);
-  if (!/^\d+(\.\d+)?$/.test(value) || !(gb > 0) || !Number.isFinite(gb))
-    throw new Error('PROOF_MEMORY_GB must be a positive decimal number');
-  return gb;
+  return positiveDecimal('PROOF_MEMORY_GB') ?? (totalmem() / 2 ** 30) * 0.75;
 }
 
 export function taskPrices(

@@ -364,7 +364,6 @@ export async function executeRun({
       providers,
       processes,
       view: () => selected,
-      expectedKeys,
       startProvider,
       execute,
       fail: (error) => {

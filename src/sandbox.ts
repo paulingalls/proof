@@ -256,15 +256,8 @@ export class Sandbox {
     return this.declarations.path;
   }
 
-  materialize(
-    selected: Set<string>,
-    tree: RefTree,
-    dirty: string[],
-    snapshotOnly = false,
-    delivered = new Set<string>(),
-  ) {
-    const paths = new Set([...selected, ...delivered]);
-    const ordered = [...paths];
+  materialize(selected: Set<string>, tree: RefTree, dirty: string[]) {
+    const ordered = [...selected];
     for (let offset = 0; offset < ordered.length; offset += 64) {
       reclaim();
       const batch = ordered.slice(offset, offset + 64);
@@ -274,7 +267,7 @@ export class Sandbox {
         if (
           blob &&
           (mode === '100644' || mode === '100755' || mode === '120000') &&
-          this.source(path, selected, tree, dirty, snapshotOnly) === 'committed'
+          this.source(path, selected, tree, dirty, false) === 'committed'
         )
           ids.add(blob);
       }
@@ -282,7 +275,7 @@ export class Sandbox {
       for (const path of batch) {
         const target = this.target(path);
         const mode = tree.modes.get(path);
-        const source = this.source(path, selected, tree, dirty, snapshotOnly);
+        const source = this.source(path, selected, tree, dirty, false);
         const file =
           source === 'working'
             ? workingFile(path)
@@ -292,7 +285,7 @@ export class Sandbox {
                   path,
                   mode as string,
                   blobs.get(tree.files.get(path) ?? ''),
-                  paths,
+                  selected,
                 );
         if (file && 'link' in file) {
           mkdirSync(dirname(target), { recursive: true });

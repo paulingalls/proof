@@ -1,3 +1,4 @@
+import { containerNeed } from './container-memory';
 import { taskPrices } from './core-budget';
 import type { Provider, Task } from './declarations';
 import { localDay, type Store } from './store';
@@ -29,10 +30,6 @@ export async function jobNeeds(
       const task = tasks.get(id);
       if (!task) throw new Error(`undeclared task '${id}'`);
       const rows = history.get(id) ?? [];
-      const containers = [
-        task.containerGb,
-        ...(task.needs ?? []).map((name) => providers.get(name)?.containerGb),
-      ].filter((gb): gb is number => gb !== undefined);
       return [
         id,
         {
@@ -40,7 +37,7 @@ export async function jobNeeds(
           expected_seconds: median(rows),
           peak_gb: memory(rows),
           task_container_gb: task.containerGb ?? null,
-          container_gb: containers.length ? containers.reduce((sum, gb) => sum + gb, 0) : null,
+          container_gb: containerNeed(task, providers) ?? null,
         },
       ];
     }),

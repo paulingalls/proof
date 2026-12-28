@@ -162,7 +162,6 @@ export function heldClaims({
   return {
     held,
     startRenewal,
-    stopRenewal,
     check() {
       if (renewalFailure !== undefined) throw renewalFailure;
     },

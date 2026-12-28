@@ -17,7 +17,7 @@ import { statePath } from './config';
 import type { Task } from './declarations';
 import { type RefTree, WorkingTree } from './git';
 import { source } from './imports';
-import { select } from './key';
+import { select, selectionIdentity } from './key';
 import { Capture, logSuffix } from './logs';
 import { BASE_ENV } from './providers';
 import { inspectLinks, Sandbox } from './sandbox';
@@ -137,19 +137,11 @@ function attempt(
     for (const path of selected.paths) {
       if (!view.entry(path).mode) throw new Error(`missing input '${path}'`);
     }
-    const identity = new Bun.CryptoHasher('sha256')
-      .update(
-        JSON.stringify([
-          1,
-          decl.run,
-          decl.inputs,
-          decl.links ?? [],
-          [...selected.paths]
-            .sort()
-            .map((path) => [path, view.entry(path).mode, view.entry(path).blob]),
-        ]),
-      )
-      .digest('hex');
+    const identity = selectionIdentity(
+      [decl.run, decl.inputs, decl.links ?? []],
+      selected.paths,
+      view,
+    );
     const entry = cachePath(identity);
     try {
       const cached = JSON.parse(readFileSync(entry, 'utf8'));

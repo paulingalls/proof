@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { statePath } from './config';
+import { positiveDecimal, statePath } from './config';
 import { backgroundPromotionMs, type RunPriority } from './core-budget';
 import type { Provider, Task } from './declarations';
 import type { Lanes } from './lanes';
@@ -20,12 +20,8 @@ type BackgroundRow = Omit<Row, 'held'> & { asked: number };
 
 /** On Linux containers use the host's own memory, which the core budget already watches. */
 export function containerLimit() {
-  const value = process.env.PROOF_CONTAINER_GB;
-  if (value !== undefined) {
-    if (!/^\d+(\.\d+)?$/.test(value) || !(Number(value) > 0))
-      throw new Error('PROOF_CONTAINER_GB must be a positive decimal number');
-    return Number(value);
-  }
+  const set = positiveDecimal('PROOF_CONTAINER_GB');
+  if (set !== undefined) return set;
   if (process.platform === 'linux') return Number.POSITIVE_INFINITY;
   const result = Bun.spawnSync(['docker', 'info', '--format', '{{.MemTotal}}'], {
     timeout: 10_000,
@@ -52,6 +48,15 @@ function openLedger() {
       project TEXT NOT NULL, owner INTEGER NOT NULL, gb REAL NOT NULL, asked INTEGER NOT NULL
     )`);
   return db;
+}
+
+/** Undefined when neither the task nor a provider it needs declares any. */
+export function containerNeed(task: Task, providers: Map<string, Provider>) {
+  const declared = [
+    task.containerGb,
+    ...(task.needs ?? []).map((name) => providers.get(name)?.containerGb),
+  ].filter((gb): gb is number => gb !== undefined);
+  return declared.length ? declared.reduce((sum, gb) => sum + gb, 0) : undefined;
 }
 
 export type ContainerSnapshot = { limit: number; used: number };
@@ -145,14 +150,12 @@ export class ContainerMemory {
     let read = false;
     return new Set(
       ids.filter((id) => {
-        if (!this.declares(id)) return true;
+        const wanted = containerNeed(this.task(id), this.view().providers);
+        if (wanted === undefined) return true;
         if (!read) {
           room = containerSnapshot(this.run);
           read = true;
         }
-        const wanted =
-          (this.task(id).containerGb ?? 0) +
-          this.stacks(id).reduce((total, { provider }) => total + (provider.containerGb ?? 0), 0);
         return room !== undefined && containerFits(room, wanted);
       }),
     );

@@ -40,6 +40,22 @@ function* candidates(available: string[], pattern: string, dirty: string[]) {
   yield* dirty;
 }
 
+export function selectionIdentity(
+  declared: unknown[],
+  paths: Set<string>,
+  tree: { entry(path: string): { mode?: string; blob?: string } },
+) {
+  return new Bun.CryptoHasher('sha256')
+    .update(
+      JSON.stringify([
+        1,
+        ...declared,
+        [...paths].sort().map((path) => [path, tree.entry(path).mode, tree.entry(path).blob]),
+      ]),
+    )
+    .digest('hex');
+}
+
 export function select(
   task: Task,
   tree: RefTree,
