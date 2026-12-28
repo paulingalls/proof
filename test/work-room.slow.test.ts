@@ -169,7 +169,13 @@ test('drains consecutive grants of the earliest commit with one checkout and pre
     for (const value of ['old', 'new']) {
       for (const id of ['a', 'b']) {
         await waitFor(async () => existsSync(join(control, `ready-${value}-${id}`)));
-        expect(f.worker.git('rev-parse', 'HEAD')).toBe(value === 'old' ? older : newer);
+        const commit = value === 'old' ? older : newer;
+        expect(f.worker.git('rev-parse', 'HEAD')).toBe(commit);
+        if (id === 'a') {
+          expect(
+            await f.sql`SELECT claim_host FROM jobs WHERE "commit" = ${commit} AND task = 'b'`,
+          ).toEqual([{ claim_host: null }]);
+        }
         if (value === 'old') {
           expect(
             await f.sql`SELECT claim_host, outcome FROM jobs WHERE "commit" = ${newer}`,

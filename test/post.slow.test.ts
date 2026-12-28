@@ -131,6 +131,7 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
     { task: 'other', price: 1 },
   ]);
   await sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at) VALUES ('post', 'a', 'unrelated-key', 'green', 1, 8, 'history-host', 'old-commit', 0, '2026-12-27')`;
+  // A newer commit with the same content key keeps the original job's commit and price.
   repo.commit({ unrelated: 'new commit' });
   repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   expect(cli('post', '--tasks', 'a').out).toContain(`already posted job ${rows[0].id}`);
