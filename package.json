@@ -17,7 +17,7 @@
     "lint": "biome check",
     "format": "biome check --write",
     "typecheck": "tsc --noEmit",
-    "test": "bun test",
+    "test": "bun --no-env-file src/cli.ts run",
     "prepare": "lefthook install",
     "test-fast": "scripts/guarded --timeout 300 --max-gb 8 -- bun test --timeout=30000 --parallel=4 --path-ignore-patterns '**/*.slow.test.ts'",
     "test-linux": "bun scripts/test-linux"
