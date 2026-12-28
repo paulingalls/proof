@@ -398,6 +398,13 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   per CPU (`PROOF_MAX_LOAD`). A host's own runs, and jobs it posted, are never held by load. The lead (proof-mini)
   adds: a worker without room for five minutes claims one job, or a job that only loaded hosts
   can run would never finish.
+  **Amendment, Paul, 2026-12-28 — an overloaded offer:** "I have no idea why we would run the
+  tests in two places". This replaces "never held by load" for an offered run: while its host is
+  at or above `PROOF_MAX_LOAD`, `run --offer` leaves each unclaimed task that a live worker on
+  another host with room can take to that worker. Tasks only this host can run still start
+  here. After a minute without progress on those hosts, or on losing the store, the held tasks
+  start here. A plain run, and a posted job claimed by its own host's worker, are still never
+  held by load.
   **Amendment, Paul, 2026-12-27 — claim sizing:** a worker claims only the jobs its host
   has room to start. The poster stores each job's existing budget price using the committed
   declarations and all-time history available at posting, including needed providers.
