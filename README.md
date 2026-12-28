@@ -773,9 +773,9 @@ send no tail. Ordinary `proof run` results and SQLite keep no log text.
 Every host registered in the store when the task fails can read the tail; posting or working
 registers a host. A refusal for another machine's red prints it. First posting creates
 `job-logs/private.pem` (mode 600 in a mode-700 directory); later posts reuse it. Losing that
-key loses access, and a different state directory gets a posting-host-only message. Reposting
-an open job keeps its original recipient. Each tail uses a fresh AES-256-GCM secret and nonce,
-wrapped with the poster's RSA-3072 public key using OAEP/SHA-256. The store holds ciphertext,
+key loses access to earlier tails, and a host registered after the failure is told so. Each tail
+uses a fresh AES-256-GCM secret and nonce, the secret wrapped with each registered host's
+RSA-3072 public key using OAEP/SHA-256. The store holds ciphertext,
 never readable log text. On any shared-store open, tails older than seven days by store time
 are deleted; job rows remain. Worker log retention is unchanged.
 
