@@ -28,19 +28,39 @@ test('different repositories atomically share claims even at jobs=1 and report o
     await until(() => a.has('a'));
     second = launch(b, { ...b.env, PROOF_CPUS: '2' }, '--jobs', '2');
     await until(() => Boolean(second?.text().includes(hold('b', '2.0', '2.0', 2))));
+    const refused = performance.now();
     await Bun.sleep(350);
     expect(b.has('b') || b.has('c')).toBe(false);
     expect(second.text().split(hold('b', '2.0', '2.0', 2))).toHaveLength(2);
     a.mark('release-a');
     await until(() => b.has('b'));
+    const admitted = performance.now();
     await until(() => Boolean(second?.text().includes(hold('c', '2.0', '2.0', 2))));
     await Bun.sleep(350);
     expect(b.has('c')).toBe(false);
     b.mark('release-b');
     await until(() => b.has('c'));
     b.mark('release-c');
-    await first.green();
+    const firstOut = await first.green();
     const out = await second.green();
+    using db = new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
+    const rows = db
+      .query<{ task: string; held_seconds: number }, []>(
+        "SELECT task, held_seconds FROM results WHERE key != 'history' ORDER BY id",
+      )
+      .all();
+    expect(rows.find((row) => row.task === 'a')?.held_seconds).toBe(0);
+    expect(firstOut).not.toContain('; held ');
+    for (const row of rows.filter((row) => row.task !== 'a')) {
+      expect(row.held_seconds).toBeGreaterThanOrEqual(0.35);
+      expect(out).toMatch(
+        new RegExp(`green ${row.task}[^\n]*; cores [0-9.]+; held ${row.held_seconds.toFixed(1)}s`),
+      );
+    }
+    const held = (id: string) => rows.find((row) => row.task === id)?.held_seconds ?? NaN;
+    expect(held('b')).toBeLessThan((admitted - refused) / 1000 + 0.3);
+    // c's first refusal is silent (throttled) and comes with b's, so its wait spans b's.
+    expect(held('c')).toBeGreaterThanOrEqual(held('b') + 0.35);
     expect(out.split('\n').filter((line) => line.startsWith('core budget:'))).toEqual([
       hold('b', '2.0', '2.0', 2),
       hold('c', '2.0', '2.0', 2),
@@ -285,22 +305,47 @@ for (const jobs of ['1', '2']) {
       },
     );
     const b = fixture({ b: task(command('b')) });
+    const c = fixture({ c: task(command('c')) });
     const env = share(a, b, '1');
+    share(a, c, '1', 'third');
+    const blocker = launch(c, { ...c.env, PROOF_CPUS: '1' });
+    await until(() => c.has('c'));
     const first = launch(a, env, '--jobs', jobs);
     let second: ReturnType<typeof launch> | undefined;
     try {
+      await until(() => first.text().includes(hold('a', '1.0', '1.0', 1)));
+      const started = performance.now();
+      // Longer than a lone resumed wait's admission lag, so dropping either wait fails.
+      await Bun.sleep(1000);
+      c.mark('release-c');
       await until(() => a.has('provider'));
+      const providerStarted = performance.now();
       second = launch(b, { ...b.env, PROOF_CPUS: '1' });
       await until(() => b.has('b'));
+      await Bun.sleep(1200);
       a.mark('ready');
-      await until(() => first.text().includes(hold('a', '1.0', '1.0', 1)));
+      await until(() => first.text().split(hold('a', '1.0', '1.0', 1)).length === 3);
+      const resumed = performance.now();
+      await Bun.sleep(350);
       expect(a.has('a')).toBe(false);
       b.mark('release-b');
       await until(() => a.has('a'));
+      const admitted = performance.now();
       a.mark('release-a');
       await first.green();
       await second.green();
+      await blocker.green();
+      using db = new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
+      const row = db
+        .query<{ held_seconds: number }, []>("SELECT held_seconds FROM results WHERE task = 'a'")
+        .get();
+      expect(row?.held_seconds).toBeGreaterThanOrEqual(1.35);
+      expect(row?.held_seconds).toBeLessThan(
+        (providerStarted - started + admitted - resumed) / 1000 + 0.3,
+      );
     } finally {
+      c.mark('release-c');
+      await stop(blocker.child);
       a.mark('ready');
       a.mark('release-a');
       b.mark('release-b');

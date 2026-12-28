@@ -4,6 +4,8 @@ import { currentTree, decide } from './plan';
 import { localDay, Store } from './store';
 import { cores, estimate, format, median, midpoint, pricesFor } from './timing';
 
+type Held = { seconds: number; held: number; measured: number };
+
 export const statsUsage =
   'usage: proof stats [--never-green | [--since Nd] [--by <dimension>]] [--set <name>] [--json]';
 
@@ -90,24 +92,38 @@ export async function stats(args: string[]) {
     const inWindow = (row: (typeof results)[number]) =>
       +new Date(row.finished_at) >= +start && +new Date(row.finished_at) < +end;
     const timing = (value: number | null) => (value === null ? 'unavailable' : `${format(value)}s`);
+    const heldText = (held: Held) =>
+      `held ${format(held.seconds)}s in ${held.held} of ${held.measured} runs`;
     for (const id of tasks.keys()) {
       const rows = results.filter((row) => row.task === id);
       const price = prices.get(id) ?? null;
       const taskCores = cores(rows);
-      const count = rows.filter(inWindow).length;
+      const windowRows = rows.filter(inWindow);
+      const count = windowRows.length;
+      const measurements = windowRows
+        .map((row) => row.held_seconds)
+        .filter((seconds): seconds is number => seconds !== null);
+      const held = measurements.length
+        ? {
+            seconds: measurements.reduce((sum, seconds) => sum + seconds, 0),
+            held: measurements.filter((seconds) => seconds > 0).length,
+            measured: measurements.length,
+          }
+        : null;
       const report: {
         task: string;
         median: number | null;
         cores: number | null;
         runs: number;
+        held: Held | null;
         split?: {
           dimension: string;
           values: { value: string | null; median: number | null; runs: number }[];
         };
-      } = { task: id, median: price, cores: taskCores, runs: count };
+      } = { task: id, median: price, cores: taskCores, runs: count, held };
       reports.push(report);
       lines.push(
-        `${id}: median ${timing(price)}; ${count} runs in ${days}d${taskCores === null ? '' : `; cores ${taskCores.toFixed(1)}`}`,
+        `${id}: median ${timing(price)}; ${count} runs in ${days}d${taskCores === null ? '' : `; cores ${taskCores.toFixed(1)}`}${held?.held ? `; ${heldText(held)}` : ''}`,
       );
       if (by && tasks.get(id)?.dimensions?.some(([name]) => name === by)) {
         const groups = new Map<string | null, typeof rows>();
@@ -129,6 +145,15 @@ export async function stats(args: string[]) {
     lines.push(
       `estimated ${format(estimated / 60)}m for ${running.length} RUN tasks${unpriced.length ? `; unpriced ${unpriced.length}: ${unpriced.join(', ')}` : ''}`,
     );
+    const totalHeld = reports.reduce(
+      (total, { held }) => ({
+        seconds: total.seconds + (held?.seconds ?? 0),
+        held: total.held + (held?.held ?? 0),
+        measured: total.measured + (held?.measured ?? 0),
+      }),
+      { seconds: 0, held: 0, measured: 0 },
+    );
+    if (totalHeld.measured) lines.push(heldText(totalHeld));
     if (generation)
       lines.push(
         `generate: ${generation.hits} hits, ${generation.runs} runs, median ${timing(generation.median)} in ${days}d (local to this machine)`,

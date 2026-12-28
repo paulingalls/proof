@@ -209,14 +209,17 @@ test('v0.14.1 stores remain schema 2 and both real clients preserve proof and sk
     'SELECT task, count FROM skips',
     'SELECT key, env_hashes FROM proofs ORDER BY key',
     'SELECT name, value FROM dimension_values ORDER BY name',
-    'SELECT outcome, seconds, cpu_seconds FROM results ORDER BY id',
+    'SELECT outcome, seconds, cpu_seconds, held_seconds FROM results ORDER BY id',
   ])
     expect(db.query(query).all()).toEqual(await sql.unsafe(query));
   for (const rows of [
-    db.query('SELECT cpu_seconds FROM results').all(),
-    await sql`SELECT cpu_seconds FROM results`,
+    db.query('SELECT cpu_seconds, held_seconds FROM results').all(),
+    await sql`SELECT cpu_seconds, held_seconds FROM results`,
   ])
-    for (const row of rows as { cpu_seconds: number | null }[]) expect(row.cpu_seconds).toBeNull();
+    for (const row of rows as { cpu_seconds: number | null; held_seconds: number | null }[]) {
+      expect(row.cpu_seconds).toBeNull();
+      expect(row.held_seconds).toBeNull();
+    }
   expect(JSON.parse(cli('stats', '--by', 'platform', '--json').out).tasks[0].split.values).toEqual([
     { value: 'ios', median: 20, runs: 1 },
     { value: null, median: 30, runs: 2 },

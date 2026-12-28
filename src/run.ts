@@ -191,6 +191,7 @@ export async function executeRun({
     const history = (await store.history(initial.project, today, today)).results;
     const prices = pricesFor(history);
     budget.history(history, initial.tasks, initial.providers);
+    const heldSeconds = budget.heldSeconds.bind(budget);
     const longest = Math.max(0, ...prices.values());
     const unfinished = new Set(ids);
     const startProvider: Providers['start'] = (name, declaration, slot) => {
@@ -236,6 +237,7 @@ export async function executeRun({
           staged,
           parent,
           startProvider,
+          heldSeconds: () => heldSeconds(id),
           store,
           summary: jobs === 1 ? summary : taskSummary,
           preview,

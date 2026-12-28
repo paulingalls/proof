@@ -83,7 +83,7 @@ of all test time.
 latest tagged release from GitHub:
 
 ```sh
-bun add -d "git+https://github.com/paulingalls/proof.git#v0.50.1"
+bun add -d "git+https://github.com/paulingalls/proof.git#v0.51.0"
 bunx proof --version
 ```
 
@@ -801,7 +801,14 @@ state directory. A task pays its all-time p90 cores (one without history, minimu
 plus the declared `cores` of every provider it needs. The hold line names the held task
 with this full price. Refused runs take turns by arrival, giving up their place on each
 admission. Long holds report again about once a minute. Jobs, lanes and solo precedence
-still apply. See the [command reference](docs/commands.md) for pricing, waiter expiry,
+still apply. On completion, positive waiting appends `; held <n.n>s` after cores in the
+summary and is stored as `held_seconds`. It measures wall time from the first refused
+claim to admission, summed over reacquisitions after provider waits. Jobs and lanes
+before the first refusal and provider starts are excluded. After a refusal, time still
+counts while a cheaper task in the same run holds the job slot. Never held is 0;
+older and manually recorded rows have NULL. `proof stats` totals measured waiting:
+overlapping tasks each count, so sums are task time, not elapsed time.
+See the [command reference](docs/commands.md) for pricing, waiter expiry,
 provider claims, oversized tasks and mixed-version limits.
 
 Run mode (`--fresh`, `--staged` or `--since <ref>`), `--strict-inputs`, `--jobs N`
