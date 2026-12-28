@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { groupAlive } from '../src/process-table';
 import { fixture, killGroup, spawn, stop, task, until } from './support/jobs';
@@ -71,14 +78,21 @@ while (existsSync(control + '/hold-' + phase)) await Bun.sleep(10);
       return running.child.pid;
     } finally {
       clear(`hold-${phase}`);
-      if (!exited) await stop(running.child);
-      for (const name of readdirSync(control).filter((name) => name.startsWith('group-'))) {
-        const pid = Number(readFileSync(join(control, name), 'utf8'));
-        killGroup(pid);
-        await until(() => !groupAlive(pid));
-        clear(name);
+      if (!exited) {
+        running.child.kill('SIGKILL');
+        await running.child.exited;
       }
-      await running.output;
+      const groups = readdirSync(control)
+        .filter((name) => name.startsWith('group-'))
+        .map((name) => ({ name, pid: Number(readFileSync(join(control, name), 'utf8')) }));
+      for (const { pid } of groups) killGroup(pid);
+      await Promise.all([
+        running.output,
+        ...groups.map(async ({ name, pid }) => {
+          await until(() => !groupAlive(pid));
+          clear(name);
+        }),
+      ]);
     }
   }
   return { ...f, control, events, mark, clear, records, held, declaration, command };
@@ -126,7 +140,7 @@ test('dead run is stopped before this run starts providers; normal and SIGTERM l
   expect(recovered(next.out, pid)).toHaveLength(1);
   expect(saved).toHaveLength(1);
   expect(JSON.parse(saved[0] ?? '{}')).toMatchObject({
-    cwd: f.repo.path,
+    cwd: realpathSync(f.repo.path),
     pid,
     name: 'stack',
     stop: f.command('stop'),

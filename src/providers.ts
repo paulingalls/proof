@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { statePath } from './config';
 import type { Provider, Task } from './declarations';
 import { type LogResult, logSuffix, logTail } from './logs';
-import { providerProcessEnv } from './provider-records';
+import { providerProcessEnv, recordProvider, removeProviderRecord } from './provider-records';
 
 export const BASE_ENV = ['PATH', 'HOME', 'TMPDIR'];
 const CHANNEL = 'PROOF_PROVIDER_ENV';
@@ -25,6 +25,7 @@ type Attempt = {
   settled: boolean;
   failure?: LogResult & { code?: number; problem?: string };
   stopped: boolean;
+  record?: string;
   starting: Promise<boolean>;
 };
 
@@ -118,6 +119,8 @@ export class Providers {
         attempt.failure = { problem: 'cannot create environment channel' };
         return false;
       }
+      if (attempt.declaration.stop)
+        attempt.record = recordProvider(name, attempt.declaration.stop, attempt.slot);
       const result = await this.execute(attempt.declaration.start, false, name, {
         env: { ...providerProcessEnv(process.pid, attempt.slot), [CHANNEL]: path },
         accept: () => this.accept(attempt.name, attempt, path),
@@ -245,6 +248,8 @@ export class Providers {
       } catch (error) {
         this.report(`provider '${name}' stop failed: ${error}`);
         continue;
+      } finally {
+        removeProviderRecord(attempt.record);
       }
       this.report(`provider '${name}' stop failed`);
     }
