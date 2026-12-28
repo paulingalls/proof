@@ -52,7 +52,7 @@ const commands: Record<string, [string, string]> = {
   flakes: [flakesUsage, 'Report tasks ranked by contradictions.'],
   stats: [
     statsUsage,
-    'Report timings, p90 cores, --never-green inventory, optional dimension splits, the RUN estimate and time saved; held time is task time, not elapsed; supports JSON. Generation hits, runs and median are local to this machine, independent of --set/--by; failed runs count.',
+    'Report timings, recent peak cores, --never-green inventory, optional dimension splits, the RUN estimate and time saved; held time is task time, not elapsed; supports JSON. Generation hits, runs and median are local to this machine, independent of --set/--by; failed runs count.',
   ],
   why: [whyUsage, 'Explain current key parts and changes since the newest proof.'],
   help: [helpUsage, 'Show general help or help for one command.'],

@@ -191,7 +191,8 @@ on `post`, also exit 2. These classes apply locally; posted jobs have no priorit
 
 Every run, including `--jobs 1`, records claims in an atomic core budget with runs using the same
 state directory. The resource rules below apply to normal and background priority. A task's estimated price
-is its all-time p90 cores from timed green results across hosts, with one core for missing history and a minimum of 0.1 cores,
+is the highest cores of its last ten timed green results across hosts, or of all it has when fewer,
+with one core for missing history and a minimum of 0.1 cores,
 plus the declared `cores` of every provider it needs, each added once. Provider `cores`
 is optional and accepts positive finite numbers, including fractions. A provider shared by
 tasks running at once declares each task's share. Without `cores`, its added cost is zero.
@@ -1051,9 +1052,9 @@ including dirty results. An even sample averages its middle two values; untimed
 and non-green results do not price skips. Run counts include green, red and incomplete results,
 timed or untimed, in the current window; manual invalidation records are excluded.
 
-Task rows also show `; cores <n.n>` when CPU history is available. This is the nearest-rank
-90th percentile of each result's CPU seconds divided by its own wall seconds, using all-time
-greens with a CPU figure and positive wall seconds, across keys and hosts like the median.
+Task rows also show `; cores <n.n>` when CPU history is available. This is the
+highest of each result's CPU seconds divided by its own wall seconds, over the last ten greens
+with a CPU figure and positive wall seconds, across keys and hosts.
 It includes zero CPU; rows without an eligible sample omit the text suffix. Dimension splits
 are unchanged. For the `nap` run above, `proof stats` printed
 `nap: median 4.32s; 1 runs in 30d; cores 0.0` on a contended host.
@@ -1530,8 +1531,8 @@ It takes the new post's platforms unless a worker has claimed it. Open includes 
 and fresh requests coexist. A terminal attempt permits another post when eligible. Posting never executes a task or provider.
 Each invocation makes its eligible jobs visible together in one transaction.
 For compatibility with 0.52 workers, each new job stores the ordinary core-budget price from
-the committed declarations and all-time shared history available at posting: p90 task cores (one without history, minimum
-0.1), plus each needed provider's declared `cores`. History is not filtered to the commit.
+the committed declarations and shared history available at posting: the highest cores of the task's last ten greens (one
+without history, minimum 0.1), plus each needed provider's declared `cores`. History is not filtered to the commit.
 
 `--fresh` selects platform tasks even when PROVEN, using the existing fresh decision path.
 It also permits unchanged reds. Fresh jobs carry no posted rerun reason: the worker determines

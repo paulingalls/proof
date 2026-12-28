@@ -330,6 +330,9 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     paired with that attempt's wall seconds. CPU includes waited descendants. Historical
     pricing uses the 90th percentile of recorded CPU seconds divided by positive wall seconds
     across timed greens carrying CPU; older and manually recorded rows carry no CPU figure.
+  - **Amendment, Paul, 2026-12-28:** pricing uses the highest of a task's last ten such greens (all
+    of them when fewer), replacing the 90th percentile of all of them, so a changed task's price
+    follows it. Memory claims use the same rule.
   - **Amendment, Paul, 2026-11-02:** new proofs store only `dimension:` identities in
     `env_hashes`; `why` compares dimensions only. No schema change; historical rows stay.
   - **Amendment, Paul, 2026-11-01:** declared non-secret dimension values may be stored per
@@ -446,7 +449,7 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   `post` exits 2 until posted-job priority ships; the offered nightly script stays normal.
   **Amendment, Paul, 2026-12-27 — claim sizing:** a worker claims only the jobs its host
   has room to start. The poster stores each job's existing budget price using the committed
-  declarations and all-time history available at posting, including needed providers.
+  declarations and history available at posting, including needed providers.
   Older jobs without a price count as one. An empty core ledger admits one oversized job.
   **Amendment, proof-m3 and proof-mini, 2026-12-27 — claiming per job:** workers list one
   commit's eligible jobs, fetch and prepare it before claiming, then reserve ordinary run
