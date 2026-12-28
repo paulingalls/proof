@@ -13,10 +13,6 @@ const reads: Record<string, string[]> = {
   'work-recovery': [clock],
 };
 
-// These start their own Postgres container on a port Docker picks, so any Mac with Docker can
-// run them. Not Linux: they have not run there.
-const services = /support\/(postgres|work)'|\bdocker\b/i;
-
 // A green on Linux counts on the Macs too, so these stay on a Mac: files with cases that
 // Linux skips, and files that test each platform's process code, which test-linux repeats.
 const macCases = /process\.platform [!=]== 'darwin'/;
@@ -127,7 +123,7 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
       ...(reads[name] ?? []),
     ],
     sets: ['merge'],
-    platforms: mac || services.test(text) ? ['darwin'] : ['darwin', 'linux'],
+    platforms: mac ? ['darwin'] : ['darwin', 'linux'],
   };
 }
 for (const name of [...Object.keys(reads), ...bothPlatforms, ...keyed.keys()])
