@@ -14,6 +14,7 @@ export function fixture(
   tasks: Record<string, Task>,
   providers: Record<string, Provider> = {},
   files = {},
+  lanes = {},
 ) {
   const repo = new Repo();
   const directory = () => {
@@ -22,11 +23,14 @@ export function fixture(
     return path;
   };
   cleanups.push(() => repo.close());
-  const env = { PROOF_STATE_DIR: directory(), TMPDIR: directory() };
+  const env: Record<string, string> & { PROOF_STATE_DIR: string; TMPDIR: string } = {
+    PROOF_STATE_DIR: directory(),
+    TMPDIR: directory(),
+  };
   repo.commit({
     '.gitignore': '/scratch/\n',
     input: 'original',
-    'proof.yaml': JSON.stringify({ version: 1, project: 'jobs', providers, tasks }),
+    'proof.yaml': JSON.stringify({ version: 1, project: 'jobs', providers, tasks, lanes }),
     ...files,
   });
   mkdirSync(join(repo.path, 'scratch'));

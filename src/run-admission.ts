@@ -87,6 +87,7 @@ export async function dispatch({
   const watched = new Map<string, Candidate>();
   let soloReportedAt = -Infinity;
   let refreshedAt = -Infinity;
+  let shortestReported = false;
   while (pending.length || active.size || starting || watched.size) {
     admissions.listen();
     budget.pass();
@@ -155,6 +156,7 @@ export async function dispatch({
           }
         }
       }
+      const overloaded = budget.overloaded();
       while (
         pending.length &&
         jobCount() < jobs &&
@@ -173,11 +175,21 @@ export async function dispatch({
           prices,
           longest,
           excluded,
+          overloaded,
         );
         const next =
           preferred < 0
             ? ((at) => (at < 0 ? -1 : pending.indexOf(eligible[at] as Candidate)))(
-                admission(eligible, [...active.values()], jobs, lanes, prices, longest, excluded),
+                admission(
+                  eligible,
+                  [...active.values()],
+                  jobs,
+                  lanes,
+                  prices,
+                  longest,
+                  excluded,
+                  overloaded,
+                ),
               )
             : pending.indexOf(normal[preferred] as Candidate);
         if (next < 0) break;
@@ -188,7 +200,7 @@ export async function dispatch({
           let room = !soloElsewhere;
           // Asked before memory is reserved: an overloaded host can hold a task for minutes. The
           // claim is kept, since giving it back would cost the run its place in line.
-          if (room && containers.declares(candidate.id) && budget.overloaded())
+          if (room && containers.declares(candidate.id) && overloaded)
             room = budget.claim(candidate.id, source?.priority?.(candidate.id));
           if (soloElsewhere && performance.now() - soloReportedAt >= 60_000) {
             console.log('work: no room; a solo task is running on this host');
@@ -325,6 +337,18 @@ export async function dispatch({
         }
         pending.splice(next, 1);
         if (!proven) containers.started(entry.id);
+        if (
+          !proven &&
+          !processes.cancelled &&
+          overloaded &&
+          entry.lane !== 'solo' &&
+          !shortestReported
+        ) {
+          console.log(
+            `admission: overloaded host; shortest eligible task first (unknown last): ${entry.id}`,
+          );
+          shortestReported = true;
+        }
         running.done = execute(entry.index, entry.id, entry.lane, rerunReason).finally(() => {
           active.delete(entry.index);
           notify();

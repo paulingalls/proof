@@ -898,7 +898,8 @@ workers register without a reason and read as having room.
 
 A host is overloaded while its one-minute load is 1.5 per CPU or more (`PROOF_MAX_LOAD`) and less
 than 10% of its CPU was idle over the last seconds. It then starts no task, from any run or worker,
-while another proof task runs there; with none running, the first in line starts. Normal work goes
+while another proof task runs there; with none running, its shortest eligible task starts (unknown
+durations last), after solo precedence and within its priority class. Normal work goes
 ahead of waiting background work; neither interrupts a running task. Jobs it cannot start stay open
 for any host with room.
 
@@ -1052,6 +1053,10 @@ and effective limit, even for empty selections or limits above the task count.
 Tasks declaring the reserved `lane: solo` run first, alone, in declared order. The rest
 start by lane pressure (pending median time divided by lane capacity; unlaned tasks divided
 by `--jobs`), then longest median, then declared order, so the longest lane starts first.
+On an overloaded host, non-solo tasks instead start by shortest median, unknown last, with
+ties in declared order. Normal tasks precede background tasks and lanes at capacity still wait.
+The first such start prints `admission: overloaded host; shortest eligible task first (unknown last): <task>`
+once per run; solo starts do not consume that explanation.
 Every run, including `--jobs 1`, records claims in an atomic core budget shared by runs
 using the same state directory. Normal and background tasks wait for admission. A task pays the highest cores of its last ten greens (one without history, minimum 0.1)
 plus the declared `cores` of every provider it needs. The hold line names the held task
