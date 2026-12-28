@@ -183,8 +183,9 @@ a task selects the declaration's changed bytes (for example, `proof.yaml`) as in
 Capacity is `PROOF_CPUS` (a positive safe integer in decimal notation, without leading
 zeros, whitespace or exponent notation) or `os.availableParallelism()`.
 Runs sharing a state directory should use the same `PROOF_CPUS`.
-The budget also counts memory: a task claims its all-time p90 `peak_gb` from green results, zero
-without history, and waits while the claims would exceed three quarters of the host's memory or
+The budget also counts memory: a task claims the highest `peak_gb` of its last ten green results, or
+of all it has when fewer, zero without history. A task made smaller claims less after ten greens, and
+one unusually large green raises the claim for as long. The task waits while the claims would exceed three quarters of the host's memory or
 `PROOF_MEMORY_GB` (a positive decimal number, else exit 2). The rest is for the system and for
 containers, which no task's peak includes. A hold for memory appends
 `; needs <n> GB with <m> of <M> GB claimed`. A task needing more than that runs alone.

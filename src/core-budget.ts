@@ -145,7 +145,7 @@ export class CoreBudget {
   }
 
   history(
-    rows: (Parameters<typeof cores>[0][number] & { peak_gb: number | null })[],
+    rows: (Parameters<typeof cores>[0][number] & Parameters<typeof memory>[0][number])[],
     tasks: Map<string, Task>,
     providers: Map<string, Provider>,
   ) {

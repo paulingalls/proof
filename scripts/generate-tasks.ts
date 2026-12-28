@@ -91,7 +91,7 @@ const represents: Record<string, string> = {
   store: 'contested replica carry fresh-run stats store-list offer offer-recovery',
   'task-memory': 'task-memory',
   'task-options': 'container-memory declarations jobs',
-  timing: 'provider-times task-cores',
+  timing: 'provider-times task-cores work-room',
   unkeyed: 'unkeyed super-only',
   why: 'why why-postgres',
   'worker-setup': 'work-setup',
