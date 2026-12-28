@@ -1,4 +1,5 @@
 import { SQL } from 'bun';
+import { family } from './jobs';
 
 const image =
   'postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b';
@@ -271,4 +272,13 @@ export function watchOutput(
     stdout,
     new Response(child.stderr as ReadableStream).text(),
   ]).then(([code, out, err]) => ({ code, out, err }));
+}
+
+// A worker that outlives its signal is waiting on something; say what was still alive.
+export async function exited(child: { pid: number; exitCode: number | null }) {
+  try {
+    await waitFor(async () => child.exitCode !== null);
+  } catch (error) {
+    throw new Error(`${(error as Error).message}; ${family(child.pid)}`);
+  }
 }

@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { output, Postgres, waitFor, watchOutput } from './support/postgres';
+import { exited, output, Postgres, waitFor, watchOutput } from './support/postgres';
 import { Repo } from './support/repo';
 
 const postgres = new Postgres(true);
@@ -486,7 +486,7 @@ for (const active of [false, true])
           active ? existsSync(join(control, 'ready')) : text.includes('waiting for jobs'),
         );
         child.kill(signal);
-        await waitFor(async () => child.exitCode !== null);
+        await exited(child);
         expect((await done).code).toBe(code);
         expect(
           await f.sql`SELECT * FROM jobs WHERE outcome IS NULL AND claim_host IS NOT NULL`,
