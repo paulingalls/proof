@@ -1,0 +1,7 @@
+#!/bin/sh
+# Paul, 2026-12-28: src holds at most this many lines. Only Paul raises it, for a named problem.
+set -eu
+cap=12000
+lines=$(find src -name '*.ts' -exec cat {} + | wc -l | tr -d ' ')
+echo "src: $lines lines, cap $cap"
+[ "$lines" -le "$cap" ] || { echo "source-cap: $((lines - cap)) over; delete something this change replaces" >&2; exit 1; }
