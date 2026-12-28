@@ -211,6 +211,22 @@ test('post validates reasons, posts eligible siblings, upgrades open reasons and
   expect(await sql`SELECT rerun_reason FROM jobs`).toEqual([{ rerun_reason: '😀'.repeat(200) }]);
 });
 
+test('normal reposts promote only unclaimed background jobs and preserve their needs', async () => {
+  const { sql, cli } = await setup({ a: task(['linux']), b: task(['linux']) });
+  expect(cli('post', '--tasks', 'a', '--priority', 'background').code).toBe(0);
+  const [original] = await sql`SELECT * FROM jobs`;
+  expect(original.class).toBe('background');
+  expect(cli('post', '--tasks', 'a').code).toBe(0);
+  expect(await sql`SELECT * FROM jobs`).toEqual([{ ...original, class: 'normal' }]);
+  expect(cli('post', '--priority', 'background', '--tasks', 'a').code).toBe(0);
+  expect(await sql`SELECT * FROM jobs`).toEqual([{ ...original, class: 'normal' }]);
+  expect(cli('post', '--priority', 'background', '--tasks', 'b').code).toBe(0);
+  await sql`UPDATE jobs SET claim_host = 'worker', claim_token = 'token', claimed_at = 'now' WHERE task = 'b'`;
+  const [claimed] = await sql`SELECT * FROM jobs WHERE task = 'b'`;
+  expect(cli('post', '--priority', 'normal', '--tasks', 'b').code).toBe(0);
+  expect(await sql`SELECT * FROM jobs WHERE task = 'b'`).toEqual([claimed]);
+});
+
 test('simultaneous posters share one open identity, scoped to project and key, and may retry terminal jobs', async () => {
   const { repo, sql, env, cli } = await setup();
   cli('plan');
@@ -218,7 +234,10 @@ test('simultaneous posters share one open identity, scoped to project and key, a
   try {
     await sql.begin(async (tx) => {
       await tx`LOCK TABLE jobs IN EXCLUSIVE MODE`;
-      blocked.push(repo.spawnCli(['post'], env), repo.spawnCli(['post'], env));
+      blocked.push(
+        repo.spawnCli(['post', '--priority', 'background'], env),
+        repo.spawnCli(['post'], env),
+      );
       const observer = postgres.connect(env.PROOF_STORE);
       await waitFor(
         async () =>
@@ -233,6 +252,7 @@ test('simultaneous posters share one open identity, scoped to project and key, a
     expect(results.filter((result) => result.out.includes('already posted job'))).toHaveLength(1);
     const [job] = await sql`SELECT id::text AS id FROM jobs`;
     for (const result of results) expect(result.out).toContain(`job ${job.id}`);
+    expect(await sql`SELECT class FROM jobs`).toEqual([{ class: 'normal' }]);
     expect(await sql`SELECT * FROM jobs`).toHaveLength(1);
     await sql`UPDATE jobs SET outcome = 'red', finishing_host = 'worker', finished_at = 'now'`;
     expect(cli('post').out).toContain('posted job');

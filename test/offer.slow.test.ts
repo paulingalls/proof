@@ -52,14 +52,22 @@ test('offer without workers runs the mixed selection and closes its jobs', async
     expect(result.out).not.toContain('must-not-run');
     controls.push(result.out.match(/^summary: .+$/m)?.[0]);
     const rows =
-      await f.sql`SELECT task, outcome, expected_seconds, peak_gb, container_gb FROM jobs ORDER BY task`;
+      await f.sql`SELECT task, outcome, class, expected_seconds, peak_gb, container_gb FROM jobs ORDER BY task`;
     expect(rows).toEqual(
       offer
         ? [
-            { task: 'a', outcome: 'green', expected_seconds: 2, peak_gb: 1, container_gb: null },
+            {
+              task: 'a',
+              outcome: 'green',
+              class: 'normal',
+              expected_seconds: 2,
+              peak_gb: 1,
+              container_gb: null,
+            },
             {
               task: 'red',
               outcome: 'red',
+              class: 'normal',
               expected_seconds: null,
               peak_gb: null,
               container_gb: null,
@@ -70,6 +78,19 @@ test('offer without workers runs the mixed selection and closes its jobs', async
   }
   expect(controls[1]).toBe(controls[0]);
   expect(controls[0]).toContain('green 2, red 1');
+});
+
+test('offers promote shared background jobs but background offers never demote', async () => {
+  for (const priority of ['normal', 'background']) {
+    const f = await setup(postgres);
+    expect(f.post('--priority', priority === 'normal' ? 'background' : 'normal').code).toBe(0);
+    const [before] = await f.sql`SELECT id, posted_at, price FROM jobs`;
+    const result = f.poster.cli(['run', '--priority', priority, '--offer'], f.env);
+    expect(result.code, result.err).toBe(0);
+    expect(await f.sql`SELECT id, posted_at, price, class, outcome FROM jobs`).toEqual([
+      { ...before, class: 'normal', outcome: 'green' },
+    ]);
+  }
 });
 
 for (const reason of [

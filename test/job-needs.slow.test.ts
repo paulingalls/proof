@@ -94,11 +94,12 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   expect(posted.out).toContain('proven: already PROVEN');
   expect(posted.out).not.toContain('must-not-execute');
   const rows =
-    await sql`SELECT id::text AS id, task, key, project, "commit", platforms, poster_host, posted_at, price, expected_seconds, peak_gb, container_gb FROM jobs`;
+    await sql`SELECT id::text AS id, task, key, project, "commit", platforms, poster_host, posted_at, price, class, expected_seconds, peak_gb, container_gb FROM jobs`;
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({
     task: 'a',
     price: 3,
+    class: 'normal',
     expected_seconds: 4,
     peak_gb: 5,
     container_gb: 9,
