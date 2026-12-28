@@ -4,6 +4,7 @@
 
 - `run --fresh --offer` reruns a whole set, proven or not, and shares it with `work --fresh` workers:
   one command for a nightly. What no worker takes runs here.
+  `scripts/nightly` uses it.
 - A red or incomplete that ran on another host also prints after the run, as
   `red <task>; ran on <host>; job <id>`.
 

@@ -4,16 +4,9 @@
 #   git fetch && git checkout --detach origin/main && scripts/nightly
 set -u
 
-proof="bun --no-env-file src/cli.ts"
 bun install --frozen-lockfile || exit 2
 echo "nightly: $(git rev-parse HEAD) started $(date)"
-
-# The limit ends the wait, not the posted jobs: with no worker live it would otherwise never end.
-perl -e 'alarm 5400; exec @ARGV' $proof post --fresh --set merge --wait
-posted=$?
-# These name no platforms, so no worker takes them.
-$proof run --fresh --tasks lint typecheck test-fast
-here=$?
-
-echo "nightly: posted jobs exit $posted, local tasks exit $here, finished $(date)"
-[ "$posted" = 0 ] && [ "$here" = 0 ]
+bun --no-env-file src/cli.ts run --fresh --offer --jobs 4 --set merge
+result=$?
+echo "nightly: exit $result, finished $(date)"
+exit "$result"
