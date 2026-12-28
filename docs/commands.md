@@ -1361,7 +1361,7 @@ proof post --tasks a b --wait
 
 Without a selector, `post` selects all declared tasks. `--set` and `--tasks` are alternatives;
 explicit IDs retain declaration order and repeats collapse. `--wait` may precede or follow
-the selector. Unknown tasks/sets and invalid options exit 2.
+the selector, as may `--fresh`. Unknown tasks/sets and invalid options exit 2.
 
 Post requires a shared store enabled for the project, a clean tree (including untracked files),
 and HEAD contained in a remote-tracking branch. An ancestor is sufficient; no upstream is
@@ -1379,12 +1379,25 @@ reason before inserting any jobs.
 
 New requests print `posted job <id>: <task> key <key>`. An existing open job prints
 `already posted job <id>: <task> key <key>` and retains its original commit, platforms, price and
-poster. Open includes claimed jobs. At most one job is open per project/key; a terminal
-attempt permits another post while still unproven. Posting never executes a task or provider.
+poster. Open includes claimed jobs. At most one job is open per project/key/kind; ordinary
+and fresh requests coexist. A terminal attempt permits another post when eligible. Posting never executes a task or provider.
 Each invocation makes its eligible jobs visible together in one transaction.
 For compatibility with 0.52 workers, each new job stores the ordinary core-budget price from
 the committed declarations and all-time shared history available at posting: p90 task cores (one without history, minimum
 0.1), plus each needed provider's declared `cores`. History is not filtered to the commit.
+
+`--fresh` selects platform tasks even when PROVEN, using the existing fresh decision path.
+It also permits unchanged reds. Fresh jobs carry no posted rerun reason: the worker determines
+`fresh: scheduled fresh run` if it meets a red when it executes. `--fresh` and `--rerun-red`
+are incompatible in either order and exit 2 before inserts. Repeated `--fresh` is also invalid.
+Fresh posters retain the ordinary clean/pushed/shared-store prerequisites. For example:
+
+```sh
+proof post --fresh --tasks a
+proof post --fresh --wait
+```
+
+Fresh wait watches fresh job IDs, reports each outcome and host, and exits 0 only for all green.
 
 `--rerun-red <reason>` uses run's reason validation: one nonblank line, at most 200 Unicode
 code points. Invalid reasons exit 2 before inserts. For example:
@@ -1441,8 +1454,8 @@ can write jobs can have workers run a repository's commands at a commit. Workers
 
 
 `post` prints `no live worker takes [linux]` once per distinct unsupported stored platform
-list, including reposts, before waiting. Any live same-project worker on a listed platform
-suppresses it, even if busy. Lost and foreign-project workers do not. This is advisory: jobs
+list, including reposts, before waiting. Any live same-project worker of the requested kind on a listed platform
+suppresses it, even if busy. Fresh posts print `no live fresh worker takes [linux]`. Lost and foreign-project workers do not. This is advisory: jobs
 stay posted and exit status is unchanged. Registry read failures remain operational errors.
 
 ## Work
@@ -1459,17 +1472,29 @@ Then run in a worker-owned checkout of the project using that store:
 proof work --once
 ```
 
+`work` takes ordinary jobs only; `work --fresh` takes fresh jobs only. `--fresh` and `--once`
+may appear in either order, once each. To drain fresh jobs after posting them:
+
+```sh
+proof work --fresh --once
+```
+
+Use two dedicated clones to serve both kinds on one host, one with `work`, one with
+`work --fresh`. Give them and other local runs the same `PROOF_STATE_DIR` so admission turns
+share one core budget. Older workers cannot claim fresh jobs. No queue preference rule is used.
+
 Work registers before claiming, including while waiting idle. Capacity is `PROOF_CPUS` or
 the host default. The installed proof package supplies the version. Every 20-second renewal
 tick samples the host core ledger in the worker's state directory and refreshes registration,
 including when no claims are held. Handled signals and clean exit remove registration.
 
-Run `proof doctor` in the project to list each worker's host, project, platform, capacity,
+Run `proof doctor` in the project to list each worker's host, project, platform, job kind, capacity,
 sampled claimed cores, proof version, live/lost status and last seen store time. Claimed cores
 include other local runs sharing that state directory and may lag by one tick. A worker is
 lost at 90 seconds since last seen by store time; its row remains visible until replaced or
-removed. Each host/project has one row, so stopping a sibling removes the row until the
-survivor's next tick. Older workers register nothing and still execute jobs. Doctor's local
+removed. Each host/project/kind has one logical row, so stopping a same-kind sibling removes it
+until the survivor's next tick. Stopping one kind preserves the other registration. Older
+workers register nothing and still execute jobs. Doctor's local
 SQLite diagnostics are unchanged when no shared store is configured.
 
 The checkout must be clean, including staged and untracked files. Missing, excluded or
@@ -1562,17 +1587,22 @@ because restarting that executable would keep its version. `proof host` restarts
 worker through its current checkout executable on exit. A pin older than this check restarts into a worker without it.
 
 The ordinary run path owns sandboxes, host core budget, lanes, providers, logs and result
-publication. It executes only the posted task IDs. Ordinary eligibility applies: a newly
+publication. It executes only the posted task IDs. For ordinary jobs, ordinary eligibility applies: a newly
 PROVEN job finishes green naming its proving host; an unchanged red finishes red without
 execution unless its posted job carries a rerun reason. Each task supplies its own result; an aggregate run failure does not turn green
 siblings red. Green requires confirmation of an uncontested shared proof of the posted key.
 A stored green without a published proof, or any unshared/uncertain result, returns its job.
+A fresh worker uses the run path's existing fresh mode for its whole run: PROVEN keys execute,
+unchanged reds execute with the fixed fresh reason, and each job finishes from that run's own
+outcome on its worker host. A red uses super publication, deletes an existing proof and records
+a super contradiction. Another host proving the key during execution does not finish the job.
 Shared red and incomplete results finish with this host's name. Failed release retries on
 a reopened store within a thirty-second recovery window, then exits 2 naming held jobs if still unavailable.
 
 When another worker takes over, work prints a stderr line naming the job and saying
-`another worker took it over; its result stays an ordinary result`. It announces no finish
-or return for that claim. The late result follows ordinary publication, and only the current
+`another worker took it over; its result stays an ordinary result` (or `a fresh result`
+for a fresh worker). It announces no finish
+or return for that claim. The late result follows its run's publication semantics, and only the current
 claim can finish the job. A takeover does not count toward the worker's exit status; it keeps
 working. Other SQL and transport failures remain operational errors.
 
@@ -1630,7 +1660,8 @@ worker, resolving its executable again. A worker running less than 30 seconds wa
 
 SIGINT/SIGTERM to the host sends SIGTERM once to every live child, cancels restart
 waits and waits for all workers to return jobs and stop. The host exits 130/143 for
-the first signal; another signal still waits. From 0.57.0, hosted workers check parent
+the first signal; another signal still waits. Stop a foreground host with SIGTERM: Ctrl-C also
+reaches its workers directly, and a busy worker kills its tasks on a second signal. From 0.57.0, hosted workers check parent
 loss every second and stop as on SIGTERM after an outright host kill. Older pinned
 workers do not notice host death; service-manager process cleanup remains useful.
 Workers started without a host do not poll. The host marker is removed before setup,
@@ -1658,6 +1689,7 @@ launchd: save as `~/Library/LaunchAgents/dev.proof.host.plist`:
     <key>PATH</key><string>/opt/bun/bin:/usr/bin:/bin</string>
   </dict>
   <key>KeepAlive</key><true/>
+  <key>ExitTimeOut</key><integer>300</integer>
   <key>StandardOutPath</key><string>/Users/worker/proof-host.log</string>
   <key>StandardErrorPath</key><string>/Users/worker/proof-host.err</string>
 </dict></plist>
@@ -1680,6 +1712,7 @@ WantedBy=default.target
 ```
 
 `KillMode=mixed` lets the host forward SIGTERM and wait for worker cleanup;
-`TimeoutStopSec=infinity` leaves that wait to proof. Enable user lingering if this
+`TimeoutStopSec=infinity` leaves that wait to proof. launchd kills a job 20 seconds after
+SIGTERM unless `ExitTimeOut` gives it longer; 0 would let one stop block a shutdown. Enable user lingering if this
 Linux user service must survive logout. Logs go to the journal (systemd) or the
 explicit output paths (launchd).

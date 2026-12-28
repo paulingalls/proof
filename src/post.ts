@@ -9,9 +9,14 @@ import { validateRerunReason } from './run-options';
 import { localDay, Store } from './store';
 
 export const postUsage =
-  'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--rerun-red <reason>]';
+  'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--fresh | --rerun-red <reason>]';
 
 export async function post(args: string[]) {
+  const fresh = args.includes('--fresh');
+  if (args.filter((arg) => arg === '--fresh').length > 1 || (fresh && args.includes('--rerun-red')))
+    throw new Error(postUsage);
+  args = args.filter((arg) => arg !== '--fresh');
+  const kind = fresh ? 'fresh' : 'ordinary';
   const wait = args.includes('--wait');
   if (args.filter((arg) => arg === '--wait').length > 1) throw new Error(postUsage);
   args = args.filter((arg) => arg !== '--wait');
@@ -62,7 +67,7 @@ export async function post(args: string[]) {
         document.project,
         store,
         undefined,
-        false,
+        fresh,
         undefined,
         rerunReason,
       );
@@ -80,7 +85,7 @@ export async function post(args: string[]) {
         task,
         key: decision.key,
         platforms: decl.platforms,
-        reason: 'rerunReason' in decision ? decision.rerunReason : undefined,
+        reason: !fresh && 'rerunReason' in decision ? decision.rerunReason : undefined,
       });
     }
     const today = localDay(new Date());
@@ -97,6 +102,7 @@ export async function post(args: string[]) {
       hostname(),
       eligible.map((candidate) => ({ ...candidate, price: prices.get(candidate.task) })),
       postingPublicKey(),
+      kind,
     );
     for (const { job, created, reasonApplied } of posted) {
       const task = job.task;
@@ -113,8 +119,12 @@ export async function post(args: string[]) {
       const workers = await jobs.workers(document.project);
       for (const group of postedPlatforms) {
         const platforms: string[] = JSON.parse(group);
-        if (!workers.some((worker) => worker.live && platforms.includes(worker.platform)))
-          console.log(`no live worker takes [${platforms.join(', ')}]`);
+        if (
+          !workers.some(
+            (worker) => worker.live && worker.kind === kind && platforms.includes(worker.platform),
+          )
+        )
+          console.log(`no live ${fresh ? 'fresh ' : ''}worker takes [${platforms.join(', ')}]`);
       }
     }
     const status = wait && ids.length ? await waitForJobs(jobs, ids) : 0;

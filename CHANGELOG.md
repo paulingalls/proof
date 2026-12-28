@@ -3,7 +3,8 @@
 ## 0.57.0
 
 - `proof host` reads `host.yaml` beside the store file and keeps each clone's pinned
-  worker running (`fresh: true` for a fresh worker), with named output, capped restart delays and graceful host shutdown.
+  worker running (`fresh: true` for a fresh worker), with named
+  output, capped restart delays and graceful host shutdown.
   Startup validates every entry before starting any worker; nonempty clone `.env` files
   are refused by metadata only. README and command help include launchd and systemd examples.
 - Hosted workers notice a lost host each second and stop as on SIGTERM. Older pinned
@@ -13,8 +14,11 @@
 
 ## 0.56.0
 
-- `proof post --fresh` offers a fresh run's tasks, proven or not, and `proof work --fresh`
-  runs them; ordinary workers leave them alone. A fresh job finishes from its own result.
+- `post --fresh` sends even proven platform tasks through the existing jobs and lease system.
+  `work --fresh` takes only fresh jobs and executes them with existing fresh publication;
+  ordinary workers keep taking only ordinary jobs. Each kind deduplicates its own open jobs.
+- Registration and doctor show worker kind; two clones on one host can serve both kinds
+  through the shared core budget. Fresh waits and encrypted failure tails use the same path.
 
 ## 0.55.0
 

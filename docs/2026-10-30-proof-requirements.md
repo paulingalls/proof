@@ -358,6 +358,24 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   the existing result/proof store. Whoever can write to the store can have workers run a
   repository's commands at a commit. Worker execution follows through the same registry.
 
+  **Amendment, lead decision, 2026-12-27 — fresh posted runs:** `post --fresh` posts
+  selected platform tasks even when PROVEN and refuses combination with `--rerun-red` as
+  run does. Ordinary and fresh open jobs for the same project/content key coexist; each
+  kind deduplicates its own open requests. `work` takes only ordinary jobs; `work --fresh`
+  takes only fresh jobs and uses run's existing fresh mode for the whole run, including
+  super publication and the fixed unchanged-red reason. A fresh job finishes from its own
+  worker's execution even if another host proves the key during that run. Existing clients
+  cannot claim fresh jobs; ordinary open-job uniqueness and older ON CONFLICT targets stay
+  compatible. Both kinds share the jobs table and existing lease lifecycle, including log
+  tails. A host serving both uses two clones sharing its core budget and admission turns;
+  no queue preference rule is added. `post --fresh --wait` reports those jobs' outcomes and
+  hosts and succeeds only for all green. Registration and doctor identify the kind a worker
+  takes, with both kinds independently visible on the same host. Platform support warnings
+  match kind. The milestone counts fresh job hours under the content key and real host.
+  A task never meets state built for another commit, and nothing a run wrote survives it;
+  providers own transient service state and cleanup, while installed dependencies and proof
+  records retain their existing lifetimes.
+
   **Amendment, Paul/card review, 2026-12-27 — registered workers:** running workers record
   host, project, platform, host capacity, sampled host claimed cores, installed proof version
   and store-clock seen time in additive Postgres-only rows keyed by project/host. The existing
@@ -407,7 +425,7 @@ The package has its own tests for its own behaviour, on synthetic repos it build
 
 ### The interface
 - **R16. The CLI** follows design §4.6:
-  - `plan`, `run`, `why`, `status --ref`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`, `doctor`, `post [--set <name> | --tasks <id> ...] [--wait] [--rerun-red <reason>]`, `work [--once]`
+  - `plan`, `run`, `why`, `status --ref`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`, `doctor`, `post [--set <name> | --tasks <id> ...] [--wait] [--fresh | --rerun-red <reason>]`, `work [--once] [--fresh]`
   - `plan --json` is for wrappers and hooks
   - `why <task>` shows the key's parts and which inputs changed since the newest proof
   - `run` exits nonzero on red or interruption, not on undecidable alone: it runs in commit hooks, where the

@@ -70,6 +70,13 @@ function start(r: Repo, env: Record<string, string>, command = cli, preload?: st
   ]);
   return { child, text, done };
 }
+function clocked(clock: string) {
+  const runtime = repo();
+  cpSync(new URL('../src', import.meta.url), join(runtime.path, 'src'), { recursive: true });
+  cpSync(new URL('../package.json', import.meta.url), join(runtime.path, 'package.json'));
+  runtime.write('clock.ts', clock);
+  return runtime;
+}
 const idle = `console.log('ready ' + process.pid); setInterval(() => {}, 1000);`;
 
 test('launches each installed worker in its clone, inherits env and labels complete lines', async () => {
@@ -182,11 +189,21 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const)
         console.log('stopping'); setTimeout(() => { console.log('clean'); process.exit(0); }, 250);
       });`,
     );
-    const f = start(a, config(a, { a: { path: a.path }, b: { path: b.path } }));
+    const runtime = clocked(`
+      const timer = globalThis.setTimeout;
+      globalThis.setTimeout = ((fn, ms, ...args) => timer(fn, ms < 8000 ? ms / 100 : ms, ...args));
+    `);
+    const f = start(
+      a,
+      config(a, { a: { path: a.path }, b: { path: b.path } }),
+      join(runtime.path, 'src/cli.ts'),
+      join(runtime.path, 'clock.ts'),
+    );
     await until(
-      () => f.text.out.includes('ready') && f.text.err.includes('restart'),
+      () => f.text.out.includes('ready') && f.text.err.includes('restart in 8 seconds'),
       () => JSON.stringify(f.text),
     );
+    const stopped = performance.now();
     f.child.kill(signal);
     await until(() => f.text.out.includes('stopping'));
     f.child.kill(signal === 'SIGINT' ? 'SIGTERM' : 'SIGINT');
@@ -194,24 +211,19 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const)
     await f.done;
     expect(f.child.exitCode).toBe(signal === 'SIGINT' ? 130 : 143);
     expect(f.text.out).toContain('[b] clean');
-    expect(f.text.out.match(/\[a\] exit/g)).toHaveLength(1);
+    expect(f.text.out.match(/\[a\] exit/g)).toHaveLength(4);
+    expect(performance.now() - stopped).toBeLessThan(5000);
   });
 
-test('restarts independently with capped backoff, resolves replacements, resets after a long run', async () => {
+test('restarts independently with capped backoff, runs a replaced install, resets after a long run', async () => {
   const a = repo();
   const b = repo();
-  const runtime = repo();
-  cpSync(new URL('../src', import.meta.url), join(runtime.path, 'src'), { recursive: true });
-  cpSync(new URL('../package.json', import.meta.url), join(runtime.path, 'package.json'));
-  runtime.write(
-    'clock.ts',
-    `
+  const runtime = clocked(`
     const timer = globalThis.setTimeout;
     globalThis.setTimeout = ((fn, ms, ...args) => timer(fn, Number(ms) / 100, ...args));
     const now = performance.now.bind(performance);
     performance.now = () => now() * 100;
-  `,
-  );
+  `);
   worker(
     a,
     `
