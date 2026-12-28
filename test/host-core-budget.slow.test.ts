@@ -57,9 +57,10 @@ test('different repositories atomically share claims even at jobs=1 and report o
         new RegExp(`green ${row.task}[^\n]*; cores [0-9.]+; held ${row.held_seconds.toFixed(1)}s`),
       );
     }
-    expect(rows.find((row) => row.task === 'b')?.held_seconds).toBeLessThan(
-      (admitted - refused) / 1000 + 0.3,
-    );
+    const held = (id: string) => rows.find((row) => row.task === id)?.held_seconds ?? NaN;
+    expect(held('b')).toBeLessThan((admitted - refused) / 1000 + 0.3);
+    // c's first refusal is silent (throttled) and comes with b's, so its wait spans b's.
+    expect(held('c')).toBeGreaterThanOrEqual(held('b') + 0.35);
     expect(out.split('\n').filter((line) => line.startsWith('core budget:'))).toEqual([
       hold('b', '2.0', '2.0', 2),
       hold('c', '2.0', '2.0', 2),
@@ -314,7 +315,8 @@ for (const jobs of ['1', '2']) {
     try {
       await until(() => first.text().includes(hold('a', '1.0', '1.0', 1)));
       const started = performance.now();
-      await Bun.sleep(350);
+      // Longer than a lone resumed wait's admission lag, so dropping either wait fails.
+      await Bun.sleep(1000);
       c.mark('release-c');
       await until(() => a.has('provider'));
       const providerStarted = performance.now();
@@ -337,7 +339,7 @@ for (const jobs of ['1', '2']) {
       const row = db
         .query<{ held_seconds: number }, []>("SELECT held_seconds FROM results WHERE task = 'a'")
         .get();
-      expect(row?.held_seconds).toBeGreaterThanOrEqual(0.7);
+      expect(row?.held_seconds).toBeGreaterThanOrEqual(1.35);
       expect(row?.held_seconds).toBeLessThan(
         (providerStarted - started + admitted - resumed) / 1000 + 0.3,
       );
