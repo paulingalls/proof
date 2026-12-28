@@ -11,7 +11,7 @@ export function maximumLoad() {
   return maximum;
 }
 
-/** Whether this host has room for another host's work. Load keeps rising when a host is overfull;
+/** Load keeps rising when a host is overfull;
  * busy cores stop just under capacity, so a gate on them never closed. */
 export class HostLoad {
   publish?: (reason: string | undefined) => void;

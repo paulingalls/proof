@@ -45,6 +45,7 @@ const represents: Record<string, string> = {
   'held-claims':
     'offer offer-recovery work work-room work-recovery work-setup work-fresh workers job-logs',
   offer: 'offer offer-recovery offer-fresh offer-load',
+  'offer-load': 'offer-load',
   host: 'host-workers workers',
   imports: 'imports import-types workspaces closure-manifests',
   invalidate: 'flakes',

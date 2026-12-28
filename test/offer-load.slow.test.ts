@@ -118,10 +118,11 @@ test('a hold counts matching claims and finishes once and releases every task af
   await Bun.sleep(500);
   expect(existsSync(join(host.control, 'a'))).toBe(false);
   await f.sql`UPDATE jobs SET outcome = 'red', finishing_host = 'helper', finished_at = clock_timestamp()::text WHERE task = 'd'`;
-  await waitFor(async () => run.out().includes('red d;'));
+  await waitFor(async () => run.out().includes('d red on helper'));
   host.set(9, 1.9);
   await f.sql`UPDATE jobs SET claim_host = 'unrelated', claim_token = 'c', claimed_at = clock_timestamp()::text WHERE task = 'c'`;
   await waitFor(async () => run.out().includes('c on unrelated'));
+  await Bun.sleep(500);
   expect(existsSync(join(host.control, 'a'))).toBe(false);
   host.set(9, 2.2);
   await waitFor(async () => ['a', 'sibling'].every((id) => existsSync(join(host.control, id))));

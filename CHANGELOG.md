@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- An overloaded `run --offer` leaves unclaimed platform tasks to live workers on other hosts
+  with room and the matching job kind. Local-only tasks still start. After a minute without
+  matching remote progress, held tasks start here; store loss also releases the hold.
+- `PROOF_MAX_LOAD` governs offered admission as well as workers. Help now lists the supported
+  `--offer` combinations correctly.
+
 ## 0.62.3
 
 - `doctor` prints `Proof: <version>` and names a newer version when a live worker of any project

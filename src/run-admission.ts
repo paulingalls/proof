@@ -153,6 +153,16 @@ export async function dispatch({
         }
         if (
           !source?.worker &&
+          !proven &&
+          !processes.cancelled &&
+          source?.room?.(candidate.id) === false
+        ) {
+          gated = true;
+          excluded.add(candidate.id);
+          continue;
+        }
+        if (
+          !source?.worker &&
           jobs > 1 &&
           !processes.cancelled &&
           candidate.lane !== undefined &&
@@ -193,8 +203,7 @@ export async function dispatch({
         if (
           !proven &&
           !processes.cancelled &&
-          ((source?.worker && budget.soloElsewhere()) ||
-            source?.room?.(candidate.id) === false ||
+          ((source?.worker && (budget.soloElsewhere() || source.room?.(candidate.id) === false)) ||
             !budget.claim(candidate.id))
         ) {
           if (
