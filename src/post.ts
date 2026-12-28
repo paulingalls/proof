@@ -2,7 +2,7 @@ import { hostname } from 'node:os';
 import { taskPrices } from './core-budget';
 import { declarations, selectTasks } from './declarations';
 import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
-import { postingPublicKey, readAndDecryptJobTail } from './job-logs';
+import { logPublicKey, readAndDecryptJobTail } from './job-logs';
 import { type Job, type JobKind, Jobs, type Worker } from './jobs';
 import { decide, linkInspector } from './plan';
 import { validateRerunReason } from './run-options';
@@ -93,6 +93,7 @@ export async function post(args: string[]) {
       }
       if (decision.state === 'REFUSED') {
         console.log(`REFUSED ${task}: ${decision.reason}`);
+        await printRefusingLog(store, document.project, decision);
         failed = true;
         continue;
       }
@@ -123,12 +124,13 @@ export async function post(args: string[]) {
       });
     // Taken before the jobs are visible: a minute counted from a later line could be signalled early.
     const firstReport = Date.now() + 60_000;
+    await jobs.addLogReader(hostname(), logPublicKey());
     const posted = await jobs.post(
       document.project,
       commit,
       hostname(),
       eligible.map((candidate) => ({ ...candidate, price: prices.get(candidate.task) })),
-      postingPublicKey(),
+      logPublicKey(),
       kind,
       document.generatedIdentity,
     );
@@ -228,10 +230,25 @@ async function waitForJobs(
 
 export async function printJobOutcome(job: Job) {
   console.log(`finished job ${job.id}: ${job.task} ${job.outcome} on ${job.finishing_host}`);
-  if (job.outcome !== 'green') {
-    const tail = await readAndDecryptJobTail(job);
-    process.stdout.write(tail.text + (tail.text.endsWith('\n') ? '' : '\n'));
-  }
+  if (job.outcome !== 'green') await printTail(job);
+}
+
+async function printTail(job: Job) {
+  const tail = await readAndDecryptJobTail(job);
+  process.stdout.write(tail.text + (tail.text.endsWith('\n') ? '' : '\n'));
+}
+
+/** Shows why another host's red refuses a task here; this host's own log is named by the refusal. */
+export async function printRefusingLog(
+  store: Store,
+  project: string,
+  { task, key, reason }: { task: string; key?: string; reason: string },
+) {
+  if (!key || reason.includes('; log: ')) return;
+  const job = await store.newestRedJob(project, task, key);
+  if (!job) return;
+  console.log(`log of the red from job ${job.id} on ${job.finishing_host}:`);
+  await printTail(job);
 }
 
 export function postingHead() {

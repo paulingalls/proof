@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { privateDecrypt } from 'node:crypto';
+import { generateKeyPairSync, privateDecrypt } from 'node:crypto';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Postgres } from './support/postgres';
@@ -14,25 +14,44 @@ afterAll(async () => {
   await postgres.close();
 });
 
-test('only the original posting identity reads a failed job; equal tails encrypt differently', async () => {
-  const f = await setup(postgres, { a: task('echo recipient-private-marker; exit 1') });
+test('every registered host reads a failed job, and a rerun it refuses prints the log', async () => {
+  const f = await setup(postgres, { a: task('echo shared-private-marker; exit 1') });
+  const other = { ...f.env, PROOF_STATE_DIR: directory() };
+  const late = { ...f.env, PROOF_STATE_DIR: directory() };
+  // Working once, with nothing to do, registers the host.
+  expect(f.poster.cli(['work', '--once'], other).code).toBe(0);
   expect(f.post().code).toBe(0);
-  const identity = readFileSync(join(f.env.PROOF_STATE_DIR, 'job-logs/private.pem'));
-  const original = await waiting(f.poster, f.env);
-  const foreign = await waiting(f.poster, { ...f.env, PROOF_STATE_DIR: directory() });
+  const poster = await waiting(f.poster, f.env);
+  const watcher = await waiting(f.poster, { ...f.env, PROOF_STATE_DIR: directory() });
   expect(f.work().code).toBe(1);
-  expect((await original.done).out).toContain('recipient-private-marker');
-  const other = await foreign.done;
-  expect(other.out).toContain('only the posting host can read this log tail');
-  expect(other.out).not.toContain('recipient-private-marker');
-  expect(readFileSync(join(f.env.PROOF_STATE_DIR, 'job-logs/private.pem'))).toEqual(identity);
-  const [{ log_public_key: publicKey }] = await f.sql`SELECT log_public_key FROM jobs`;
+  for (const { done } of [poster, watcher])
+    expect((await done).out).toContain('shared-private-marker');
+  for (const args of [['run'], ['post']]) {
+    const refused = f.poster.cli([...args, '--tasks', 'a'], other);
+    expect(refused.code).toBe(1);
+    expect(refused.out).toMatch(
+      /log of the red from job \d+ on [^\n]+:\n(?:.*\n)*shared-private-marker\n/,
+    );
+  }
+  const unregistered = f.poster.cli(['run', '--tasks', 'a'], late);
+  expect(unregistered.out).toContain('this host was not registered when the task failed');
+  expect(unregistered.out).not.toContain('shared-private-marker');
+  const [row] = await f.sql`SELECT tail_payload FROM jobs`;
+  expect(row.tail_payload).not.toContain('shared-private-marker');
+});
+
+test('equal tails encrypt differently', async () => {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
   const { encryptJobTail } = await import('../src/job-logs');
   const text = { text: 'identical bytes', cut: false };
   // RSA-OAEP alone randomizes the envelope, so compare the per-tail secret and nonce.
-  const [one, two] = [0, 1].map(() => JSON.parse(encryptJobTail(publicKey, text)));
+  const [one, two] = [0, 1].map(() => JSON.parse(encryptJobTail(publicKey, [], text)));
   const secret = (envelope: { key: string }) =>
-    privateDecrypt({ key: identity, oaepHash: 'sha256' }, Buffer.from(envelope.key, 'base64'));
+    privateDecrypt({ key: privateKey, oaepHash: 'sha256' }, Buffer.from(envelope.key, 'base64'));
   expect(secret(one)).not.toEqual(secret(two));
   expect(one.nonce).not.toBe(two.nonce);
   expect(one.ciphertext).not.toBe(two.ciphertext);

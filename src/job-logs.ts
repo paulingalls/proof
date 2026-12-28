@@ -1,6 +1,7 @@
 import {
   createCipheriv,
   createDecipheriv,
+  createHash,
   createPrivateKey,
   createPublicKey,
   generateKeyPairSync,
@@ -30,7 +31,8 @@ const identityPath = () => join(statePath(), 'job-logs', 'private.pem');
 const publicPem = (key: ReturnType<typeof createPrivateKey>) =>
   createPublicKey(key).export({ type: 'spki', format: 'pem' }).toString();
 
-export function postingPublicKey() {
+/** This host's key for reading log tails, made on first use. */
+export function logPublicKey() {
   const directory = join(statePath(), 'job-logs');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   try {
@@ -78,28 +80,46 @@ export function postedLogTail(path: string) {
   return { text: marker + suffix, cut };
 }
 
-export function encryptJobTail(publicKey: string, tail: { text: string; cut: boolean }) {
+const fingerprint = (publicKey: string) => createHash('sha256').update(publicKey).digest('hex');
+
+/** `key` is the poster's; `readers` holds the same secret for each other registered host. */
+export function encryptJobTail(
+  publicKey: string,
+  readers: string[],
+  tail: { text: string; cut: boolean },
+) {
   const secret = randomBytes(32);
   const nonce = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', secret, nonce);
   const ciphertext = Buffer.concat([cipher.update(JSON.stringify(tail), 'utf8'), cipher.final()]);
+  const wrap = (key: string) =>
+    publicEncrypt({ key, oaepHash: 'sha256' }, secret).toString('base64');
   return JSON.stringify({
-    key: publicEncrypt({ key: publicKey, oaepHash: 'sha256' }, secret).toString('base64'),
+    key: wrap(publicKey),
+    readers: Object.fromEntries(readers.map((reader) => [fingerprint(reader), wrap(reader)])),
     nonce: nonce.toString('base64'),
     tag: cipher.getAuthTag().toString('base64'),
     ciphertext: ciphertext.toString('base64'),
   });
 }
 
-export function prepareJobTail(job: Job, policy: 'local' | undefined, retained?: PostedLog) {
+export function prepareJobTail(
+  job: Job,
+  policy: 'local' | undefined,
+  readers: string[],
+  retained?: PostedLog,
+) {
   if (policy === 'local') return { reason: 'local', path: retained?.path };
   if (!job.log_public_key) return { reason: 'no-key' };
   if (retained?.error) throw new Error(`posted job log capture failed: ${retained.error}`);
   if (!retained?.path && !retained?.heading) return { reason: 'no-capture' };
   const tail = retained.path ? postedLogTail(retained.path) : { text: '', cut: false };
   if (retained.heading) tail.text = `${retained.heading}\n${tail.text}`;
-  return { payload: encryptJobTail(job.log_public_key, tail) };
+  return { payload: encryptJobTail(job.log_public_key, readers, tail) };
 }
+
+const unregistered =
+  'no log to show: this host was not registered when the task failed; posting or working registers it';
 
 export async function readAndDecryptJobTail(
   job: Job,
@@ -123,14 +143,15 @@ export async function readAndDecryptJobTail(
     privateKey = createPrivateKey(readFileSync(identityPath()));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    return unavailable('only the posting host can read this log tail');
+    return unavailable(unregistered);
   }
-  if (publicPem(privateKey) !== job.log_public_key)
-    return unavailable('only the posting host can read this log tail');
   const envelope = JSON.parse(job.tail_payload);
+  const own = publicPem(privateKey);
+  const wrapped = own === job.log_public_key ? envelope.key : envelope.readers?.[fingerprint(own)];
+  if (!wrapped) return unavailable(unregistered);
   const secret = privateDecrypt(
     { key: privateKey, oaepHash: 'sha256' },
-    Buffer.from(envelope.key, 'base64'),
+    Buffer.from(wrapped, 'base64'),
   );
   const decipher = createDecipheriv('aes-256-gcm', secret, Buffer.from(envelope.nonce, 'base64'));
   decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));

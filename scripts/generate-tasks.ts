@@ -59,7 +59,7 @@ const represents: Record<string, string> = {
   maestro: 'maestro',
   memory: 'sandbox-memory',
   plan: 'since contested plan-links sets store-round-trips',
-  post: 'workers work-load post work-fresh offer offer-recovery offer-load store-round-trips',
+  post: 'workers work-load post job-logs rerun-red work-fresh offer offer-recovery offer-load store-round-trips',
   postgres: 'postgres doctor replica',
   'process-signal': 'orphan interrupt host-workers',
   'process-table-linux': 'linux linux-unreaped',
@@ -76,7 +76,8 @@ const represents: Record<string, string> = {
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options': 'jobs sets offer offer-recovery',
   'run-process': 'interrupt jobs-interrupt orphan reap task-memory timeout',
-  'run-task': 'contested delivered fresh-run provider-wait strict-inputs offer offer-recovery',
+  'run-task':
+    'contested delivered job-logs rerun-red fresh-run provider-wait strict-inputs offer offer-recovery',
   run: 'contested fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips',
   sandbox: 'sandbox sandbox-cleanup sandbox-pool workspace-sandbox symlinked-links delivered',
   scan: 'imports import-types',

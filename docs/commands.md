@@ -117,7 +117,7 @@ A job claimed by any worker, including one on this host, leaves local admission 
 `waiting for job <id>: <task> on <host>`. It remains in the selection. The run polls without
 needing a free local core, counts each terminal green, red or incomplete once, and waits until
 all selected work is done. A red prints the same bounded encrypted tail as `post --wait`, with
-the same original-poster-only access and unavailable-tail explanations. No second result is
+the same access and unavailable-tail explanations. No second result is
 inserted for remote completion. A remote green needs a shared proof for the current selected
 key; an obsolete outcome causes local execution instead. Released or expired claims reenter
 ordinary local admission. Providers are retained only by local dependents; returning remote
@@ -1534,17 +1534,19 @@ result metadata. Reposting with a reason updates an unclaimed open job; a claime
 
 A red posted job, or an incomplete one with a retained task log, sends an encrypted tail. A job
 blocked by a provider sends one line naming the provider and how it failed, then that provider's tail.
-`post --wait` decrypts it only with the original posting state directory's private key and
-prints it directly under the finished line, without per-line indentation. The limit is 200
+`post --wait` prints it directly under the finished line, without per-line indentation.
+Every host registered in the shared store when the task fails can read it. When `run` or `post`
+refuses a task for a red whose log is not on this machine, it prints the newest failed job's tail
+under `log of the red from job <id> on <host>:`. A red from a run that posted no job has none. The limit is 200
 lines and 65,536 UTF-8 bytes including `[log tail cut]` and its newline and any display
 newline. An overlong line retains its suffix without splitting a UTF-8 character. Empty
 captures print `[empty task log]`. Green jobs send no tail; ordinary run results and SQLite
 never receive log text.
 
-First actual posting creates `job-logs/private.pem` in the state directory (mode 600,
-parent mode 700). Subsequent posts reuse it; losing it loses tail access. Another state
-directory gets `only the posting host can read this log tail`. Deduplication retains the
-original recipient, including a legacy job's absent key. Each tail has a fresh AES-256-GCM
+The first posting or `proof work` creates `job-logs/private.pem` in the state directory (mode 600,
+parent mode 700) and registers its public key in the store. Later ones reuse it; losing it loses
+access to earlier tails. A host registered after the failure gets `no log to show: this host was
+not registered when the task failed; ...`. A job posted without a key still has no tail. Each tail has a fresh AES-256-GCM
 secret and nonce, with its secret wrapped by RSA-3072 OAEP/SHA-256. Only ciphertext reaches
 Postgres. Every shared-store open deletes tail payloads older than seven days by database
 time and leaves the jobs. Local worker log retention is unchanged.
@@ -1555,7 +1557,8 @@ executed commit. The waiter instead names the worker host and retained path, sto
 plaintext metadata with the opt-out reason. Legacy jobs without a key, no retained capture,
 expired tails and three lapsed leases with no worker result all print explicit no-log
 reasons. Encryption does not sanitize output: a tail may carry sensitive test output to
-anyone with access to the posting host's private key or displayed output.
+anyone with access to a registered host's private key or displayed output, and anyone who can
+write to the store can register a key for later failures.
 
 Without `--wait`, successful posting exits 0. With it, post watches both newly posted and
 found-open jobs. Each completion prints once as

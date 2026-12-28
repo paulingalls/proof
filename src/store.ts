@@ -3,6 +3,7 @@ import { lookup, newestResult, type Proof } from './store-proof';
 export { lookup } from './store-proof';
 
 import { storeConfig } from './config';
+import { Jobs } from './jobs';
 import { postgres, UnreachableStore } from './postgres';
 import { sqlite } from './sqlite';
 import { initialize } from './store-schema';
@@ -127,6 +128,15 @@ export class Store {
       }
     }
     return local;
+  }
+
+  async newestRedJob(project: string, task: string, key: string) {
+    if (!this.remote || this.offline) return;
+    try {
+      return await new Jobs(this.remote).newestRed(project, task, key);
+    } catch (error) {
+      this.fallback(error);
+    }
   }
 
   async proofHistory(project: string, task: string) {

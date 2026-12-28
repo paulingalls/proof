@@ -84,6 +84,9 @@ export async function initializeJobs(query: Query) {
     "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'workers' AND column_name = 'no_room'",
   );
   if (!room.length) await query('ALTER TABLE workers ADD COLUMN no_room TEXT');
+  await query(
+    'CREATE TABLE IF NOT EXISTS log_readers (public_key TEXT PRIMARY KEY, host TEXT NOT NULL)',
+  );
   await query(`CREATE TABLE IF NOT EXISTS jobs (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     project TEXT NOT NULL, "commit" TEXT NOT NULL, task TEXT NOT NULL, key TEXT NOT NULL,
@@ -153,6 +156,32 @@ export class Jobs {
   private readonly query: Query;
   constructor(private readonly backend: Backend) {
     this.query = backend.query;
+  }
+
+  /** Failed jobs' log tails can be read with this key from now on. */
+  async addLogReader(host: string, publicKey: string) {
+    await this.query(
+      'INSERT INTO log_readers (public_key, host) VALUES (?, ?) ON CONFLICT DO NOTHING',
+      publicKey,
+      host,
+    );
+  }
+
+  async logReaders() {
+    const rows = await this.query<{ public_key: string }>('SELECT public_key FROM log_readers');
+    return rows.map((row) => row.public_key);
+  }
+
+  async newestRed(project: string, task: string, key: string) {
+    const [row] = await this.query<StoredJob>(
+      `SELECT ${columns} FROM jobs WHERE project = ? AND task = ? AND key IN (?, ?)
+       AND outcome = 'red' ORDER BY finished_at DESC LIMIT 1`,
+      project,
+      task,
+      key,
+      encode(key, 'fresh'),
+    );
+    return row && decodeJob(row);
   }
 
   async registerWorker(

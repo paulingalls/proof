@@ -316,6 +316,10 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     leases without a worker result report that no log reached the store and why. Anyone with access
     to the posting host's private key or displayed output can see what a test printed; encryption
     does not sanitize it.
+  - **Amendment, Paul, 2026-12-28:** the encrypted tail is readable by every machine connected to
+    the store, not only the poster: "yes, all my machines". Each posting or working host registers
+    its public key, and a tail's secret is wrapped for each key registered when the task fails. A
+    refusal for another machine's red prints that tail. Limits, expiry and `logs: local` stay.
   - **Amendment, Paul, 2026-12-27:** the seconds a task waited for the host's core budget are permitted result metadata (`held_seconds`): from its first refused claim to its admission, summed over reacquisitions. Older and manually recorded rows carry none.
   - **Amendment, Paul, 2026-12-26:** per-attempt CPU seconds are permitted result metadata,
     paired with that attempt's wall seconds. CPU includes waited descendants. Historical

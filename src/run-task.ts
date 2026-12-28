@@ -11,6 +11,7 @@ import {
   type Since,
   STAGED_SUFFIX,
 } from './plan';
+import { printRefusingLog } from './post';
 import { providerMismatch } from './provider-inputs';
 import type { Providers } from './providers';
 import { runAttempt } from './run-attempt';
@@ -188,6 +189,7 @@ export async function runTask(
     const decisionKey = 'key' in decision ? decision.key : undefined;
     if (decision.state === 'REFUSED') {
       summary.push(renderDecision(decision));
+      await printRefusingLog(store, project, decision);
       fail();
       return { outcome: 'refused', notRecorded: false, key: decisionKey };
     }

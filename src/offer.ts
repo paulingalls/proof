@@ -3,7 +3,7 @@ import { storeConfig } from './config';
 import { taskPrices } from './core-budget';
 import { heldClaims } from './held-claims';
 import { maximumLoad } from './host-load';
-import { postingPublicKey } from './job-logs';
+import { logPublicKey } from './job-logs';
 import { type Job, type JobKind, Jobs } from './jobs';
 import { key } from './key';
 import { offerLoad } from './offer-load';
@@ -70,12 +70,13 @@ export async function prepareOffer(
         identity: view.generatedIdentity,
         files: view.generated,
       });
+    await jobs.addLogReader(hostname(), logPublicKey());
     posted = await jobs.post(
       view.project,
       commit,
       hostname(),
       eligible.map((task) => ({ ...task, price: prices.get(task.task) })),
-      postingPublicKey(),
+      logPublicKey(),
       kind,
       view.generatedIdentity,
     );
