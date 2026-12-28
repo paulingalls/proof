@@ -69,7 +69,7 @@ const represents: Record<string, string> = {
   record: 'contested',
   rekey: 'rekey',
   'run-admission':
-    'admission core-budget-lock core-budget-turns lanes provider-wait work-room offer offer-recovery',
+    'admission core-budget-lock core-budget-turns lanes provider-wait work-room work-load offer offer-recovery',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options': 'jobs sets offer offer-recovery',
   'run-process': 'interrupt jobs-interrupt orphan reap task-memory timeout',

@@ -138,6 +138,29 @@ test('load never holds the host’s own runs', async () => {
   expect(offered.out).not.toContain('no room');
 });
 
+test('a worker takes nothing, its own host’s jobs included, while another run’s solo task runs', async () => {
+  const control = directory();
+  const f = await setup(postgres, {
+    first: task(gated(control, 'first'), { lane: 'solo', platforms: undefined }),
+    second: task(gated(control, 'second'), { lane: 'solo', platforms: undefined }),
+    a: task(`echo hit >> '${control}/a'`),
+  });
+  const env = { ...f.env, PROOF_STATE_DIR: f.workerEnv.PROOF_STATE_DIR };
+  const run = launch(f.poster, ['run', '--tasks', 'first', 'second'], env);
+  await waitFor(async () => existsSync(join(control, 'first')));
+  expect(f.post('--tasks', 'a').code).toBe(0);
+  const worker = launch(f.worker, ['work'], f.workerEnv);
+  await waitFor(async () => lines(worker.out()).length === 1);
+  expect(lines(worker.out())).toEqual(['work: no room; a solo task is running on this host']);
+  writeFileSync(join(control, 'release-first'), '');
+  await waitFor(async () => existsSync(join(control, 'second')));
+  await Bun.sleep(700);
+  expect(existsSync(join(control, 'a'))).toBe(false);
+  writeFileSync(join(control, 'release-second'), '');
+  await waitFor(async () => existsSync(join(control, 'a')));
+  expect((await run.done).code).toBe(0);
+});
+
 test('an invalid maximum stops the worker before it claims', async () => {
   const f = await setup(postgres);
   expect(f.post().code).toBe(0);

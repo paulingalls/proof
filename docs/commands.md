@@ -188,6 +188,12 @@ already runs continue, and the open job stays available to other hosts. It print
 `work: no room; load <n> on <C> CPUs; maximum <m> per CPU`, repeated about once a minute.
 After five minutes without room it claims one job anyway, so a job no other host can run
 still finishes. The load lags behind tasks that just started; the core budget covers them.
+
+While another run on the host sharing its state directory has a `solo` task running, or more to
+come after one, a worker claims nothing, its own host's jobs included, and prints
+`work: no room; a solo task is running on this host` about once a minute. Jobs it already runs
+finish, and other runs are not held.
+
 A hold prints `core budget: holding <task>; price <p> cores; claimed <c> of <capacity> cores`,
 with the held task's full price (including needed providers) and claimed cores to one decimal.
 When earlier waiters block admission it appends `; behind <n> earlier runs`. A persistent hold repeats about once a minute with
