@@ -25,7 +25,7 @@ export function containerLimit() {
   }
   if (process.platform === 'linux') return Number.POSITIVE_INFINITY;
   const result = Bun.spawnSync(['docker', 'info', '--format', '{{.MemTotal}}'], {
-    timeout: 30_000,
+    timeout: 10_000,
     stderr: 'pipe',
   });
   const bytes = Number(result.stdout.toString().trim());
@@ -39,6 +39,7 @@ export function containerLimit() {
 /**
  * Holds a run until the containers it will need fit beside those other runs reserved. A run reserves
  * all of them before its first: two runs that each held half would wait for each other forever.
+ * The line is of runs, so it is not in the core budget's ledger, whose line is of tasks.
  */
 export class ContainerMemory {
   private db: Database | undefined;
@@ -50,6 +51,7 @@ export class ContainerMemory {
   private largest = 0;
   private reserved = 0;
   private inLine = false;
+  private unknownUntil = -Infinity;
   private readonly checkedAt = new Map<string, number>();
   private reportedAt = -Infinity;
 
@@ -100,7 +102,18 @@ export class ContainerMemory {
   admit(id: string, others: { waiting: string[]; active: string[] }) {
     if (!this.declares(id)) return true;
     const own = this.task(id).containerGb ?? 0;
-    this.limit ??= containerLimit();
+    if (this.limit === undefined) {
+      if (performance.now() < this.unknownUntil) return false;
+      try {
+        this.limit = containerLimit();
+      } catch (error) {
+        if (!this.worker) throw error;
+        // Thrown, it would end the worker, whose restart would take the same job.
+        console.log(`container memory: leaving ${id}; ${(error as Error).message}`);
+        this.unknownUntil = performance.now() + 60_000;
+        return false;
+      }
+    }
     if (this.limit === Number.POSITIVE_INFINITY) return true;
     const before = { providers: new Map(this.providers), largest: this.largest };
     if (this.worker) this.include([...others.active, id]);

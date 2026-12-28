@@ -2,10 +2,17 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Provider, Task } from '../src/declarations';
-import { command, launch, share } from './support/budget';
+import { cleanupGroup, command, launch, share } from './support/budget';
 import { fixture, stop, task, until } from './support/jobs';
 import { Postgres, waitFor } from './support/postgres';
-import { directory, gated, launch as launchWork, task as posted, setup } from './support/work';
+import {
+  directory,
+  gated,
+  launch as launchWork,
+  loaded,
+  task as posted,
+  setup,
+} from './support/work';
 
 type Run = ReturnType<typeof launch>;
 type Fixture = ReturnType<typeof fixture>;
@@ -22,7 +29,8 @@ function host(a: Fixture, b: Fixture) {
 }
 async function finish(f: Fixture, run: Run | undefined, ...ids: string[]) {
   for (const id of ids) f.mark(`release-${id}`);
-  if (run) await stop(run.child);
+  // A killed child has a signal and never an exit code, which `stop` waits for.
+  if (run && run.child.signalCode === null) await stop(run.child);
 }
 
 test('a run waits, before its first provider, until another run’s containers have stopped', async () => {
@@ -81,7 +89,10 @@ test('runs that each need two providers never hold half of them', async () => {
 });
 
 test('a run larger than the limit runs alone, first come first served', async () => {
-  const a = fixture({ big: own(command('big'), 7, ['p']) }, { p: provider(7) });
+  const a = fixture(
+    { big: own(`echo $$ > scratch/pid; ${command('big')}`, 7, ['p']) },
+    { p: provider(7) },
+  );
   const b = fixture({ small: own(command('small'), 1) });
   host(a, b);
   const first = launch(a, a.env);
@@ -99,6 +110,8 @@ test('a run larger than the limit runs alone, first come first served', async ()
     await second.green();
   } finally {
     await finish(a, first, 'big');
+    // The killed run's task outlives it.
+    if (a.has('pid')) cleanupGroup(Number(a.read('pid')));
     await finish(b, second, 'small');
   }
 });
@@ -186,4 +199,35 @@ test('a worker leaves a job whose containers do not fit and takes one that does'
     writeFileSync(join(control, 'release-big'), '');
     await finish(holder, running, 'held');
   }
+});
+
+test('a worker without load room, or without Docker, holds no memory from a run', async () => {
+  const load = loaded();
+  const bin = directory();
+  writeFileSync(join(bin, 'docker'), '#!/bin/sh\necho stopped >&2; exit 1\n', { mode: 0o755 });
+  const f = await setup(postgres, { job: posted('true', { 'container-gb': 20 }) });
+  expect(f.post().code).toBe(0);
+  await f.sql`UPDATE jobs SET poster_host = 'elsewhere'`;
+  load.set(9);
+  const env = { ...f.workerEnv, PROOF_CPUS: '8', PROOF_CONTAINER_GB: '10' };
+  const busy = launchWork(f.worker, ['work'], { ...env, ...load.env });
+  await waitFor(async () => busy.out().includes('work: no room; load'));
+  const run = fixture({ mine: own('true', 1) });
+  Object.assign(run.env, { PROOF_STATE_DIR: env.PROOF_STATE_DIR, PROOF_CONTAINER_GB: '10' });
+  const green = run.run();
+  expect(green.code).toBe(0);
+  expect(green.out).not.toContain('container memory:');
+  busy.child.kill('SIGTERM');
+  await busy.done;
+  if (process.platform === 'linux') return;
+  const stopped = launchWork(f.worker, ['work'], {
+    ...env,
+    PROOF_CONTAINER_GB: undefined,
+    PATH: `${bin}:${process.env.PATH}`,
+  });
+  await waitFor(async () => stopped.out().includes('container memory: leaving job;'));
+  await Bun.sleep(500);
+  expect(stopped.child.exitCode).toBeNull();
+  expect(stopped.out().match(/leaving job/g)).toHaveLength(1);
+  expect(await f.sql`SELECT claim_host FROM jobs`).toEqual([{ claim_host: null }]);
 });

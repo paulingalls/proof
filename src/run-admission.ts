@@ -139,26 +139,34 @@ export async function dispatch({
         if (next < 0) break;
         const candidate = pending[next] as (typeof pending)[number];
         const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
-        if (
-          !proven &&
-          !processes.cancelled &&
-          !containers.admit(candidate.id, {
-            waiting: pending
-              .map(({ id }) => id)
-              .filter((id) => preview.get(id)?.startsWith('RUN ')),
-            active: [...active.values()].map(({ id }) => id),
-          })
-        ) {
-          gated = true;
-          excluded.add(candidate.id);
-          // The run holding the memory may be waiting for this host's solo turn.
-          if (!active.size) budget.solo(false);
-          // Memory kept for jobs that cannot start would hold up the run they wait for.
-          if (source?.worker && !active.size && containers.holding) {
-            for (const { id } of pending.splice(0)) dropped(id);
-            break;
+        if (!proven && !processes.cancelled) {
+          // Asked before memory is reserved: load can hold an idle worker for minutes.
+          const soloElsewhere = source?.worker === true && budget.soloElsewhere();
+          const room = !soloElsewhere && !(source?.worker && source.room?.(candidate.id) === false);
+          if (soloElsewhere && performance.now() - soloReportedAt >= 60_000) {
+            console.log('work: no room; a solo task is running on this host');
+            soloReportedAt = performance.now();
           }
-          continue;
+          if (
+            !room ||
+            !containers.admit(candidate.id, {
+              waiting: pending
+                .map(({ id }) => id)
+                .filter((id) => preview.get(id)?.startsWith('RUN ')),
+              active: [...active.values()].map(({ id }) => id),
+            })
+          ) {
+            gated = true;
+            excluded.add(candidate.id);
+            // The run holding the memory may be waiting for this host's solo turn.
+            if (!active.size) budget.solo(false);
+            // Memory kept for jobs that cannot start would hold up the run they wait for.
+            if (source?.worker && !active.size && containers.holding) {
+              for (const { id } of pending.splice(0)) dropped(id);
+              break;
+            }
+            continue;
+          }
         }
         if (source && (source.worker || source.posted?.(candidate.id))) {
           const needs = view().tasks.get(candidate.id)?.needs ?? [];
@@ -224,20 +232,7 @@ export async function dispatch({
             continue;
           }
         }
-        if (
-          !proven &&
-          !processes.cancelled &&
-          ((source?.worker && (budget.soloElsewhere() || source.room?.(candidate.id) === false)) ||
-            !budget.claim(candidate.id))
-        ) {
-          if (
-            source?.worker &&
-            budget.soloElsewhere() &&
-            performance.now() - soloReportedAt >= 60_000
-          ) {
-            console.log('work: no room; a solo task is running on this host');
-            soloReportedAt = performance.now();
-          }
+        if (!proven && !processes.cancelled && !budget.claim(candidate.id)) {
           gated = true;
           excluded.add(candidate.id);
           continue;
