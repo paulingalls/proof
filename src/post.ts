@@ -10,7 +10,7 @@ import { shareGenerated } from './shared-generation';
 import { Store } from './store';
 
 export const postUsage =
-  'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--fresh | --rerun-red <reason>]';
+  'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--priority normal|background] [--fresh | --rerun-red <reason>]';
 
 export function matchingWorkers(workers: Worker[], kind: JobKind, platforms: string[]) {
   return workers.filter(
@@ -19,7 +19,15 @@ export function matchingWorkers(workers: Worker[], kind: JobKind, platforms: str
 }
 
 export async function post(args: string[]) {
-  if (args.includes('--priority')) throw new Error(priorityUsage);
+  const at = args.indexOf('--priority');
+  let priority: 'normal' | 'background' = 'normal';
+  if (at >= 0) {
+    const value = args[at + 1];
+    if (args.lastIndexOf('--priority') !== at || (value !== 'normal' && value !== 'background'))
+      throw new Error(priorityUsage);
+    priority = value;
+    args = args.toSpliced(at, 2);
+  }
   const fresh = args.includes('--fresh');
   if (args.filter((arg) => arg === '--fresh').length > 1 || (fresh && args.includes('--rerun-red')))
     throw new Error(postUsage);
@@ -127,7 +135,11 @@ export async function post(args: string[]) {
       document.project,
       commit,
       hostname(),
-      eligible.map((candidate) => ({ ...candidate, ...needs.get(candidate.task) })),
+      eligible.map((candidate) => ({
+        ...candidate,
+        ...needs.get(candidate.task),
+        class: priority,
+      })),
       logPublicKey(),
       kind,
       document.generatedIdentity,

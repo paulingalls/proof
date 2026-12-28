@@ -20,6 +20,7 @@ export async function prepareOffer(
   refresh: () => ReturnType<typeof currentTree>,
   cancelled: () => boolean,
   fresh: boolean,
+  priority: 'normal' | 'background',
 ) {
   const kind: JobKind = fresh ? 'fresh' : 'ordinary';
   const { commit, problem } = postingHead();
@@ -72,7 +73,7 @@ export async function prepareOffer(
       view.project,
       commit,
       hostname(),
-      eligible.map((task) => ({ ...task, ...needs.get(task.task) })),
+      eligible.map((task) => ({ ...task, ...needs.get(task.task), class: priority })),
       logPublicKey(),
       kind,
       view.generatedIdentity,

@@ -280,6 +280,15 @@ export class Jobs {
       declared,
     );
     job = moved ?? job;
+    if (needs.class === 'normal') {
+      const [promoted] = await query<StoredJob>(
+        `UPDATE jobs SET class = 'normal' WHERE id = ? AND outcome IS NULL
+         AND class = 'background' AND claim_host IS NULL AND claim_token IS NULL
+         RETURNING ${columns}`,
+        job.id,
+      );
+      job = promoted ?? job;
+    }
     if (rerunReason !== undefined) {
       if (job.claim_host || job.claim_token)
         return { job: decodeJob(job), created: false, reasonApplied: false };

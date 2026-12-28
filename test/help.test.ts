@@ -21,7 +21,7 @@ afterAll(() => {
 
 const usages: Record<string, string> = {
   check: 'usage: proof check <cases.yaml>',
-  post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--fresh | --rerun-red <reason>]',
+  post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--priority normal|background] [--fresh | --rerun-red <reason>]',
   work: 'usage: proof work [--once] [--fresh] [--priority normal|background]',
   host: 'usage: proof host',
   plan: 'usage: proof plan [--since <ref>] [--set <name>] [--json]',
@@ -100,18 +100,14 @@ for (const args of [
   ...['1', 'urgent'].map((value) => ['run', '--priority', value]),
   ['run', '--priority', 'immediate', '--offer'],
   ['run', '--offer', '--priority', 'immediate'],
-  ['run', '--priority', 'background', '--offer'],
-  ['run', '--offer', '--priority', 'background'],
-  ['post', '--priority', 'background'],
   ['post', '--priority', 'immediate'],
-  ['post', '--tasks', 'a', '--priority', 'normal'],
 ]) {
   test(`priority error before task work: ${args.join(' ')}`, () => {
     const result = repo.cli(args);
     expect(result.code).toBe(2);
     expect(result.out).toBe('');
     expect(result.err).toBe(
-      'proof: priority applies to local run: --priority immediate|normal|background\n',
+      'proof: --priority: run accepts immediate|normal|background; post and offer accept normal|background\n',
     );
   });
 }
