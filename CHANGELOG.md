@@ -8,6 +8,9 @@
 - `run --priority immediate|normal` selects local admission explicitly; `--staged --priority normal`
   restores ordinary turns. Immediate runs name their class on the first line. Immediate with
   `--offer`, and priority on `post`, are refused; workers and plain runs retain normal admission.
+- On Linux a task's own `container-gb` is added to the memory it claims, because its recorded
+  peak leaves containers out. A provider's number is still not charged there: its running
+  containers lower the free memory that every start checks.
 
 ## 0.69.0
 
