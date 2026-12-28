@@ -19,12 +19,12 @@ tasks:
     run: bun run lint
     inputs: [$code, biome.json, .gitignore]
     links: [node_modules]
-    sets: [commit, push]
+    sets: [commit, merge]
   typecheck:
     run: bun run typecheck
     inputs: [$code]
     links: [node_modules]
-    sets: [commit, push]
+    sets: [commit, merge]
   test-fast:
     run: bun run test-fast
     inputs:
@@ -37,7 +37,7 @@ tasks:
       - package.json
       - tsconfig.json
       - proof.yaml
-    sets: [commit, push]
+    sets: [commit, merge]
   test-linux:
     run: bun run test-linux
     inputs:
@@ -53,5 +53,5 @@ tasks:
       - test/support/repo.ts
       - scripts/test-linux
       - package.json
-    sets: [push]
+    sets: [merge]
 coverage: [src/**, scripts/**, test/**]
