@@ -178,8 +178,8 @@ export class Postgres {
   private remove() {
     if (!this.id) return;
     if (this.verify()) {
-      const result = Bun.spawnSync(['docker', 'rm', '-f', '-v', this.id], { timeout: 20_000 });
-      if (result.exitCode !== 0 && this.inspect())
+      const result = Bun.spawnSync(['docker', 'rm', '-f', '-v', this.id], { timeout: 10_000 });
+      if (result.exitCode !== 0 && !this.released())
         throw new Error(`docker rm: ${result.stderr.toString()}`);
     }
     if (this.volume) {
@@ -203,8 +203,17 @@ export class Postgres {
     throw new Error(`docker volume inspect: ${result.stderr.toString()}`);
   }
 
+  // Clearing the build cache blocks every removal on the host for minutes; Docker still
+  // finishes one it has accepted, and the container is already stopped.
+  private released() {
+    const left = this.inspect();
+    if (left?.State.Status !== 'removing') return !left;
+    console.error(`docker has not finished removing container ${left.Name.slice(1)}`);
+    return true;
+  }
+
   assertAbsent() {
-    if (this.id && this.inspect()) throw new Error(`container remains: ${this.id}`);
+    if (this.id && !this.released()) throw new Error(`container remains: ${this.id}`);
     if (this.volume && this.inspectVolume()) throw new Error(`volume remains: ${this.volume}`);
   }
 
