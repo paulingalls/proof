@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.64.2
+
+- A worker told to stop returns the job it was running to the queue, so another host can take it.
+  It used to finish that job as incomplete, which failed the waiting post.
+
 ## 0.64.1
 
 - A worker keeps one copy of a commit's declarations instead of two, and stores each repeated path
