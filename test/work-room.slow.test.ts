@@ -414,7 +414,7 @@ test('mixed job classes share one provider and keep its container reservation', 
   const f = await setup(
     postgres,
     {
-      background: task(gated(control, 'background'), { needs: ['p'] }),
+      background: task(gated(control, 'background'), { needs: ['p'], lane: 'solo' }),
       normal: task(gated(control, 'normal'), { needs: ['p'] }),
     },
     {

@@ -93,7 +93,10 @@ const busy = (error: unknown) =>
 export const backgroundPromotionMs = 600_000;
 
 export function jobPriority(job: { class: 'normal' | 'background' | null; posted_at: string }) {
-  return job.class === 'background' ? 'background' : 'normal';
+  return job.class === 'background' &&
+    Date.now() - Date.parse(job.posted_at) < backgroundPromotionMs
+    ? 'background'
+    : 'normal';
 }
 
 export type RunPriority = 'immediate' | 'normal' | 'background';
