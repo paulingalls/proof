@@ -430,8 +430,7 @@ Background jobs rank as normal ten minutes after `posted_at`. NULL class runs as
 NULL needs stay unknown. Older workers ignore the extra columns.
 Older writers omit these fields. Version 0.52 workers count NULL price as one core;
 current workers use posted estimates for placement, while admission uses current run history
-and provider costs. On macOS the posted peak conservatively includes the task's own
-container GB, which ordinary core admission adds only on Linux.
+and provider costs.
 Reposting retains the original needs and commit even when history has changed.
 
 `post` uses the shared store directly and refuses missing/excluded configuration or failed

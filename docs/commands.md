@@ -1634,8 +1634,8 @@ oldest eligible job in the preferred class; its full eligible list shares provid
 Posted core, peak-memory and container needs guide placement using the resource owners'
 pruned snapshots, including overload. NULL dimensions are unconstrained. An empty core ledger
 admits one oversized task; oversized container demand clamps to the existing limit and waits
-for exclusive capacity. Published `no_room` is diagnostic only. On macOS the posted peak
-conservatively includes the task's own container GB, which core admission adds only on Linux.
+for exclusive capacity. Published `no_room` is diagnostic only. See the
+[posted needs definition](store.md#shared-job-registry) for the stored memory figures and accepting-host calculation.
 After preparation each task reserves room using current history and provider costs, then
 atomically claims its own job under the project lock. Capacity uses `PROOF_CPUS` or the
 ordinary host default; posted estimates never size the actual reservation.
