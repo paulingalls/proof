@@ -93,6 +93,7 @@ Task fields:
   artifacts: sandbox-relative file globs retained beside red/incomplete logs; never enter keys.
   carry: boolean opt-in to rekey across input declaration changes; does not enter keys.
   platforms: nonempty list of darwin/linux without repeats; scheduling only, never enters keys.
+  logs: optional local; disables posted-job tails; does not enter keys.
   needs: list of provider names; sets: list of task selection groups.
   lane: declared lane name, or reserved solo (no root declaration needed).
   dimensions: list of root dimension names; keyed: file patterns restoring key contribution.
@@ -125,7 +126,7 @@ Configuration environment:
     First line is the URL; optional remaining project names restrict sharing.
     Without a URL, proof uses the local SQLite store only.
   PROOF_STATE_DIR: state directory; otherwise XDG_STATE_HOME/proof,
-    otherwise HOME/.local/state/proof. Contains proof.db, core-budget.db, retained logs and generate-events.jsonl.
+    otherwise HOME/.local/state/proof. Contains proof.db, core-budget.db, retained logs, job-logs/private.pem (owner-only posting identity) and generate-events.jsonl.
     Deleting generate-events.jsonl resets local generation figures.
   HOME: fallback base for configuration and state paths.
   PROOF_CPUS: shared core budget capacity; positive safe integer, default os.availableParallelism().
