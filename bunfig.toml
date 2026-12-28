@@ -1,0 +1,3 @@
+[test]
+# Refuses a test run that is not a proof task. See the file for why.
+preload = ["./test/support/require-proof.ts"]
