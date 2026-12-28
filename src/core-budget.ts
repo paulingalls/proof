@@ -50,6 +50,19 @@ export function taskPrices(
   return prices;
 }
 
+/** The recorded peak misses what a provider runs outside the task's process tree, as cores do.
+ * Null when nothing is known of the task. */
+export function hostPeak(
+  rows: Parameters<typeof memory>[0],
+  task: Task,
+  providers: Map<string, Provider>,
+) {
+  const peak = memory(rows);
+  let declared = 0;
+  for (const name of new Set(task.needs)) declared += providers.get(name)?.memoryGb ?? 0;
+  return peak === null && !declared ? null : (peak ?? 0) + declared;
+}
+
 export type CoreUsage = {
   count: number;
   claimed: number;
@@ -171,7 +184,7 @@ export class CoreBudget {
     for (const [id, task] of tasks)
       this.memories.set(
         id,
-        taskMemory(memory(results.get(id) ?? []), task.containerGb ?? null) ?? 0,
+        taskMemory(hostPeak(results.get(id) ?? [], task, providers), task.containerGb ?? null) ?? 0,
       );
     this.prices = taskPrices(rows, tasks, providers);
   }

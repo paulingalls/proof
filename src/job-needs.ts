@@ -1,14 +1,14 @@
 import { containerNeed } from './container-memory';
-import { taskPrices } from './core-budget';
+import { hostPeak, taskPrices } from './core-budget';
 import type { Provider, Task } from './declarations';
 import { localDay, type Store } from './store';
-import { median, memory } from './timing';
+import { median } from './timing';
 
 export type JobNeeds = {
   price?: number;
   class?: 'normal' | 'background';
   expected_seconds?: number | null;
-  /** The measured peak alone: each accepting host adds what the task's containers cost it. */
+  /** The measured peak and its providers' `memory-gb`: each accepting host adds the task's containers. */
   peak_gb?: number | null;
   task_container_gb?: number | null;
   container_gb?: number | null;
@@ -35,7 +35,7 @@ export async function jobNeeds(
         {
           price: prices.get(id),
           expected_seconds: median(rows),
-          peak_gb: memory(rows),
+          peak_gb: hostPeak(rows, task, providers),
           task_container_gb: task.containerGb ?? null,
           container_gb: containerNeed(task, providers) ?? null,
         },

@@ -215,7 +215,9 @@ The budget also counts memory: a task claims the highest `peak_gb` of its last t
 of all it has when fewer, zero without history. A task made smaller claims less after ten greens, and
 one unusually large green raises the claim for as long. The task waits while the claims would exceed three quarters of the host's memory or
 `PROOF_MEMORY_GB` (a positive decimal number, else exit 2). The rest is for the system and for
-containers, which no task's peak includes. A hold for memory appends
+containers, which no task's peak includes. Every needed provider's `memory-gb` (optional, a positive
+finite number, never in a key) adds to that peak once, as `cores` adds to the price; a posted job's
+`peak_gb` includes it. A hold for memory appends
 `; needs <n> GB with <m> of <M> GB claimed`. A task needing more than that runs alone.
 On Linux the peak must also fit in what the kernel reports available, less a sixteenth of the
 host's memory, so containers and other programs count; the hold then ends ` and <f> GB free`.

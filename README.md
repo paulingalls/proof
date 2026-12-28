@@ -589,6 +589,12 @@ and idle time between tasks are not counted; no claim belongs to a provider. Wit
 the provider adds no cost. Adding or changing it preserves proof keys, except when a task
 selects the changed declaration bytes (for example, `proof.yaml`) as input.
 
+Optional `memory-gb` does the same for memory: a positive number of binary GB that each task needing
+this provider adds to its recorded peak, here and on a worker that takes its job. Declare both for
+anything a task uses that runs outside its own process tree. A phone simulator is the usual case:
+macOS starts its processes, not the task, so proof records almost nothing for them. Measure one while
+a test runs, its start included. Containers go in `container-gb` instead.
+
 Optional `container-gb` declares the most memory, in binary GB, that one instance's containers
 use at once, image builds included. A task declares it for containers it starts itself; it adds to its
 providers' numbers. Fractions are fine, and it never changes a proof key by itself. Where Docker

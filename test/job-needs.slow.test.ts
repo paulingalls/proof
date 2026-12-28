@@ -76,7 +76,7 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
     },
     {
       providers: {
-        p: { start: 'true', cores: 2, 'container-gb': 3 },
+        p: { start: 'true', cores: 2, 'memory-gb': 2.5, 'container-gb': 3 },
         q: { start: 'true', 'container-gb': 4 },
       },
     },
@@ -101,7 +101,7 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
     price: 3,
     class: 'normal',
     expected_seconds: 4,
-    peak_gb: 3,
+    peak_gb: 5.5,
     task_container_gb: 2,
     container_gb: 9,
     project: 'post',
@@ -152,7 +152,7 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
     commit: rows[0].commit,
     price: 3,
     expected_seconds: 4,
-    peak_gb: 3,
+    peak_gb: 5.5,
     container_gb: 9,
   });
   await sql`UPDATE workers SET platform = 'darwin', claimed = capacity WHERE project = 'post'`;

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Provider } from '../src/declarations';
 import { claims, command, hold, launch, seed, share } from './support/budget';
 import { fixture, stop, task, until, wait } from './support/jobs';
 
@@ -9,32 +10,52 @@ function declare(f: ReturnType<typeof fixture>, providers: Record<string, unknow
   f.repo.commit({ 'proof.yaml': JSON.stringify({ ...root, providers, lanes }) });
 }
 
-test('provider cores accepts positive fractions and refuses invalid costs naming the provider', () => {
+test('provider cores and memory-gb accept positive fractions and refuse invalid costs naming the provider', () => {
   const f = fixture({ a: task('true', ['device']) });
-  declare(f, { device: { start: 'true', cores: 0.25 } });
+  declare(f, { device: { start: 'true', cores: 0.25, 'memory-gb': 0.5 } });
   expect(f.run().code).toBe(0);
-  for (const cores of [0, -1, '2', null, true]) {
-    declare(f, { device: { start: 'true', cores } });
+  const refused = (message: string) => {
     const result = f.repo.cli(['plan'], f.env);
     expect(result.code).toBe(2);
     expect(result.err).toContain("provider 'device'");
-    expect(result.err).toContain('cores: expected a positive finite number');
-  }
-  for (const cores of ['.inf', '-.inf', '.nan']) {
-    f.repo.commit({
-      'proof.yaml': `version: 1\nproject: jobs\nproviders:\n  device:\n    start: 'true'\n    cores: ${cores}\ntasks: {}\n`,
-    });
-    const result = f.repo.cli(['plan'], f.env);
-    expect(result.code).toBe(2);
-    expect(result.err).toContain("provider 'device'");
-    expect(result.err).toContain('cores: expected a positive finite number');
+    expect(result.err).toContain(message);
+  };
+  for (const field of ['cores', 'memory-gb']) {
+    for (const cost of [0, -1, '2', null, true]) {
+      declare(f, { device: { start: 'true', [field]: cost } });
+      refused(`${field}: expected a positive finite number`);
+    }
+    for (const cost of ['.inf', '-.inf', '.nan']) {
+      f.repo.commit({
+        'proof.yaml': `version: 1\nproject: jobs\nproviders:\n  device:\n    start: 'true'\n    ${field}: ${cost}\ntasks: {}\n`,
+      });
+      refused(`${field}: expected a positive finite number`);
+    }
   }
   declare(f, { device: { start: 'true', unknown: 2 } });
-  const result = f.repo.cli(['plan'], f.env);
-  expect(result.code).toBe(2);
-  expect(result.err).toContain("provider 'device'");
-  expect(result.err).toContain('unknown');
+  refused('unknown');
 });
+
+test('provider memory-gb counts in each dependent task’s claim on the host', async () => {
+  const f = fixture(
+    { a: task(command('a'), ['device']), b: task(command('b'), ['device']) },
+    { device: { start: 'true', cores: 1, 'memory-gb': 3 } as Provider },
+  );
+  const run = launch(f, { ...f.env, PROOF_CPUS: '8', PROOF_MEMORY_GB: '5' }, '--jobs', '2');
+  try {
+    await until(() => f.has('a'));
+    await until(() => run.text().includes('; needs 3.0 GB with 3.0 of 5.0 GB claimed'));
+    expect(f.has('b')).toBe(false);
+    f.mark('release-a');
+    await until(() => f.has('b'));
+    f.mark('release-b');
+    await run.green();
+  } finally {
+    f.mark('release-a');
+    f.mark('release-b');
+    await stop(run.child);
+  }
+}, 20000);
 
 test('startup releases cores and final RUN reserves the full provider price', async () => {
   const f = fixture(
@@ -210,7 +231,7 @@ for (const base of [undefined, 2]) {
   }, 20000);
 }
 
-test('adding and changing provider cores preserves proof except for selected declaration bytes', () => {
+test('adding and changing provider cores and memory-gb preserves proof except for selected declaration bytes', () => {
   const f = fixture(
     { a: task('true', ['device']), yaml: { ...task('true', ['device']), inputs: ['proof.yaml'] } },
     { device: { start: 'true' } },
@@ -224,7 +245,7 @@ test('adding and changing provider cores preserves proof except for selected dec
   const before = plan();
   expect(before.map((row) => row.state)).toEqual(['PROVEN', 'PROVEN']);
   for (const cores of [0.5, 2]) {
-    declare(f, { device: { start: 'true', cores } });
+    declare(f, { device: { start: 'true', cores, 'memory-gb': cores } });
     const after = plan();
     expect(after[0]?.key).toBe(before[0]?.key);
     expect(after[0]?.state).toBe('PROVEN');
