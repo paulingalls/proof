@@ -59,7 +59,6 @@ export async function dispatch({
 }) {
   const { active, jobs, notify } = admissions;
   const jobCount = () => admissions.count();
-  let claiming = true;
   let starting: Promise<void> | undefined;
   while (pending.length || active.size || starting) {
     admissions.listen();
@@ -72,7 +71,7 @@ export async function dispatch({
     }
     // This run's store never reconnects, so a job claimed now could not publish. The source
     // lists what is left again for a run with a new connection.
-    if (source && (!claiming || offline())) for (const { id } of pending.splice(0)) dropped(id);
+    if (source && offline()) for (const { id } of pending.splice(0)) dropped(id);
     let gated = false;
     const excluded = new Set<string>();
     try {
@@ -165,7 +164,6 @@ export async function dispatch({
               console.error(`claim unavailable; this run claims no more jobs: ${claim.message}`);
               budget.release(entry.id);
               active.delete(entry.index);
-              claiming = false;
               for (const { id } of pending.splice(0)) dropped(id);
               break;
             }
