@@ -46,23 +46,31 @@ export function resolveUnkeyed(
   const superPaths = new Set(superPatterns.flatMap((pattern) => matches(pattern, 'super-only')));
   for (const path of superPaths)
     if (omitted.has(path)) throw new Error(`${context} super-only: '${path}' is also unkeyed`);
-  const covered = new Set<string>();
+  const representatives: { task: Task; keyed: Set<string> }[] = [];
   for (const [id, task] of tasks) {
     const keyed = new Set(
       (task.keyed ?? []).flatMap((pattern) => matches(pattern, `task '${id}' keyed`)),
     );
-    const received = keyed.size ? selection(task, tree, dirty) : new Set<string>();
     for (const path of keyed) {
       if (superPaths.has(path))
         throw new Error(`${context} task '${id}' keyed: '${path}' is super-only`);
       if (!omitted.has(path))
         throw new Error(`${context} task '${id}' keyed: '${path}' is outside unkeyed`);
-      if (received.has(path)) covered.add(path);
     }
+    representatives.push({ task, keyed });
     task.unkeyed = {
       has: (path) => (omitted.has(path) || superPaths.has(path)) && !keyed.has(path),
     };
     task.superOnly = superPaths;
+  }
+  // Selecting a task's inputs is most of a large plan, so the longest lists go first and a task
+  // whose paths are all covered is not selected.
+  const covered = new Set<string>();
+  for (const { task, keyed } of representatives.sort((a, b) => b.keyed.size - a.keyed.size)) {
+    const open = [...keyed].filter((path) => !covered.has(path));
+    if (!open.length) continue;
+    const received = selection(task, tree, dirty);
+    for (const path of open) if (received.has(path)) covered.add(path);
   }
   for (const path of omitted)
     if (!covered.has(path))
