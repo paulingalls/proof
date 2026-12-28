@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.73.0
+
+- A provider may declare `memory-gb`, the memory it uses outside its tasks' process trees. Each task
+  that needs it claims that much more, and its posted job says so. Phone simulators run under the
+  system, so proof recorded almost none of their memory or CPU; declare both `cores` and `memory-gb`.
+
 ## 0.72.1
 
 - A laned task's shared provider no longer starts while that task is held for cores or memory.

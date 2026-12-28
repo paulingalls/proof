@@ -20,6 +20,7 @@ export type Provider = {
   stop?: string;
   lane?: string;
   cores?: number;
+  memoryGb?: number;
   containerGb?: number;
 };
 export type Task = {
@@ -362,12 +363,15 @@ export function declarations(tree: RefTree, working = false) {
   )) {
     const label = `proof.yaml provider '${text(name, 'provider name')}'`;
     const provider = mapping(value, label);
-    fields(provider, ['start', 'stop', 'lane', 'cores', 'container-gb'], label);
+    fields(provider, ['start', 'stop', 'lane', 'cores', 'memory-gb', 'container-gb'], label);
     const lane = 'lane' in provider ? text(provider.lane, `${label} lane`) : undefined;
     if (lane !== undefined && !lanes.has(lane)) throw new Error(`${label}: unknown lane '${lane}'`);
     providers.set(name, {
       start: text(provider.start, `${label} start`),
       ...('cores' in provider ? { cores: positive(provider.cores, `${label} cores`) } : {}),
+      ...('memory-gb' in provider
+        ? { memoryGb: positive(provider['memory-gb'], `${label} memory-gb`) }
+        : {}),
       ...('container-gb' in provider
         ? { containerGb: positive(provider['container-gb'], `${label} container-gb`) }
         : {}),

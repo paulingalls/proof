@@ -191,6 +191,10 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     total before starting the first, within three quarters of Docker's memory, in order of arrival; a
     larger run runs alone. `container-gb` never enters keys. Paul asked for it to work accurately, and
     for a first version the same night, corrected afterwards from recorded use.
+  - **Amendment, Paul, 2026-12-28:** a provider may declare `memory-gb` beside `cores`: the memory it uses
+    outside its tasks' process trees, as a simulator or emulator does. Each task that needs it adds it to
+    its recorded peak, once per provider, in its claim and its posted job. It never enters keys. Paul:
+    "full metadata so workers can make smart decisions".
   - Paul, 2026-10-30: drop the provider-key class (absent, dummy or real). Real keys run only in
     the super run, which ignores proofs, so a dummy green cannot stand in for a real run.
     A class in the key would hide super reds from dummy proofs and prevent reuse of super greens.
