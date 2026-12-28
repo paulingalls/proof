@@ -183,7 +183,7 @@ export class Postgres {
       const stopped = /is not running|no such container/i.test(kill.stderr.toString());
       // Other projects' builds and cache clears block every kill and removal on the host, and even
       // an inspect of a container being removed, for minutes. Docker finishes what it was asked.
-      if (kill.exitCode !== 0 && !stopped && !kill.signalCode)
+      if (kill.exitCode !== 0 && !stopped && !kill.exitedDueToTimeout)
         throw new Error(`docker kill: ${kill.stderr.toString()}`);
       const deadline = Date.now() + 10_000;
       do {
@@ -191,7 +191,7 @@ export class Postgres {
           timeout: Math.max(1, deadline - Date.now()),
         });
         // A container started with --rm is already being removed after the kill.
-        this.unfinished = rm.signalCode !== undefined || /in progress/.test(rm.stderr.toString());
+        this.unfinished = rm.exitedDueToTimeout || /in progress/.test(rm.stderr.toString());
         if (this.unfinished) Bun.sleepSync(50);
       } while (this.unfinished && Date.now() < deadline);
       if (this.unfinished)
