@@ -103,9 +103,7 @@ for (const args of [
     const result = repo.cli(args);
     expect(result.code).toBe(2);
     expect(result.out).toBe('');
-    expect(result.err).toContain('priority');
-    expect(result.err).toContain('immediate|normal');
-    expect(result.err).not.toContain('not a git repository');
+    expect(result.err).toBe('proof: priority applies to local run: --priority immediate|normal\n');
   });
 }
 
