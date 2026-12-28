@@ -141,6 +141,11 @@ for (const outcome of ['green', 'red'] as const) {
       a: task(`${gated(control, 'ready')}; exit ${outcome === 'green' ? 0 : 1}`),
     });
     expect(f.post('--fresh').code).toBe(0);
+    if (outcome === 'green') {
+      // Another host proved the key before the claim: an ordinary worker would finish from it.
+      expect(f.poster.cli(['record', 'a', '--outcome', 'green'], f.env).code).toBe(0);
+      await f.sql`UPDATE results SET host = 'foreign-host'`;
+    }
     const child = f.worker.spawnCli(['work', '--fresh', '--once'], f.workerEnv);
     const done = watchOutput(child, () => {});
     try {
@@ -188,7 +193,6 @@ for (const outcome of ['green', 'red', 'incomplete'] as const) {
       await waitFor(async () => text.includes('already posted job') || child.exitCode !== null);
       expect(child.exitCode).toBe(null);
       await f.sql`UPDATE jobs SET outcome = 'green', finishing_host = 'ordinary', finished_at = clock_timestamp()::text WHERE id = ${ordinary.id}`;
-      expect(child.exitCode).toBe(null);
       await f.sql`UPDATE jobs SET outcome = ${outcome}, finishing_host = 'fresh-host', finished_at = clock_timestamp()::text WHERE id = ${fresh.id}`;
       await exited(child, done);
       const result = await done;

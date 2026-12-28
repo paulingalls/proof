@@ -142,7 +142,7 @@ test('two clones register both kinds on one host and stopping one preserves the 
     expect((await ordinaryDone).code).toBe(143);
     expect(f.poster.cli(['doctor'], f.env).out).toContain('fresh jobs');
     expect(f.poster.cli(['doctor'], f.env).out).not.toContain('ordinary jobs');
-    // Only matching kinds suppress support warnings; old posters see no ordinary platform.
+    // Only matching kinds suppress support warnings.
     expect(f.post().out).toContain('no live worker takes');
     expect(f.post('--fresh').out).not.toContain('no live fresh worker');
     const deadline = Date.now() + 30_000;

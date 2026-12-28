@@ -746,9 +746,9 @@ produce an explicit reason. A tail can contain anything a test printed, includin
 data, visible to anyone with access to the posting host's private key or displayed output.
 
 Use your repository's set and task names. Reposting finds the same open job for a project,
-key and job kind. An ordinary and a fresh job for the same key can remain open together. `--wait` reports outcomes and finishing hosts, counts unclaimed
-jobs by platforms
-each minute, and exits 0 for all green or 1 for any other outcome. Interrupting leaves jobs
+key and job kind. An ordinary and a fresh job for the same key can remain open together.
+`--wait` reports outcomes and finishing hosts, counts unclaimed jobs by platforms each minute,
+and exits 0 for all green or 1 for any other outcome. Interrupting leaves jobs
 available. An unchanged red is named and left unposted unless `--rerun-red <reason>` is
 given; eligible siblings still post and a refusal exits 1. Reasons are one nonblank line,
 at most 200 Unicode code points, and follow ordinary result metadata. For example:
@@ -860,13 +860,13 @@ Do it a few tasks at a time; `proof run` keeps working beside it.
 4. Push. Only a clean commit on a remote-tracking branch can be posted.
 5. With a worker ready on another host, post from yours: `proof post --tasks a b --wait`.
    An ordinary post skips a task already PROVEN; use `post --fresh` with a fresh worker for
-   a trial. Post before
-   starting `proof work --once`, which exits at once on an empty queue.
+   a trial. Post before starting `proof work --once`, which exits at once on an empty queue.
 6. Check that each `finished job` line names the worker's host. If another clone proved the
    task first, the job still finishes green, naming that host.
 7. Then move tasks that need services. Give each its services through a provider that starts
-   transient state on ports it chooses: fixed ports collide with another checkout on the
-   worker's host, and a long-lived database carries one commit's migrations into the next.
+   them for the run on ports it chooses, with state that does not outlive the run: fixed ports
+   collide with another checkout on the worker's host, and a long-lived database carries one
+   commit's migrations into the next.
 
 #### Setting up a worker host
 
