@@ -1,7 +1,8 @@
-import { hostname } from 'node:os';
+import { cpus, hostname } from 'node:os';
 import pkg from '../package.json';
 import { CoreBudget } from './core-budget';
 import type { Beat, BeatEvent } from './heartbeat';
+import { hostBusySeconds } from './host-load';
 import { Jobs } from './jobs';
 import { postgres, UnreachableStore } from './postgres';
 
@@ -11,9 +12,17 @@ async function run({ url, project, capacity, kind, every }: Beat, stopped: Promi
   const backend = postgres(url);
   const budget = new CoreBudget(capacity);
   const jobs = new Jobs(backend);
+  let previous = { busy: hostBusySeconds(), at: performance.now() };
   let warned = false;
   let beating: Promise<void> | undefined;
   async function beat() {
+    const current = { busy: hostBusySeconds(), at: performance.now() };
+    const figure = {
+      busy: (current.busy - previous.busy) / ((current.at - previous.at) / 1000),
+      cpus: cpus().length,
+    };
+    // A failed write leaves a gap; recovery must not average across it.
+    previous = current;
     try {
       const usage = budget.placement();
       await jobs.registerWorker(
@@ -23,8 +32,8 @@ async function run({ url, project, capacity, kind, every }: Beat, stopped: Promi
         pkg.version,
         usage,
         kind,
-        // For people to read: beats are so far apart that each measures only a quarter second.
         budget.figures(usage, true),
+        figure,
       );
       warned = false;
     } catch (error) {

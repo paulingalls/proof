@@ -1,9 +1,9 @@
 import { selectTasks } from './declarations';
 import { flags } from './flags';
 import { generateEvents } from './generate';
-import { currentTree, decide, linkInspector } from './plan';
+import { currentTree } from './plan';
 import { localDay, Store } from './store';
-import { cores, estimate, format, midpoint, pricesFor } from './timing';
+import { cores, format, midpoint, pricesFor } from './timing';
 
 type Held = { seconds: number; held: number; measured: number };
 
@@ -38,22 +38,6 @@ export async function stats(args: string[]) {
             local: true,
           }
         : undefined;
-    const inspect = linkInspector(view.tree, view.dirty);
-    const decisions = await Promise.all(
-      [...tasks].map(([id, task]) =>
-        decide(
-          id,
-          task,
-          view.tree,
-          view.dirty,
-          view.declaration,
-          view.project,
-          store,
-          inspect(task),
-        ),
-      ),
-    );
-    const running = decisions.filter(({ state }) => state === 'RUN').map(({ task }) => task);
     const history = await store.history(view.project, localDay(previous), localDay(end));
     const results = history.results.filter((row) => tasks.has(row.task));
     const prices = pricesFor(results);
@@ -86,10 +70,6 @@ export async function stats(args: string[]) {
         `${id}: median ${timing(price)}; ${count} runs in ${days}d${taskCores === null ? '' : `; cores ${taskCores.toFixed(1)}`}${held?.held ? `; ${heldText(held)}` : ''}`,
       );
     }
-    const { seconds: estimated, unpriced } = estimate(running, prices);
-    lines.push(
-      `estimated ${format(estimated / 60)}m for ${running.length} RUN tasks${unpriced.length ? `; unpriced ${unpriced.length}: ${unpriced.join(', ')}` : ''}`,
-    );
     const totalHeld = reports.reduce(
       (total, { held }) => ({
         seconds: total.seconds + (held?.seconds ?? 0),
@@ -128,6 +108,18 @@ export async function stats(args: string[]) {
     const prior = window(previous, start);
     const percentage = (value: number | null) =>
       value === null ? 'unavailable' : `${format(value)}%`;
+    const usage = await store.hostUsage(start, now);
+    for (const host of usage?.hosts ?? [])
+      lines.push(
+        `${host.host}: busy ${format(host.busyCores)} of ${format(host.cpus)} CPUs; idle while waiting ${host.idleWhileWaitingMinutes}/${host.coveredMinutes} minutes (${percentage((100 * host.idleWhileWaitingMinutes) / host.coveredMinutes)}); waiting ${host.waitingMinutes} minutes (${percentage(host.waitingMinutes ? (100 * host.idleWhileWaitingMinutes) / host.waitingMinutes : null)} idle); coverage ${percentage(host.coverage)}`,
+      );
+    if (!usage?.hosts.length) lines.push('hosts: unavailable');
+    const queue = usage?.queue;
+    lines.push(
+      queue
+        ? `queue: median ${format(queue.median)}; p90 ${format(queue.p90)}; sampled peak ${queue.peak}; coverage ${percentage(queue.coverage)} (${queue.coveredMinutes} minutes)`
+        : 'queue: unavailable',
+    );
     lines.push(
       `saved ${format(current.seconds / 60)}m of ${format(current.totalSeconds / 60)}m in ${days}d (${percentage(current.percent)}); previous ${days}d: ${percentage(prior.percent)}${current.unpricedSkips || prior.unpricedSkips ? `; unpriced skips: ${current.unpricedSkips} current, ${prior.unpricedSkips} previous` : ''}`,
     );
@@ -137,7 +129,8 @@ export async function stats(args: string[]) {
             days,
             ...(generation ? { generate: generation } : {}),
             tasks: reports,
-            estimate: { seconds: estimated, runs: running.length, unpriced },
+            hosts: usage?.hosts ?? [],
+            queue: queue ?? null,
             saved: { current, previous: prior },
           })
         : lines.join('\n'),

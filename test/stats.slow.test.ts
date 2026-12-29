@@ -48,6 +48,7 @@ async function setup() {
   const { PROOF_STORE, sql } = await postgres.database();
   const env = {
     PROOF_STORE,
+    TZ: 'UTC',
     PROOF_STATE_DIR: directory(),
     STATS_SECRET: 'stats-private-sentinel-394827',
   };
@@ -80,7 +81,7 @@ test('shared skips report once across clones and offline history stays local', a
   expect(shared).toEqual({
     code: 0,
     err: '',
-    out: 'a: median 20s; 1 runs in 30d\nestimated 0m for 0 RUN tasks\nsaved 1m of 1.33m in 30d (75%); previous 30d: unavailable\n',
+    out: 'a: median 20s; 1 runs in 30d\nhosts: unavailable\nqueue: unavailable\nsaved 1m of 1.33m in 30d (75%); previous 30d: unavailable\n',
   });
   postgres.stop();
   try {
@@ -92,7 +93,7 @@ test('shared skips report once across clones and offline history stays local', a
     expect(offline.code).toBe(0);
     expect(offline.err).toContain("using this machine's own proofs");
     expect(offline.out).toBe(
-      'a: median 60s; 2 runs in 30d\nestimated 0m for 0 RUN tasks\nsaved 4m of 6m in 30d (66.67%); previous 30d: unavailable\n',
+      'a: median 60s; 2 runs in 30d\nhosts: unavailable\nqueue: unavailable\nsaved 4m of 6m in 30d (66.67%); previous 30d: unavailable\n',
     );
   } finally {
     await postgres.restart();
@@ -100,6 +101,67 @@ test('shared skips report once across clones and offline history stays local', a
   expect(cli('stats')).toEqual(shared);
   expect(await sql`SELECT count FROM skips`).toEqual([{ count: 3 }]);
 }, 60_000);
+
+test('host usage covers readings only and queue percentiles sample each minute once', async () => {
+  const { cli, sql, repo, env } = await setup();
+  expect(cli('plan').code).toBe(0);
+  for (const [offset, busy, depth, waiting] of [
+    [4, 6, 0, true],
+    [3, 6.01, 0, true],
+    [2, 10, 2, false],
+    [1, 2, 10, true],
+  ] as const) {
+    await sql`INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting, observed_at)
+      VALUES ('alpha', date_trunc('minute', clock_timestamp()) - ${offset} * interval '1 minute',
+        ${busy}, 10, ${depth}, ${waiting}, clock_timestamp() - interval '1 second')`;
+    await sql`INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting)
+      VALUES ('beta', date_trunc('minute', clock_timestamp()) - ${offset} * interval '1 minute',
+        1, 2, 999, false)`;
+  }
+  await sql`INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting)
+    VALUES ('outside', date_trunc('minute', clock_timestamp()) - interval '32 days', 0, 2, 999, true)`;
+  const result = cli('stats', '--json');
+  expect(result.code, result.err).toBe(0);
+  const { hosts, queue } = JSON.parse(result.out);
+  expect(hosts).toHaveLength(2);
+  expect(hosts[0]).toMatchObject({
+    host: 'alpha',
+    cpus: 10,
+    idleWhileWaitingMinutes: 2,
+    waitingMinutes: 3,
+    coveredMinutes: 4,
+  });
+  expect(hosts[0].busyCores).toBeCloseTo(6.0025, 10);
+  expect(hosts[1]).toMatchObject({
+    host: 'beta',
+    busyCores: 1,
+    cpus: 2,
+    idleWhileWaitingMinutes: 0,
+    waitingMinutes: 0,
+    coveredMinutes: 4,
+  });
+  const [{ minutes }] = await sql`SELECT (extract(epoch FROM
+    (date_trunc('minute', clock_timestamp()) - date_trunc('day', clock_timestamp()) + interval '29 days')) / 60 + 1)::int AS minutes`;
+  expect(hosts[0].coverage).toBeCloseTo(400 / minutes, 5);
+  expect(queue).toMatchObject({ median: 1, peak: 10, coveredMinutes: 4 });
+  expect(queue.p90).toBeCloseTo(7.6, 10);
+  expect(queue.coverage).toBeCloseTo(400 / minutes, 5);
+  expect(cli('stats').out).toContain(
+    'alpha: busy 6 of 10 CPUs; idle while waiting 2/4 minutes (50%); waiting 3 minutes (66.67% idle); coverage',
+  );
+  expect(cli('stats').out).toContain('queue: median 1; p90 7.6; sampled peak 10; coverage');
+  await sql`INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting)
+    VALUES ('retained', clock_timestamp() - interval '29 days', 0, 2, 0, false)`;
+  const poster = new Repo(repo);
+  repos.push(poster);
+  poster.git('push', 'origin', 'HEAD:refs/heads/posted');
+  expect(poster.cli(['post'], env).code).toBe(0);
+  expect(await sql`SELECT host FROM host_minutes WHERE host IN ('outside', 'retained')`).toEqual([
+    { host: 'retained' },
+  ]);
+  await sql`DELETE FROM host_minutes`;
+  expect(JSON.parse(cli('stats', '--json').out)).toMatchObject({ hosts: [], queue: null });
+});
 
 test('a lost remote skip write keeps the local increment and task exit without replay', async () => {
   const { repo, sql, env, cli } = await setup();

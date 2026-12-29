@@ -11,6 +11,11 @@ export async function initializeJobs(query: Query) {
   await query(
     'CREATE TABLE IF NOT EXISTS log_readers (public_key TEXT PRIMARY KEY, host TEXT NOT NULL)',
   );
+  await query(`CREATE TABLE IF NOT EXISTS host_minutes (
+    host TEXT NOT NULL, minute TIMESTAMPTZ NOT NULL, busy DOUBLE PRECISION NOT NULL,
+    cpus INTEGER NOT NULL, depth INTEGER NOT NULL, waiting BOOLEAN NOT NULL,
+    observed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY (minute, host)
+  )`);
   await query(`CREATE TABLE IF NOT EXISTS jobs (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     project TEXT NOT NULL, "commit" TEXT NOT NULL, task TEXT NOT NULL, key TEXT NOT NULL,
@@ -32,7 +37,8 @@ export async function initializeJobs(query: Query) {
   );
 }
 
-export async function expireTails(query: Query) {
+export async function expireHistory(query: Query) {
+  await query(`DELETE FROM host_minutes WHERE minute < clock_timestamp() - interval '30 days'`);
   await query(`UPDATE jobs SET tail_payload = NULL, tail_path = NULL, tail_reason = 'expired'
     WHERE tail_created_at < clock_timestamp() - interval '7 days' AND tail_payload IS NOT NULL`);
 }

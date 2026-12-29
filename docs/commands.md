@@ -28,7 +28,7 @@ proof flakes [--since Nd]    tasks ranked by ordinary contradictions
 proof lint                   check declarations against the staged tree
 proof check <cases.yaml>     run a requirement suite
 proof doctor                 store health and all declared dimension values
-proof stats [--since Nd] [--set <name>] [--json]  timings, current RUN estimate and time saved
+proof stats [--since Nd] [--set <name>] [--json]  timings, host usage, sampled queues and time saved
 ```
 
 `run` exits 0 when every task is proven or green, 1 when a task is red/incomplete/refused or a provider
@@ -1152,7 +1152,7 @@ a task selects, a file hidden by `assume-unchanged` or
 suffix restates the declaration rather than reporting an inspection.
 
 `proof stats [--since Nd] [--set <name>] [--json]` reports the current declaration roster in
-its declared order. `--set` scopes every task, count, estimate and total to that set;
+its declared order. `--set` scopes task counts and savings totals to that set;
 an unknown set exits 2 as in `plan`. Removed or renamed tasks leave all figures.
 Each task's median uses every timed green result across keys, hosts and dates,
 including dirty results. An even sample averages its middle two values; untimed
@@ -1171,7 +1171,7 @@ Task rows with positive waiting in the selected window append
 `; held <total>s in <k> of <n> runs`: total held seconds, positive measurements, and
 measured runs. NULL measurements do not count in n. A never-held task has no suffix.
 When any selected task has a measurement, one total line, `held <total>s in <k> of <n> runs`,
-appears after the RUN estimate, before `generate` and `saved`, including a zero total.
+appears before `generate` and `saved`, including a zero total.
 Held time uses the refusal-to-admission definition above, including reacquisitions;
 it excludes jobs and lanes before the first refusal and provider starts, and includes
 time after refusal while a cheaper task holds the same run's job slot. Overlapping
@@ -1224,7 +1224,8 @@ The last command prints:
 
 ```text
 text: median 20s; 1 runs in 2d
-estimated 0m for 0 RUN tasks
+hosts: unavailable
+queue: unavailable
 saved 1m of 1.33m in 2d (75%); previous 2d: unavailable
 ```
 
@@ -1232,8 +1233,8 @@ saved 1m of 1.33m in 2d (75%); previous 2d: unavailable
 It works with or without `--set`, in any flag order. The shape is:
 
 ```text
-{days, tasks: [{task, median, cores, runs, held}],
- estimate: {seconds, runs, unpriced}, saved: {current, previous}}
+{days, tasks: [{task, median, cores, runs, held}], hosts: [...], queue,
+ saved: {current, previous}}
 ```
 
 Each saved window has `{seconds, totalSeconds, percent, unpricedSkips}`. Durations and medians
@@ -1243,17 +1244,49 @@ number or `null` when unavailable. Zero remains numeric zero. Task `held` is
 `{seconds, held, measured}` with an unrounded seconds sum, positive-measurement count,
 and non-NULL measurement count in the window, or `null` when none was measured.
 It has no top-level counterpart.
-Estimate `runs` counts current RUN tasks and `unpriced` lists their unpriced task ids.
 Dimension values are stored: commands must not print secrets, even from ambient env.
 
-The estimate sums medians for today's selected RUN tasks, counting and naming tasks
-without a timed green as `; unpriced <count>: <tasks>`. It excludes PROVEN tasks.
 The last line measures recorded savings: each skip costs the same all-time median in
 both windows. Its total adds actual timed result seconds of every outcome. Numbers
 round to two decimal places with trailing zeroes stripped; percentages use unrounded
 totals. A zero total prints `unavailable`. Unpriced skips append
 `; unpriced skips: <count> current, <count> previous`; they never silently cost zero.
 A zero-second green is a priced sample.
+
+Host utilization and queue figures cover every project sharing the store, independently of
+`--set`. For example, `proof stats --set commit --since 2d --json` on this repository returned
+`"hosts":[],"queue":null` before upgraded workers supplied readings.
+Each worker's 20-second beat differences the host's cumulative busy CPU counter over the
+actual elapsed interval. This includes all processes. The host CPU count is independent of
+`PROOF_CPUS`. The reading belongs to the store-clock minute in which it is written; it is an
+interval average, not a measurement of the entire minute. The first writer across projects
+and worker kinds keeps that minute's busy cores, CPU count and store-wide unclaimed depth.
+Waiting merges by OR across workers on that host.
+
+Each host line reports average busy cores and average host CPU count across covered minutes,
+then idle-while-waiting minutes divided by covered minutes and its percentage. The waiting
+count and the percentage of waiting minutes that were idle follow, for comparison with
+waiting-only samples. A minute is idle while waiting when at least 40% of its recorded CPUs
+are free (`busy / cpus <= 0.6`) and a beating worker could claim a waiting job through its
+project, platform and ordinary/fresh kind. Declined jobs still count; memory, core fit and
+checkout health are excluded. This does not explain why a job waited or change admission.
+
+Coverage is covered minutes divided by minutes from the selected local calendar start to
+command start, including the current partial store-clock minute. Missing minutes are excluded
+from averages and idle counts. JSON `hosts` entries contain
+`{host, busyCores, cpus, idleWhileWaitingMinutes, waitingMinutes, coveredMinutes, coverage}`;
+`coverage` is an unrounded percentage. Empty history, no shared store or offline storage gives
+`hosts: []` and text `hosts: unavailable`; absent readings are never counted as idle.
+
+Queue figures use the earliest host observation per minute, with hostname breaking ties,
+so additional hosts do not weight the distribution. Recorded zero depth counts; unsampled
+minutes do not. Median and p90 use continuous interpolation: depths `[0, 0, 2, 10]` give
+median 1, p90 7.6 and sampled peak 10. JSON `queue` is
+`{median, p90, peak, coveredMinutes, coverage}`, or `null` (text `queue: unavailable`) without
+readings. Queues that rise and drain between beats are missed. A claim affects later samples;
+it does not rewrite a minute already sampled. Rows expire after 30 days on ordinary posting,
+including offered runs, so longer windows can have lower coverage. Older workers keep working
+but supply no readings. A failed beat leaves a gap; recovery does not backfill it.
 
 Only `run` records skips, at its final PROVEN decisions; `plan` and `stats` record none.
 Stats reads history from the shared store when online, or this machine's replica with
