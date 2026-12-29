@@ -101,9 +101,10 @@ test('medians and cores use the last ten eligible timed greens and preserve zero
     VALUES ('stats', ?, 'history', ?, ?, ?, 'host', 'commit', 0, ?)`);
   const sample = (id: string, outcome: string, seconds: number | null, cpu: number | null) =>
     insert.run(id, outcome, seconds, cpu, new Date().toISOString());
+  // Stored first, so taking rows in storage order instead of by finish time picks the old ones.
+  for (let i = 0; i < 10; i++) insert.run('a', 'green', 100, 900, `2000-01-01T00:00:0${i}.000Z`);
   for (const [i, ratio] of [4, 0.25, 0.25, 0.25, 4, 0.25, 0.25, 0.25, 0.25, 0.25].entries())
     sample('a', 'green', i + 1, (i + 1) * ratio);
-  for (let i = 0; i < 10; i++) insert.run('a', 'green', 100, 900, `2000-01-01T00:00:0${i}.000Z`);
   for (let i = 0; i < 2; i++) sample('a', 'red', 1000, 9000);
   for (const outcome of ['red', 'incomplete'])
     for (let i = 0; i < 2; i++) sample('b', outcome, 4, 16);
