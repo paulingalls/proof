@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.79.16
+
+- Failed worker setup holds the listed job IDs aside locally for ten minutes from each failure,
+  then makes them eligible again in the same worker. The failure line names the delay and
+  retained log. Other commits keep running during the holdoff; key declines still last for
+  the worker process. Restart workers running older releases to use this retry rule.
+
 ## 0.79.14
 
 - A failed worker setup declines that commit's listed jobs locally and keeps the worker

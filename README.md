@@ -970,10 +970,12 @@ from that checkout's last successful preparation. Plain patterns and `!` negatio
 projections, named sets, unmatched patterns and empty selections are refused. Keep setup outputs
 ignored so the next checkout stays clean. Success logs are deleted; failures retain combined
 output in a named log. Unless the worker itself is stopping, a setup command failure declines
-that commit's listed jobs for this worker process and names the commit, exit code and log.
+that commit's listed jobs locally for ten minutes and names the commit, delay, exit code and log.
 The jobs stay open for another worker, and this worker goes on to other commits or waits,
-still registered. The next start retries setup, even after returning to an older identity.
-Newly posted job IDs can retry in the same process; reposting an open job reuses its ID.
+still registered. After ten minutes from each failure, the same IDs become eligible again;
+polling and available capacity determine when they run. A restart can retry sooner. Key declines
+last for the worker process. Newly posted job IDs can retry immediately; reposting an open job
+reuses its ID.
 Operational errors still exit 2. Preparation history belongs to the checkout, not shared state.
 Without `worker`, install linked dependencies yourself; no setup runs.
 
@@ -1052,6 +1054,8 @@ pre-push hook, move it to the landing or merge step first; this repository's
   Leave `platforms` off a task that needs a real secret.
 - Install once by hand with the setup command. `proof work` runs from the clone's installed
   dependencies. `worker.setup` runs after listing a posted commit, before claiming jobs.
+  Failed setup holds those IDs aside locally for ten minutes before retrying. Restart workers
+  running older releases to use this retry rule.
 - Keep setup to installs, and name the same script your other checkouts use so there is one
   copy. Setup reruns only when its command or inputs change, and a worker moves between
   commits, so state built for one commit (a migrated database, generated files) would be

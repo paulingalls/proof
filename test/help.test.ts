@@ -264,7 +264,7 @@ test('work help describes preparation before generation and retry after failure'
   expect(help).toContain('ordinary');
   expect(help).toContain('worker.setup');
   expect(help).toContain('before generated declarations');
-  expect(help).toContain('retry after failure');
+  expect(help).toContain('retry after failure in ten minutes');
 });
 
 test('host help lists its forms and names the installed manual section', () => {

@@ -340,7 +340,7 @@ YAML
     expect(failed.code, failed.out + failed.err).toBe(1);
     expect(failed.err.match(/work: declined commit/g)).toHaveLength(1);
     expect(failed.err).toContain(
-      `work: declined commit ${failedCommit}: worker setup exit 1; log:`,
+      `work: declined commit ${failedCommit} for 10 minutes: worker setup exit 1; log:`,
     );
     expect(await f.sql`SELECT outcome FROM jobs WHERE "commit" = ${newerCommit}`).toEqual([
       { outcome: 'green' },

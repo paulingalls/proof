@@ -1841,18 +1841,22 @@ or the worker declaration change; ignore `.prepared/` in Git.
 
 Setup uses generator logging under `logs/<project>/generators/worker-setup` in the state
 directory. Success deletes the log. A setup command failure retains combined stdout/stderr
-and prints one stderr line naming the commit, exit code and log path. Unless the worker itself
+and prints one stderr line naming the commit, retry delay, exit code and log path:
+`work: declined commit <sha> for 10 minutes: worker setup exit 1; log: <path>`. Unless the worker itself
 is stopping, this includes a setup child killed by a signal. The worker declines all listed
-job IDs for that commit in this process and goes on to other commits. Those jobs stay open
+job IDs for that commit locally for ten minutes and goes on to other commits. Those jobs stay open
 and unclaimed without a result; no generator, provider or task runs for that attempt.
 Declines are local: another worker can take those jobs immediately. An idle worker stays
-registered even when it declined every job. A new worker process retries them. A newly
-posted ID for the same commit is eligible in the same process; reposting an already-open
-identity reuses its ID and does not retry setup. Operational errors, including log errors,
-still exit 2.
+registered even when it declined every job. Ten minutes after each failure, those same IDs
+become eligible again in this process, subject to polling and capacity. A setup that keeps failing
+runs once per ten minutes for those IDs, retaining a log and printing the delay each time. The timer
+does not keep a `--once` worker alive. Key declines last for the process. A new worker process can
+retry setup sooner. A newly posted ID for the same commit is eligible immediately; reposting an
+already-open identity reuses its ID and waits for expiry. Operational errors, including log errors,
+still exit 2. Restart workers running older releases to use this retry rule.
 The previous success record is removed before an attempt, because a failed command may have
 partially replaced dependencies. Only successful execution and log finalization publish a
-new record atomically. The next start retries, including when returning to the old identity.
+new record atomically. The next eligible attempt retries, including when returning to the old identity.
 Malformed or unreadable records fail loudly rather than skipping preparation.
 
 A worker runs the proof version it was started with. At startup it checks whether this
