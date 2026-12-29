@@ -78,7 +78,7 @@ export async function dispatch({
   ) => Promise<void>;
   source?: ClaimSource;
   offline: () => boolean;
-  dropped: (id: string) => void;
+  dropped: (id: string) => Promise<void>;
   remoteCompleted?: (id: string, result: TaskResult) => Promise<void>;
   demandChanged?: (remote: Set<string>) => Promise<void>;
   fail: (error: unknown) => void;
@@ -138,7 +138,7 @@ export async function dispatch({
     // This run's store never reconnects, so a job claimed now could not publish. The source
     // lists what is left again for a run with a new connection.
     if (source?.worker && (offline() || source.draining?.()))
-      for (const { id } of pending.splice(0)) dropped(id);
+      for (const { id } of pending.splice(0)) await dropped(id);
     let gated = false;
     const excluded = new Set<string>();
     // This run's small tasks would otherwise take each core as it frees, and the start would never
@@ -169,14 +169,14 @@ export async function dispatch({
         refreshedAt = performance.now();
         if ('unavailable' in current) {
           console.error(`claim unavailable; this run claims no more jobs: ${current.unavailable}`);
-          for (const { id } of pending.splice(0)) dropped(id);
+          for (const { id } of pending.splice(0)) await dropped(id);
         } else {
           const open = new Set(current.open);
           for (let at = pending.length - 1; at >= 0; at--) {
             const entry = pending[at] as Candidate;
             if (current.yielded || source.draining?.() || !open.has(entry.id)) {
               pending.splice(at, 1);
-              dropped(entry.id);
+              await dropped(entry.id);
             }
           }
         }
@@ -237,8 +237,8 @@ export async function dispatch({
               console.log('work: no room; a solo task is running on this host');
               soloReportedAt = performance.now();
             }
-            if (
-              !room ||
+            const memoryRefused =
+              room &&
               !containers.admit(
                 candidate.id,
                 {
@@ -249,16 +249,21 @@ export async function dispatch({
                 },
                 source?.priority?.(candidate.id),
                 exclusive === candidate.id,
-              )
-            ) {
+              );
+            if (!room || memoryRefused) {
               gated = true;
               excluded.add(candidate.id);
               budget.release(candidate.id);
               // The run holding the memory may be waiting for this host's solo turn.
               if (!active.size) budget.solo(false);
               // Memory kept for jobs that cannot start would hold up the run they wait for.
-              if (source?.worker && !active.size && containers.holding) {
-                for (const { id } of pending.splice(0)) dropped(id);
+              if (
+                source?.worker &&
+                !active.size &&
+                containers.holding &&
+                (soloElsewhere || memoryRefused)
+              ) {
+                for (const { id } of pending.splice(0)) await dropped(id);
                 break;
               }
               continue;
@@ -349,7 +354,7 @@ export async function dispatch({
                 console.error(`claim unavailable; this run claims no more jobs: ${claim.message}`);
                 budget.release(entry.id);
                 active.delete(entry.index);
-                for (const { id } of pending.splice(0)) dropped(id);
+                for (const { id } of pending.splice(0)) await dropped(id);
                 break;
               }
               if (processes.cancelled && !source.worker) {
@@ -364,7 +369,7 @@ export async function dispatch({
                 if (source.observe && !processes.cancelled) {
                   watched.set(entry.id, entry);
                   await demandChanged?.(new Set(watched.keys()));
-                } else dropped(entry.id);
+                } else await dropped(entry.id);
                 continue;
               }
               if (claim.state === 'claimed') rerunReason = claim.rerunReason;
