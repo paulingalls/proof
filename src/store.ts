@@ -29,6 +29,7 @@ type HistoryResult = {
   outcome: Outcome;
   seconds: number | null;
   cpu_seconds: number | null;
+  platform: string | null;
   peak_gb: number | null;
   held_seconds: number | null;
   finished_at: string;
@@ -391,7 +392,7 @@ export class Store {
         : 'AND 1 = 0';
     const read = async (query: Query) => ({
       results: await query<HistoryResult>(
-        `SELECT r.task, r.outcome, r.seconds, r.cpu_seconds, r.held_seconds, r.peak_gb, r.finished_at
+        `SELECT r.task, r.outcome, r.seconds, r.cpu_seconds, r.platform, r.held_seconds, r.peak_gb, r.finished_at
         FROM results r WHERE r.project = ? AND r.outcome <> 'manual' ${only}`,
         project,
         ...(tasks ?? []),

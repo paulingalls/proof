@@ -213,6 +213,34 @@ test('calendar windows and roster scope use exactly the selected history', () =>
     current: { seconds: 60, totalSeconds: 120, percent: 50, unpricedSkips: 2 },
     previous: { seconds: 120, totalSeconds: 480, percent: 25, unpricedSkips: 4 },
   });
+  const cpu = (outcome: string, at: Date, seconds: number | null, platform: string | null) =>
+    history
+      .query(
+        `INSERT INTO results (project, task, key, outcome, host, "commit", dirty, finished_at, cpu_seconds, platform)
+       VALUES ('stats', 'a', 'history', ?, 'host', 'commit', 1, ?, ?, ?)`,
+      )
+      .run(outcome, at.toISOString(), seconds, platform);
+  cpu('green', boundary(-1), 1.25, 'darwin');
+  cpu('red', boundary(0), 2.5, 'darwin');
+  cpu('incomplete', new Date(+boundary(1) - 1), 4, 'linux');
+  cpu('red', boundary(0), 0, null);
+  cpu('red', new Date(+boundary(-1) - 1), 9999, 'darwin');
+  cpu('red', boundary(1), 9999, 'darwin');
+  cpu('red', boundary(0), null, 'freebsd');
+  expect(
+    JSON.parse(stats('--json', '--since', '2d', '--set', 'push').out).tasks.map(
+      (row: { cpu: unknown }) => row.cpu,
+    ),
+  ).toEqual([
+    {
+      darwin: { runs: 2, seconds: 3.75 },
+      linux: { runs: 1, seconds: 4 },
+      unknown: { runs: 1, seconds: 0 },
+    },
+    null,
+    null,
+    null,
+  ]);
   history.exec("DELETE FROM skips; DELETE FROM results WHERE task != 'proven'");
   expect(stats('--since', '2d').out.trim().split('\n').at(-1)).toBe(
     'saved 0m of 0m in 2d (unavailable); previous 2d: unavailable',
@@ -233,6 +261,7 @@ test('calendar windows and roster scope use exactly the selected history', () =>
     task: 'a',
     median: 0,
     cores: null,
+    cpu: null,
     runs: 1,
     held: { seconds: 0, held: 0, measured: 1 },
   });

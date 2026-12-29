@@ -55,6 +55,16 @@ export async function stats(args: string[]) {
       const taskCores = cores(rows);
       const windowRows = rows.filter(inWindow);
       const count = windowRows.length;
+      let cpu: Record<string, { runs: number; seconds: number }> | null = null;
+      for (const row of windowRows) {
+        if (row.cpu_seconds === null) continue;
+        cpu ??= {};
+        const platform = row.platform ?? 'unknown';
+        const bucket = cpu[platform] ?? { runs: 0, seconds: 0 };
+        cpu[platform] = bucket;
+        bucket.runs++;
+        bucket.seconds += row.cpu_seconds;
+      }
       const measurements = windowRows
         .map((row) => row.held_seconds)
         .filter((seconds): seconds is number => seconds !== null);
@@ -65,7 +75,7 @@ export async function stats(args: string[]) {
             measured: measurements.length,
           }
         : null;
-      reports.push({ task: id, median: price, cores: taskCores, runs: count, held });
+      reports.push({ task: id, median: price, cores: taskCores, runs: count, held, cpu });
       lines.push(
         `${id}: median ${timing(price)}; ${count} runs in ${days}d${taskCores === null ? '' : `; cores ${taskCores.toFixed(1)}`}${held?.held ? `; ${heldText(held)}` : ''}`,
       );

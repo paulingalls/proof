@@ -75,14 +75,16 @@ only in the shared jobs registry described below.
 
 Executed attempts store nullable `results.cpu_seconds DOUBLE PRECISION` alongside wall
 `seconds` in both Postgres and the local replica. Units are CPU seconds for the command and
-its waited descendants; providers and Docker workloads outside that process tree are excluded.
+its waited descendants; container, simulator and emulator workloads outside that process tree,
+and provider starts, are excluded.
 Both measurements belong to the same attempt, including strict-input retries and verified
 flakes' separate red and green rows. Manual `proof record` rows have no CPU
 figure. Rows written before the column existed are NULL, and older clients can still insert
 by named columns without supplying CPU.
 
 Every new result stores nullable `results.platform TEXT`, the platform it ran on; NULL means an
-older client recorded it. Only the unchanged-red refusal reads it.
+older client recorded it. The unchanged-red refusal reads it, and `stats --json` groups measured
+attempt counts and CPU totals by it, using `unknown` for NULL platforms.
 
 Executed tasks also store nullable `results.peak_gb DOUBLE PRECISION`, the largest memory their
 processes held at once, and `results.held_seconds DOUBLE PRECISION` in Postgres
