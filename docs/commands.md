@@ -1258,7 +1258,8 @@ output is unchanged, unrelated dirt permits publication.
 Output is cached under `PROOF_STATE_DIR/generated` (or the normal state directory), keyed by the
 expanded generator declaration and whole-file input identity. Unchanged identities reuse it across
 refs; changed inputs or commands generate again. Cache entries are published atomically; concurrent cold
-misses may both execute. The newest 32 entries are retained. Deleting the cache forces regeneration.
+misses may both execute. The newest 1,000 entries are retained, compressed; before 0.75.0,
+the newest 32, uncompressed, as `.json` files that newer versions neither read nor delete. Deleting the cache forces regeneration.
 Failed runs, missing inputs and unparsable output exit 2 naming `proof.yaml generate` and a retained
 local generator log under the state directory's `logs/<project>/generators/generate`. No cached or
 committed fallback is used. Merged declaration errors also exit 2 and name the generator; cache hits

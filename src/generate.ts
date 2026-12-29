@@ -28,9 +28,13 @@ import { refuseDuplicateKeys } from './yaml-keys';
 export type Generator = Pick<Task, 'run' | 'inputs' | 'links'>;
 export type Generated = { identity: string; files: [string, string][] };
 
+// A large project's output is about 70 MB as text and 1 MB packed, and its hosts make hundreds a day.
+const suffix = '.json.zst';
+const kept = 1000;
+
 function cachePath(identity: string) {
   if (!/^[0-9a-f]{64}$/.test(identity)) throw new Error(`invalid generated identity '${identity}'`);
-  return join(statePath(), 'generated', `${identity}.json`);
+  return join(statePath(), 'generated', `${identity}${suffix}`);
 }
 
 export const hasGenerated = (identity: string) => existsSync(cachePath(identity));
@@ -41,7 +45,7 @@ export function cacheGenerated(identity: string, content: string) {
   mkdirSync(cache, { recursive: true });
   const temporary = join(cache, `${identity}-${crypto.randomUUID()}.tmp`);
   try {
-    writeFileSync(temporary, content, { mode: 0o600 });
+    writeFileSync(temporary, Bun.zstdCompressSync(content), { mode: 0o600 });
     renameSync(temporary, entry);
   } finally {
     rmSync(temporary, { force: true });
@@ -138,7 +142,7 @@ function attempt(
     );
     const entry = cachePath(identity);
     try {
-      const cached = JSON.parse(readFileSync(entry, 'utf8'));
+      const cached = JSON.parse(Bun.zstdDecompressSync(readFileSync(entry)).toString());
       if (
         !Array.isArray(cached) ||
         !cached.length ||
@@ -226,13 +230,13 @@ function attempt(
 function prune(directory: string) {
   try {
     const entries = readdirSync(directory)
-      .filter((name) => name.endsWith('.json'))
+      .filter((name) => name.endsWith(suffix))
       .map((name) => ({
         path: join(directory, name),
         time: statSync(join(directory, name)).mtimeMs,
       }))
       .sort((a, b) => b.time - a.time);
-    for (const entry of entries.slice(32)) unlinkSync(entry.path);
+    for (const entry of entries.slice(kept)) unlinkSync(entry.path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
