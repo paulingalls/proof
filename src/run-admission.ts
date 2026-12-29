@@ -158,6 +158,7 @@ export async function dispatch({
     }
     let gated = false;
     let short = false;
+    let queued = false;
     const excluded = new Set<string>();
     try {
       if (source?.refresh && pending.length && performance.now() - refreshedAt >= 250) {
@@ -237,6 +238,11 @@ export async function dispatch({
           }
           const minimum = startRoom(entry.id, allocation);
           const proven = preview.get(entry.id)?.startsWith('PROVEN ');
+          // One task asks for a run in line, or the last to ask would jump this run's own order.
+          if (queued && !proven && containers.declares(entry.id)) {
+            excluded.add(entry.id);
+            continue;
+          }
           if (
             !proven &&
             !processes.cancelled &&
@@ -293,7 +299,10 @@ export async function dispatch({
               );
             if (!room || memoryRefused) {
               gated = true;
-              short ||= memoryRefused && containers.holding && !source?.worker;
+              if (memoryRefused && !source?.worker) {
+                if (containers.holding) short = true;
+                else queued = true;
+              }
               excluded.add(entry.id);
               // Memory kept for jobs that cannot start would hold up the run they wait for.
               if (source?.worker && !active.size && containers.holding && memoryRefused) {
