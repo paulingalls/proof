@@ -4,6 +4,9 @@
 
 - A red task's result line and the end of its log give the command's exit status, such as `exit 139`.
   A command that printed a pass and then crashed while exiting left no trace of why it was red.
+- The error for a damaged declaration list in the shared store names the table, project and identity.
+  0.76.0 said it did. Lists stored by 0.75.0 or earlier carry no checksum and are read unchecked
+  until they age out.
 
 ## 0.76.0
 

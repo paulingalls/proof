@@ -51,6 +51,20 @@ test('a worker generates for itself when the store no longer has them', async ()
   expect(f.generations()).toBe(2);
 });
 
+test('a damaged shared list stops the worker and is named', async () => {
+  const f = await fixture();
+  expect(f.post().code).toBe(0);
+  const [{ identity, payload }] = await f.sql`SELECT identity, payload FROM generated`;
+  const bytes = Buffer.from(payload, 'base64');
+  bytes[bytes.length - 1] = (bytes.at(-1) as number) ^ 1;
+  await f.sql`UPDATE generated SET payload = ${bytes.toString('base64')}`;
+  const worked = f.work();
+  expect(worked.code).not.toBe(0);
+  expect(worked.err).toContain(
+    `shared store: table 'generated', project 'work', identity '${identity}'`,
+  );
+});
+
 test('an offered run shares its declarations and the store keeps the newest 32', async () => {
   const f = await fixture();
   expect(f.poster.cli(['plan'], f.env).code).toBe(0);
