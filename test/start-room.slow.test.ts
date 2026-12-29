@@ -51,7 +51,9 @@ const now = performance.now.bind(performance); performance.now = () => now() + (
       lanes: { lane: 2 },
       providers: {
         p: {
-          start: warm ? gated(control, 'p') : `echo hit >> '${control}/p'`,
+          start: warm
+            ? gated(control, 'p')
+            : `echo p >> '${control}/order'; echo hit >> '${control}/p'`,
           stop: 'true',
           'start-cores': 3,
           lane,
@@ -145,9 +147,14 @@ for (const offer of [false, true])
           for (const id of mode === 'memory' ? running : running.slice(0, 1)) f.release(id);
         }
         await f.wait(
-          async () => f.has('a') || (mode === 'local' && siblings.filter(f.has).length > 2),
+          async () => f.has('p') || (mode === 'local' && siblings.filter(f.has).length > 2),
         );
-        expect(f.has('a')).toBe(true);
+        if (mode !== 'memory')
+          expect(
+            readFileSync(join(f.control, 'order'), 'utf8').trim().split('\n').slice(0, 3),
+            await f.report(),
+          ).toContain('p');
+        await f.wait(async () => f.has('a'));
         if (mode === 'remote') {
           await f.wait(async () => siblings.filter(f.has).length > 2);
           expect(executor.out()).toContain("provider 'p' start ready");
