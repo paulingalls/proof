@@ -119,10 +119,13 @@ export async function runAttempt({
     seconds = (performance.now() - started) / 1000;
     cpuSeconds = result.cpuSeconds ?? null;
     peakGb = result.peak === undefined ? null : result.peak / 2 ** 30;
-    const signalHint =
-      result.signal && !processes.cancelled && !result.budgetKilled
-        ? `killed by ${result.signal}`
-        : undefined;
+    // A command can print a pass and then crash while exiting; only its status tells the two apart.
+    const ending =
+      processes.cancelled || result.budgetKilled || outcome === 'green'
+        ? undefined
+        : result.signal
+          ? `killed by ${result.signal}`
+          : `exit ${result.code}`;
     const reading =
       result.capture && outcome !== 'green'
         ? `host load ${startLoad.toFixed(1)} -> ${endLoad.toFixed(1)} on ${capacity} CPUs`
@@ -131,7 +134,7 @@ export async function runAttempt({
       result.capture?.finish(
         outcome,
         { root: sandbox.root, patterns: task.artifacts ?? [] },
-        [signalHint, reading].filter(Boolean).join('\n') || undefined,
+        [ending, reading].filter(Boolean).join('\n') || undefined,
       ) ?? {};
     if (retained.error) logFailed();
     const hints =
@@ -149,7 +152,7 @@ export async function runAttempt({
       (cpuSeconds !== null && seconds > 0 ? `; cores ${(cpuSeconds / seconds).toFixed(1)}` : '') +
       notDelivered(omitted) +
       (hints.git ? '; the sandbox is not a git checkout' : '') +
-      (signalHint ? `; ${signalHint}` : '') +
+      (ending ? `; ${ending}` : '') +
       (reading ? `; ${reading}` : '') +
       logSuffix(retained);
   }

@@ -6,8 +6,8 @@ import { withoutResources } from './support/repo';
 
 const summary = (out: string, id: string) => {
   const line = out.split('\n').find((line) => line.startsWith(`red ${id};`)) ?? '';
-  expect(line).toMatch(/; host load \d+\.\d -> \d+\.\d on \d+ CPUs; log: /);
-  return line.replace(/; host load \d+\.\d -> \d+\.\d on \d+ CPUs/, '');
+  expect(line).toMatch(/; exit \d+; host load \d+\.\d -> \d+\.\d on \d+ CPUs; log: /);
+  return line.replace(/; exit \d+; host load \d+\.\d -> \d+\.\d on \d+ CPUs/, '');
 };
 const diagnostic = (path: string) => `printf '%s\\n' 'cat: ${path}: No such file or directory'`;
 
@@ -92,7 +92,7 @@ test('red summaries name omitted tracked paths, keeping delivery separate from k
     const bytes = readFileSync(line.split('; log: ')[1] as string, 'utf8');
     expect(bytes).toMatch(/no such file or directory/i);
     expect(result.out).toContain(
-      bytes.replace(/host load \d+\.\d -> \d+\.\d on \d+ CPUs\n$/, '').trim(),
+      bytes.replace(/exit \d+\nhost load \d+\.\d -> \d+\.\d on \d+ CPUs\n$/, '').trim(),
     );
   }
   const green = result.out.split('\n').find((line) => line.startsWith('green green;'));
@@ -180,7 +180,7 @@ test('workspace module errors name omitted export targets on the first red', () 
     const bytes = readFileSync(line.split('; log: ')[1] as string, 'utf8');
     expect(bytes).toMatch(/Cannot find (module|package)/);
     expect(result.out).toContain(
-      bytes.replace(/host load \d+\.\d -> \d+\.\d on \d+ CPUs\n$/, '').trim(),
+      bytes.replace(/exit \d+\nhost load \d+\.\d -> \d+\.\d on \d+ CPUs\n$/, '').trim(),
     );
   }
   for (const id of ['selected', 'unknown', 'missing', 'thirdparty']) {

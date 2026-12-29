@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A red task's result line and the end of its log give the command's exit status, such as `exit 139`.
+  A command that printed a pass and then crashed while exiting left no trace of why it was red.
+
 ## 0.76.0
 
 - `proof run --on darwin|linux` validates selected tasks on a declared platform even when

@@ -20,7 +20,7 @@ function logPath(out: string, id: string, outcome = 'red') {
 
 function commandBytes(bytes: string) {
   expect(bytes).toMatch(/\nhost load \d+\.\d -> \d+\.\d on \d+ CPUs\n$/);
-  return bytes.replace(/\nhost load .*\n$/, '');
+  return bytes.replace(/(\nexit \d+)?\nhost load .*\n$/, '');
 }
 
 function reading(out: string, id: string, outcome = 'red', capacity = '64') {
@@ -59,7 +59,7 @@ test('red bytes survive sandbox and worktree removal; green leaves no file', () 
   );
   const bytes = readFileSync(path, 'utf8');
   const sandbox = bytes.split('\n')[2] as string;
-  expect(bytes).toBe(`out\nerr\n${sandbox}\ntail\n${reading(result.out, 'red')}\n`);
+  expect(bytes).toBe(`out\nerr\n${sandbox}\ntail\nexit 1\n${reading(result.out, 'red')}\n`);
   expect(result.out.split(`out\nerr\n${sandbox}\ntail`)).toHaveLength(2);
   expect(withoutResources(result.out)).toContain('green green; proof published\n');
   expect(existsSync(sandbox)).toBe(false);
@@ -198,7 +198,7 @@ test('parallel captures separate a red from a green', () => {
   expect(result.code, result.err + result.out).toBe(1);
   expect(result.err).toBe('');
   expect(readFileSync(logPath(result.out, 'red'), 'utf8')).toBe(
-    `red-outred-err\n${reading(result.out, 'red')}\n`,
+    `red-outred-err\nexit 1\n${reading(result.out, 'red')}\n`,
   );
   expect(withoutResources(result.out)).toContain('green green; proof published\n');
   for (const id of ['red', 'green'])
@@ -322,7 +322,7 @@ test('log finalization failure reports exit 2 while recording the actual red', (
   const result = f.run();
   expect(result.code).toBe(2);
   expect(withoutResources(result.out)).toMatch(
-    /red a; host load \d+\.\d -> \d+\.\d on \d+ CPUs; log failed: .*EEXIST/,
+    /red a; exit 1; host load \d+\.\d -> \d+\.\d on \d+ CPUs; log failed: .*EEXIST/,
   );
   expect(result.out).not.toContain('; log:');
   expect(f.rows().map((r) => r.outcome)).toEqual(['red']);
