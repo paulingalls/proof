@@ -43,7 +43,7 @@ test('idle registration samples host use; doctor scopes, ages and replaces worke
       proof_version: version,
       seen_at: expect.any(String),
     });
-    await f.sql`INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at) VALUES ('foreign', 'foreign-host', 'linux', 4, 3, 'other', clock_timestamp())`;
+    await f.sql`INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at) VALUES ('foreign', 'foreign-host', 'linux', 4, 3, '0.0.0', clock_timestamp())`;
     run = f.poster.spawnCli(['run', '--tasks', 'a'], env);
     ran = output(run);
     await waitFor(async () => existsSync(join(control, 'ready')));
@@ -56,7 +56,7 @@ test('idle registration samples host use; doctor scopes, ages and replaces worke
       await Bun.sleep(100);
     }
     const report = f.poster.cli(['doctor'], f.env);
-    expect(report.code).toBe(0);
+    expect(report.code, report.err).toBe(0);
     const line = report.out.split('\n').find((line) => line.startsWith('Worker:'));
     expect(line).toContain(hostname());
     expect(line).toContain('project work');
