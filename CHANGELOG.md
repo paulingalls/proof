@@ -2,6 +2,11 @@
 
 ## 0.77.0
 
+- A logged-in Postgres connection with pending work now fails after 45 seconds without a
+  statement or operation answer. Proof force-closes it, preserves existing local fallback and
+  worker outage handling, and retries on a fresh connection. Unanswered writes remain uncertain;
+  completed operations leave no deadline timer behind.
+
 - A provider may declare `start-cores`, claimed with its `memory-gb` only while it starts; the
   start waits for that room, and a posted job's price is at least that figure. Without it nothing
   changes. A provider's start line now ends `; cores <n.n>, host <n.n>`; a script that matches the

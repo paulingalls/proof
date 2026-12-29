@@ -81,19 +81,24 @@ test('a worker whose store goes silent keeps its claim and ends uncertain, never
         );
         expect(Date.now() - silentAt).toBeLessThan(limit + 10_000);
         expect(run.err().match(/renewal unavailable/g)).toHaveLength(1);
+        const [failed] = await f.sql`SELECT clock_timestamp()::text AS at`;
         await waitFor(
-          async () => (await f.sql`SELECT id FROM jobs WHERE renewed_at IS NOT NULL`).length === 1,
+          async () =>
+            (await f.sql`SELECT id FROM jobs WHERE renewed_at > ${failed.at}::timestamptz`)
+              .length === 1,
           25,
         );
         expect(run.err()).not.toContain('another worker took it over');
         proxy.silence(true);
         writeFileSync(join(control, 'release-a'), '');
-        await waitFor(async () => run.out().includes('sharing uncertain'), 65);
+        await waitFor(async () => run.err().includes('store unreachable'), 65);
         expect(run.err()).toContain('store unreachable');
         expect(run.out()).not.toMatch(/; shared(?:;|\n)/);
         proxy.resume();
         const result = await run.done;
         expect(result.code, result.out + result.err).toBe(1);
+        expect(result.out).toContain('sharing uncertain');
+        expect(result.out).not.toMatch(/; shared(?:;|\n)/);
         expect(result.out).toContain('returned job');
         expect(await f.sql`SELECT outcome, claim_host FROM jobs`).toEqual([
           { outcome: null, claim_host: null },
