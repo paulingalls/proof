@@ -5,7 +5,7 @@ import { logPublicKey, readAndDecryptJobTail } from './job-logs';
 import { jobNeeds } from './job-needs';
 import { type Job, type JobKind, Jobs, type Worker } from './jobs';
 import { decide, linkInspector } from './plan';
-import { priorityUsage, validateRerunReason } from './run-options';
+import { takePriority, validateRerunReason } from './run-options';
 import { shareGenerated } from './shared-generation';
 import { Store } from './store';
 
@@ -18,16 +18,10 @@ export function matchingWorkers(workers: Worker[], kind: JobKind, platforms: str
   );
 }
 
-export async function post(args: string[]) {
-  const at = args.indexOf('--priority');
-  let priority: 'normal' | 'background' = 'normal';
-  if (at >= 0) {
-    const value = args[at + 1];
-    if (args.lastIndexOf('--priority') !== at || (value !== 'normal' && value !== 'background'))
-      throw new Error(priorityUsage);
-    priority = value;
-    args = args.toSpliced(at, 2);
-  }
+export async function post(input: string[]) {
+  const taken = takePriority(input, ['normal', 'background']);
+  const priority = taken.priority ?? 'normal';
+  let args = taken.rest;
   const fresh = args.includes('--fresh');
   if (args.filter((arg) => arg === '--fresh').length > 1 || (fresh && args.includes('--rerun-red')))
     throw new Error(postUsage);

@@ -4,22 +4,22 @@ import type { RunPriority } from './core-budget';
 export const runUsage =
   'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]';
 
-export const priorityUsage =
+const priorityUsage =
   '--priority: run accepts immediate|normal|background; post and offer accept normal|background';
 
-export function runOptions(args: string[]) {
-  let explicitPriority: RunPriority | undefined;
-  const priorityAt = args.indexOf('--priority');
-  if (priorityAt >= 0) {
-    const value = args[priorityAt + 1];
-    if (
-      args.lastIndexOf('--priority') !== priorityAt ||
-      (value !== 'immediate' && value !== 'normal' && value !== 'background')
-    )
-      throw new Error(priorityUsage);
-    explicitPriority = value;
-    args = args.toSpliced(priorityAt, 2);
-  }
+export function takePriority<P extends RunPriority>(args: string[], allowed: readonly P[]) {
+  const at = args.indexOf('--priority');
+  if (at < 0) return { rest: args, priority: undefined };
+  const priority = allowed.find((value) => value === args[at + 1]);
+  if (args.lastIndexOf('--priority') !== at || priority === undefined)
+    throw new Error(priorityUsage);
+  return { rest: args.toSpliced(at, 2), priority };
+}
+
+export function runOptions(input: string[]) {
+  const taken = takePriority(input, ['immediate', 'normal', 'background']);
+  const explicitPriority = taken.priority;
+  let args = taken.rest;
   const offer = args.includes('--offer');
   if (args.filter((arg) => arg === '--offer').length > 1) throw new Error(runUsage);
   args = args.filter((arg) => arg !== '--offer');
