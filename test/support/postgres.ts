@@ -10,24 +10,34 @@ function docker(args: string[], timeout = 30_000) {
   return result.stdout.toString().trim();
 }
 
+// Every fixture container ends itself 900 s after it starts and a test file is killed after 600,
+// so whatever is unused and older than this has no living owner to remove it.
+const ABANDONED_MS = 900_000;
+
+function sweep(kind: 'container' | 'volume', unused: string[], remove: string[]) {
+  const ids = docker([kind, 'ls', '-q', '--filter', 'label=proof.test', ...unused], 5_000);
+  for (const id of ids.split('\n').filter(Boolean)) {
+    try {
+      const [info] = JSON.parse(docker([kind, 'inspect', id], 5_000));
+      if (Date.parse(info.Created ?? info.CreatedAt) < Date.now() - ABANDONED_MS)
+        docker([kind, ...remove, id], 5_000);
+    } catch (error) {
+      // Another fixture is sweeping it, or has just started to use it.
+      if (!/no such|removal .*in progress|volume is in use/i.test(String(error))) throw error;
+    }
+  }
+}
+
 function prepare() {
   try {
-    const ids = docker(['ps', '-aq', '--filter', 'label=proof.test'], 5_000);
-    for (const id of ids.split('\n').filter(Boolean)) {
-      try {
-        const [info] = JSON.parse(docker(['inspect', id], 5_000));
-        if (
-          !info.State.Running &&
-          info.Config.Labels?.['com.docker.compose.project'] === undefined &&
-          Date.parse(info.Created) < Date.now() - 900_000
-        )
-          docker(['rm', '-v', id], 5_000);
-      } catch (error) {
-        if (!/no such (object|container)|removal .*in progress/i.test(String(error))) throw error;
-      }
-    }
-  } catch {
-    console.error('docker test container sweep did not finish; continuing');
+    sweep(
+      'container',
+      ['-a', '--filter', 'status=exited', '--filter', 'status=created'],
+      ['rm', '-v'],
+    );
+    sweep('volume', ['--filter', 'dangling=true'], ['rm']);
+  } catch (error) {
+    console.error(`docker test sweep did not finish; continuing: ${(error as Error).message}`);
   }
   // Pinned by digest, so a present image is the right one. Concurrent pulls can fail.
   const present = Bun.spawnSync(['docker', 'image', 'inspect', image], { timeout: 30_000 });
