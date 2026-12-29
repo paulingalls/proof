@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.73.1
 
 - Opening a store whose schema is current is one query. Every command used to re-apply the whole
   schema on each open, about thirty waits on the shared store under one store-wide lock.
