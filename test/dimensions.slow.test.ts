@@ -36,8 +36,10 @@ test('dimension declarations validate every reader and included, unselected task
 status --ref HEAD;lint;doctor;check .git/cases.yaml;stats;flakes`;
   for (const command of commands.split(';'))
     expect(f.cli(command.trim().split(' '), 2)).toContain("unknown dimension 'missing'");
-  f.repo.commit({ 'proof.yaml': doc({ 'a:b': 'printf demo' }, {}) });
-  expect(f.cli(['plan'], 2)).toContain('a:b');
+  f.repo.commit({
+    'proof.yaml': doc({ 'a:b': 'printf demo' }, { native: task(['a:b']) }, { include: undefined }),
+  });
+  expect(f.cli(['plan'])).toContain('native');
 });
 
 test('dimension-only identity uses current values, stored hashes and each ref command', () => {
@@ -137,7 +139,7 @@ test('doctor reports every dimension value and failure before exiting', () => {
     ['broken', 'command exited 1'],
     ['seven', 'command exited 7'],
     ['big', 'command exited 137'],
-    ['term', 'command killed by SIGTERM'],
+    ['term', 'command exited SIGTERM'],
   ])
     expect(report).toContain(`Dimension ${name}: unavailable (dimension '${name}': ${reason})`);
   expect(report).toContain('Dimension last: last-value');

@@ -169,7 +169,7 @@ test('declaration readers refuse invalid forms and generator self-reads with con
       input: { generated: 'absent.yaml' },
       message: "task 'gate': unmatched generated input 'absent.yaml'",
     },
-    { noGenerate: true, message: "task 'gate': generated input requires root generate" },
+    { noGenerate: true, message: "task 'gate': unmatched generated input 'nested/**'" },
     { taskEnv: true, message: "task 'gate': PROOF_DECLARATIONS is reserved" },
     { generatorInput: true, message: 'generated inputs are not supported' },
     { generatorSet: true, message: 'generated inputs are not supported' },

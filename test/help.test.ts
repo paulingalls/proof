@@ -112,6 +112,36 @@ for (const args of [
   });
 }
 
+test('repository commands refuse sha256 object format', () => {
+  const path = mkdtempSync(join(tmpdir(), 'proof-sha256-'));
+  try {
+    expect(Bun.spawnSync(['git', 'init', '-q', '--object-format=sha256', path]).exitCode).toBe(0);
+    writeFileSync(join(path, 'proof.yaml'), 'version: 1\nproject: sha256\ntasks: {}\n');
+    expect(Bun.spawnSync(['git', '-C', path, 'add', '.']).exitCode).toBe(0);
+    expect(
+      Bun.spawnSync([
+        'git',
+        '-C',
+        path,
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '-qm',
+        'fixture',
+      ]).exitCode,
+    ).toBe(0);
+    const result = repo.cli(['plan'], { PROOF_STATE_DIR: join(path, '.git/state') }, path);
+    expect(result.code).toBe(2);
+    expect(result.err).toContain("unsupported object format 'sha256'");
+  } finally {
+    rmSync(path, { recursive: true, force: true });
+  }
+});
+
 test('non-help calls outside git still fail at git discovery', () => {
   const result = repo.cli(['plan', '--nope'], {}, outside);
   expect(result.code).toBe(2);
@@ -130,7 +160,7 @@ for (const cwd of [repo.path, outside]) {
     expect(canonical.out).toBe(repo.cli([]).out);
     expect(canonical.out).not.toContain('PROOF_MAX_LOAD');
     for (const name of Object.keys(usages))
-      expect(canonical.out).toMatch(new RegExp(`^  ${name} +\\S.+$`, 'm'));
+      expect(canonical.out.match(new RegExp(`^  ${name} +.+$`, 'gm'))).toHaveLength(1);
     for (const [section, fields] of Object.entries(declared)) {
       const body = canonical.out.split(`${section}:\n`)[1]?.split('\n\n')[0] ?? '';
       for (const field of fields) expect(body).toMatch(new RegExp(`\\b${field}:`));

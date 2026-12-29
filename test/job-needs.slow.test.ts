@@ -101,7 +101,7 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
     task: 'a',
     price: 3,
     class: 'normal',
-    expected_seconds: 4,
+    expected_seconds: null,
     peak_gb: 5.5,
     task_container_gb: 2,
     container_gb: 9,
@@ -134,11 +134,11 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
     { task: 'other', price: 1 },
   ]);
   expect(
-    await sql`SELECT task, expected_seconds, peak_gb, container_gb FROM jobs WHERE task != 'a' ORDER BY task`,
+    await sql`SELECT task, peak_gb, container_gb FROM jobs WHERE task != 'a' ORDER BY task`,
   ).toEqual([
-    { task: 'declared', expected_seconds: null, peak_gb: null, container_gb: 1 },
-    { task: 'historic', expected_seconds: 2, peak_gb: null, container_gb: null },
-    { task: 'other', expected_seconds: null, peak_gb: null, container_gb: null },
+    { task: 'declared', peak_gb: null, container_gb: 1 },
+    { task: 'historic', peak_gb: null, container_gb: null },
+    { task: 'other', peak_gb: null, container_gb: null },
   ]);
   await sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at) VALUES ('post', 'a', 'unrelated-key', 'green', 1, 8, 'history-host', 'old-commit', 0, '2026-12-27')`;
   // A newer commit with the same content key keeps the original job's commit and price.
@@ -146,13 +146,10 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   expect(cli('post', '--tasks', 'a').out).toContain(`already posted job ${rows[0].id}`);
   expect(
-    (
-      await sql`SELECT "commit", price, expected_seconds, peak_gb, container_gb FROM jobs WHERE task = 'a'`
-    )[0],
+    (await sql`SELECT "commit", price, peak_gb, container_gb FROM jobs WHERE task = 'a'`)[0],
   ).toEqual({
     commit: rows[0].commit,
     price: 3,
-    expected_seconds: 4,
     peak_gb: 5.5,
     container_gb: 9,
   });

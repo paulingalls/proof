@@ -61,10 +61,8 @@ test('previous-release workers and waiting posters keep working on a current sto
       async () =>
         (await f.sql`SELECT outcome FROM jobs ORDER BY id DESC LIMIT 1`)[0]?.outcome === 'green',
     );
-    const [job] =
-      await f.sql`SELECT class, expected_seconds, peak_gb FROM jobs ORDER BY id DESC LIMIT 1`;
+    const [job] = await f.sql`SELECT class, peak_gb FROM jobs ORDER BY id DESC LIMIT 1`;
     expect(job.class).toBe('background');
-    expect(job.expected_seconds).toBeGreaterThan(0);
     expect(job.peak_gb).toBeGreaterThanOrEqual(1);
     expect(text).not.toContain('key differs from posted key');
     expect(await f.sql`SELECT outcome, claim_host FROM jobs WHERE id = ${target.id}`).toEqual([

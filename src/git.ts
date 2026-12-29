@@ -123,15 +123,10 @@ export class WorkingTree extends RefTree {
   private readonly visited = new Set<string>();
   private readonly repositories = new Set<string>();
   private readonly dirty: Set<string>;
-  private readonly format: 'sha1' | 'sha256';
   private readonly known: Set<string>;
 
   constructor(tree: RefTree, dirty: string[]) {
     super(tree.commit);
-    const format = git('rev-parse', '--show-object-format').trim();
-    if (format !== 'sha1' && format !== 'sha256')
-      throw new Error(`unsupported object format '${format}'`);
-    this.format = format;
     this.dirty = new Set(dirty.map((path) => path.replace(/\/+$/, '')));
     for (const path of this.dirty) {
       const state = workingEntry(path);
@@ -176,7 +171,7 @@ export class WorkingTree extends RefTree {
     } else {
       const file = workingFile(path);
       if (!file) throw new Error(`working input disappeared '${path}'`);
-      const blob = new Bun.CryptoHasher(this.format)
+      const blob = new Bun.CryptoHasher('sha1')
         .update(`blob ${file.bytes.length}\0`)
         .update(file.bytes)
         .digest('hex');

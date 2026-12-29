@@ -13,6 +13,7 @@ proof help run
 These print identical usage and description text. Every command accepts `--help` or `-h`,
 and `proof help <command>` is equivalent. Help recognizes these exact forms; extra arguments
 retain the command's normal errors. An unknown command exits 2 and lists valid commands.
+Repository commands require Git's `sha1` object format; other formats are refused by name.
 
 ```
 proof host                  keep configured workers running
@@ -1489,11 +1490,12 @@ repository's generator.
 ## JavaScript and TypeScript import inputs
 
 `{imports-of: entry}` selects the entry and its transitive runtime import closure.
-Whole-statement type imports and exports (`import type` and `export type`) do not
-select their targets. Inline-only forms such as `import { type T } from './leaf'`
+Whole-statement type imports and exports (`import type` and `export type`), except
+`import type X = require()` assignments, do not select their targets. Inline-only forms such as `import { type T } from './leaf'`
 and `export { type T } from './leaf'` keep their target because some runtimes still
 load the module. Default and namespace type forms
-are also omitted, as is `import type T = require('./x')`. A value, side-effect or dynamic
+are also omitted. Import assignments such as `import type T = require('./x')` are
+followed conservatively. A value, side-effect or dynamic
 import keeps the target selected,
 including mixed forms such as `import { type T, v }` and `export { type T, v }`.
 Type-position `import('./x').T` is conservatively followed in both modes.

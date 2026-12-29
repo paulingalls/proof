@@ -16,7 +16,7 @@ export const doctorUsage = 'usage: proof doctor';
 
 export const helpUsage = 'usage: proof help [<command>]';
 
-const commands: Record<string, [string, string]> = {
+export const commands: Record<string, [string, string]> = {
   check: [checkUsage, 'Check exact task selection against a requirement suite.'],
   plan: [
     planUsage,
@@ -67,7 +67,6 @@ Commands:
 ${Object.entries(commands)
   .map(([name, [, description]]) => `  ${name.padEnd(12)} ${description}`)
   .join('\n')}
-  help [<command>]   Show general help or one command's usage.
   --version          Print the installed version.
 
 proof.yaml root fields:

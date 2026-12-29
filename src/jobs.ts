@@ -25,7 +25,6 @@ export type Job = {
   key: string;
   price: number | null;
   class: 'normal' | 'background' | null;
-  expected_seconds: number | null;
   peak_gb: number | null;
   task_container_gb: number | null;
   container_gb: number | null;
@@ -97,7 +96,7 @@ function decodeJob(row: StoredJob): Job {
 export { initializeJobs } from './jobs-schema';
 
 const columns =
-  'id::text AS id, project, "commit", task, key, price, class, expected_seconds, peak_gb, task_container_gb, container_gb, platforms, poster_host, posted_at, log_public_key, tail_payload, tail_created_at::text AS tail_created_at, tail_reason, tail_path, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at, generated';
+  'id::text AS id, project, "commit", task, key, price, class, peak_gb, task_container_gb, container_gb, platforms, poster_host, posted_at, log_public_key, tail_payload, tail_created_at::text AS tail_created_at, tail_reason, tail_path, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at, generated';
 
 const unclaimed = 'outcome IS NULL AND claim_host IS NULL AND claim_token IS NULL';
 
@@ -295,8 +294,8 @@ export class Jobs {
   ) {
     const declared = JSON.stringify([...platforms].sort());
     const [created] = await query<StoredJob>(
-      `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price, log_public_key, generated, class, expected_seconds, peak_gb, task_container_gb, container_gb)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at, rerun_reason, price, log_public_key, generated, class, peak_gb, task_container_gb, container_gb)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (project, key) WHERE outcome IS NULL DO NOTHING RETURNING ${columns}`,
       project,
       commit,
@@ -310,7 +309,6 @@ export class Jobs {
       publicKey ?? null,
       generated ?? null,
       needs.class ?? null,
-      needs.expected_seconds ?? null,
       needs.peak_gb ?? null,
       needs.task_container_gb ?? null,
       needs.container_gb ?? null,
