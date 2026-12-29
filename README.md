@@ -589,7 +589,8 @@ selects the changed declaration bytes (for example, `proof.yaml`) as input.
 
 Optional `start-cores` is for a provider that costs more to start than to use, such as a phone
 simulator. It is claimed, with the provider's `memory-gb`, only while the start command runs, and
-the start waits for that room. Set it from the `host` figure a start line prints on a quiet host.
+the start waits for that room. A start line's
+`host` figure shows everything the host used meanwhile; `docs/commands.md` says how to read it.
 
 Optional `memory-gb` does the same for memory: a positive number of binary GB that each task needing
 this provider adds to its recorded peak, here and on a worker that takes its job. Declare both for

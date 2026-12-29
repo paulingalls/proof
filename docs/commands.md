@@ -253,7 +253,10 @@ already up claims nothing more. Without `start-cores` a start claims nothing. A 
 is the larger of its task's price and its providers' highest `start-cores`, on every host.
 A start line ends `; cores <n.n>, host <n.n>`: the average cores of the start command's own
 processes, and of everything on the host meanwhile. A simulator runs outside the command's
-processes, so set `start-cores` from the host figure of a start on an otherwise quiet host.
+processes and shows only in the host figure, which also counts everything else running then. Compare
+starts with the host's use just before them, over several starts, to choose `start-cores`.
+While a start waits, its run starts no other task except one whose providers are all up, so that
+its own small tasks do not take each core as it frees.
 These costs are read at run entry with history. They never enter proof keys, except when
 a task selects the declaration's changed bytes (for example, `proof.yaml`) as input.
 Capacity is `PROOF_CPUS` (a positive safe integer in decimal notation, without leading

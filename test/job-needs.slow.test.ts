@@ -77,7 +77,7 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
     {
       providers: {
         p: { start: 'true', cores: 2, 'start-cores': 2.5, 'memory-gb': 2.5, 'container-gb': 3 },
-        q: { start: 'true', 'container-gb': 4 },
+        q: { start: 'true', 'start-cores': 1, 'container-gb': 4 },
         heavy: { start: 'true', cores: 0.5, 'start-cores': 6 },
       },
     },

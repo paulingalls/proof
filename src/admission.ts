@@ -120,7 +120,13 @@ export class Admissions {
       entry.resume = undefined;
       resume();
     }
-    // After the tasks: one whose provider is up should not idle while another provider starts.
+    return held;
+  }
+  get startsWaiting() {
+    return this.starts.size > 0;
+  }
+  resumeStarts(cancelled: boolean, priority?: (id: string) => RunPriority) {
+    let held = false;
     for (const [id, { tasks, resume }] of this.starts) {
       const classes = tasks.map((task) => priority?.(task));
       const urgent = classes.find((jobClass) => jobClass !== 'background');

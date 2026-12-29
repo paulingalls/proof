@@ -74,3 +74,14 @@ for (const [start, stopCommand, phase] of [
     expect(result.out.match(timing(phase))).toHaveLength(1);
   });
 }
+
+test('a start line reports its own average cores beside the host’s', () => {
+  const start = 'end=$(($(date +%s) + 2)); while [ $(date +%s) -lt $end ]; do :; done';
+  const result = fixture({ t: task('true', ['p']) }, { p: { start } }).run();
+  expect(result.code).toBe(0);
+  const [, own, host] = result.out.match(/start ready .*; cores ([\d.]+), host ([\d.]+)$/m) ?? [];
+  // One process at a time: no more than about a core, and less on a loaded host.
+  expect(Number(own)).toBeGreaterThan(0.1);
+  expect(Number(own)).toBeLessThan(1.5);
+  expect(Number(host)).toBeGreaterThanOrEqual(Number(own) - 0.1);
+});
