@@ -1262,7 +1262,7 @@ saved 1m of 1.33m in 2d (75%); previous 2d: unavailable
 It works with or without `--set`, in any flag order. The shape is:
 
 ```text
-{days, tasks: [{task, median, cores, runs, held}], hosts: [...], queue,
+{days, tasks: [{task, median, cores, runs, held, cpu}], hosts: [...], queue,
  saved: {current, previous}}
 ```
 
@@ -1273,6 +1273,18 @@ number or `null` when unavailable. Zero remains numeric zero. Task `held` is
 `{seconds, held, measured}` with an unrounded seconds sum, positive-measurement count,
 and non-NULL measurement count in the window, or `null` when none was measured.
 It has no top-level counterpart.
+
+Task `cpu` groups measured attempts in the current window by platform. Each platform has
+`{runs, seconds}`: the count of attempts with a CPU reading and their unrounded total CPU
+seconds, including red and incomplete attempts regardless of wall-time availability.
+Divide `seconds` by `runs` for a mean. Platforms stay separate; a missing platform is `unknown`.
+Missing readings and attempts outside the window contribute nothing. No readings means `cpu`
+is `null`; a measured zero counts as a run with zero seconds. For example, the synthetic CLI
+fixture reports `darwin: {runs: 2, seconds: 3.75}`, `linux: {runs: 1, seconds: 4}` and
+`unknown: {runs: 1, seconds: 0}`. CPU covers the command and its waited descendants; container,
+simulator and emulator workloads outside that process tree, and provider starts, are excluded.
+CPU appears only in JSON; text output is unchanged.
+
 Dimension values are stored: commands must not print secrets, even from ambient env.
 
 The last line measures recorded savings: each skip, including past skips, costs the current
