@@ -113,6 +113,11 @@ export async function dispatch({
         )
       )
         budget.solo(false);
+    } catch (error) {
+      fail(error);
+    }
+    // Apart from the ledger writes above: while those fail, an aborted run must still end here.
+    try {
       if (processes.cancelled) watched.clear();
       else if (source?.observe) {
         for (const event of await source.observe()) {
