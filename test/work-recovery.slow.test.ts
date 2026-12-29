@@ -4,6 +4,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { Postgres, waitFor } from './support/postgres';
 import { Repo } from './support/repo';
+import { waitFile } from './support/wait-file';
 
 const postgres = new Postgres();
 const repos: Repo[] = [];
@@ -49,7 +50,7 @@ async function fixture(names = ['a']) {
     names.map((name) => [
       name,
       {
-        run: `touch '${control}/start-${name}-'$$; while [ ! -f '${control}/release-'$$ ]; do sleep 0.05; done`,
+        run: `touch '${control}/start-${name}-'$$; ${waitFile(control, 'release-$$', 0.05)}`,
         inputs: ['input'],
         platforms: [process.platform],
       },

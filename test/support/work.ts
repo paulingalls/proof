@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Postgres, waitFor, watchOutput } from './postgres';
 import { Repo } from './repo';
+import { waitFile } from './wait-file';
 
 const repos: Repo[] = [];
 const paths: string[] = [];
@@ -66,7 +67,7 @@ export async function setup(
 }
 
 export const gated = (control: string, id: string, release = id) =>
-  `echo hit >> '${control}/${id}'; while [ ! -f '${control}/release-${release}' ]; do sleep 0.05; done`;
+  `echo hit >> '${control}/${id}'; ${waitFile(control, `release-${release}`, 0.05)}`;
 
 export function launch(
   repo: Repo,

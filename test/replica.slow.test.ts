@@ -2,9 +2,10 @@ import { Database } from 'bun:sqlite';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { output, Postgres, waitFor } from './support/postgres';
 import { Repo } from './support/repo';
+import { waitFile } from './support/wait-file';
 
 let postgres: Postgres;
 const repos: Repo[] = [];
@@ -317,7 +318,7 @@ test('losing Postgres after planning retains results and makes only the attempte
       project: 'example',
       tasks: {
         lint: {
-          run: `touch ${ready}; while ! test -e ${release}; do sleep 0.02; done`,
+          run: `touch ${ready}; ${waitFile(dirname(release), 'release', 0.02)}`,
           inputs: ['src/**'],
         },
         check: { run: 'exit 0', inputs: ['src/**'] },

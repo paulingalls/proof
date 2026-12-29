@@ -4,6 +4,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hold } from './support/budget';
 import { output, Postgres, waitFor, watchOutput } from './support/postgres';
+import { waitFile } from './support/wait-file';
 import { classLine, clone, directory, gated, launch, setup, task } from './support/work';
 
 const postgres = new Postgres();
@@ -82,10 +83,9 @@ test('once waits for host room, reports it once, and claims after an ordinary ru
     {
       a: task(`touch '${control}/a'`, { needs: ['p'], lane: 'lane' }),
       b: task(),
-      local: task(
-        `touch '${control}/ready'; while [ ! -f '${control}/release' ]; do sleep 0.05; done`,
-        { platforms: undefined },
-      ),
+      local: task(`touch '${control}/ready'; ${waitFile(control, 'release', 0.05)}`, {
+        platforms: undefined,
+      }),
     },
     {
       providers: { p: { start: `touch '${control}/p'`, stop: 'true' } },
@@ -140,7 +140,7 @@ test('once waits for host room, reports it once, and claims after an ordinary ru
 test('an empty ledger takes one oversized job and leaves the next open', async () => {
   const control = directory();
   const f = await setup(postgres, {
-    a: task(`touch '${control}/ready'; while [ ! -f '${control}/release' ]; do sleep 0.05; done`),
+    a: task(`touch '${control}/ready'; ${waitFile(control, 'release', 0.05)}`),
     b: task(),
   });
   expect(f.post().code).toBe(0);
@@ -172,7 +172,7 @@ test('drains the earliest commit with one checkout and preparation per commit', 
       ['a', 'b'].map((id) => [
         id,
         task(
-          `value=$(cat input); cat input >> '${control}/${id}'; touch "${control}/ready-$value-${id}"; while [ ! -f "${control}/release-$value-${id}" ]; do sleep 0.05; done`,
+          `value=$(cat input); cat input >> '${control}/${id}'; touch "${control}/ready-$value-${id}"; ${waitFile(control, `release-$value-${id}`, 0.05)}`,
           { dimensions: ['version'] },
         ),
       ]),
