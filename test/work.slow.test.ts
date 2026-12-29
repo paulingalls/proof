@@ -442,7 +442,7 @@ for (const active of [false, true])
         postgres,
         // exec: a signal sent as the marker appears would otherwise race the shell's fork of
         // sleep, and a member the group signal missed keeps the run draining for 100 s.
-        { a: task(`touch '${control}/ready'; exec sleep 100`, { needs: ['p'] }) },
+        { a: task(`: > '${control}/ready'; exec sleep 100`, { needs: ['p'] }) },
         { providers: { p: { start: 'true', stop: `touch '${control}/stopped'` } } },
       );
       if (active) expect(f.post().code).toBe(0);

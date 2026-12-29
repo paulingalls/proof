@@ -192,7 +192,21 @@ export class CoreBudget {
   }
 
   fits(id: string, usage: CoreUsage, minimum = 0) {
-    return fits(usage, Math.max(this.prices.get(id) ?? 1, minimum), this.memoryOf(id));
+    return fits(usage, Math.max(this.priceOf(id), minimum), this.memoryOf(id));
+  }
+
+  priceOf(id: string) {
+    return this.prices.get(id) ?? 1;
+  }
+
+  /** Whether a task fits beside what runs and `cores` more that are promised but not yet claimed. */
+  beside(cores: number) {
+    if (!cores || this.priority === 'immediate') return () => true;
+    const usage = this.placement();
+    usage.count++;
+    usage.claimed += cores;
+    usage.youngClaimed += cores;
+    return (id: string, minimum: number) => this.fits(id, usage, minimum);
   }
 
   pass() {
@@ -247,7 +261,7 @@ export class CoreBudget {
   claim(id: string, jobClass?: RunPriority, minimum = 0) {
     const priority = jobClass ?? this.priority;
     if (this.owns(id)) return true;
-    const price = Math.max(this.prices.get(id) ?? 1, minimum);
+    const price = Math.max(this.priceOf(id), minimum);
     if (priority === 'immediate') {
       this.write(`claiming '${id}'`, () => this.insertClaim(id));
     } else {
@@ -288,7 +302,7 @@ export class CoreBudget {
       .query(
         'INSERT INTO claims (run, task, owner, price, memory, claimed_at) VALUES (?, ?, ?, ?, ?, ?)',
       )
-      .run(this.run, id, process.pid, this.prices.get(id) ?? 1, this.memoryOf(id), Date.now());
+      .run(this.run, id, process.pid, this.priceOf(id), this.memoryOf(id), Date.now());
   }
 
   private reserve(
@@ -363,7 +377,7 @@ export class CoreBudget {
     priority: RunPriority,
   ) {
     this.refusal.set(priority, reading);
-    const running = this.prices.get(id) ?? 1;
+    const running = this.priceOf(id);
     if (reading.usage)
       if (!reading.earlier && fits(reading.usage, running, this.memoryOf(id)))
         this.startOnly.add(id);

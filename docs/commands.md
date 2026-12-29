@@ -258,9 +258,9 @@ Once the job has waited 10 seconds from its first budget refusal, if its latest 
 for startup cores (its running cores and memory fit, with no earlier run ahead), this run holds
 siblings whose providers are not all up in the slot they would take, except already proven tasks. The held job stays unclaimed
 and open to other hosts. Siblings are admitted again when it is taken elsewhere or starts here.
-In every run the same restriction holds from the moment a task that must start such a provider is
-admitted until that start has its room, and again from the end of the start until the task asks
-for its running cores. A ready instance counts only in an available lane slot the job can
+In every run, once a task that must start such a provider is admitted, those cores are kept free
+until the start asks for them, and the task's running cores from the end of the start until the
+task asks for them; tasks that fit beside them run. A ready instance counts only in an available lane slot the job can
 take; an instance busy in another slot cannot be reused.
 An empty host still takes one oversized job. This check records the running price, without
 reserving startup cores across the store claim: provider startup then acquires its own claim,

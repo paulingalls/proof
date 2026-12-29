@@ -187,24 +187,28 @@ export async function dispatch({
         const startHeld = pending.find(({ id }) => sharing(id) && budget.heldForStart(id))?.id;
         // A task hashes its inputs before it asks for its start, and again before it asks for its
         // cores once its providers are up. Other passes run meanwhile.
-        const startDue = [...active.values()].some(
-          ({ id, allocation, ownsJob, resume }) =>
-            startNeed(id, allocation) > 0 ||
-            (!ownsJob &&
-              !resume &&
-              view()
-                .tasks.get(id)
-                ?.needs?.every((name) => providers.settled(name, allocation.slot))),
-        );
-        if ((admissions.startsWaiting || startHeld || startDue) && !processes.cancelled)
+        const promised = new Map<string, number>();
+        for (const { id, allocation, ownsJob, resume } of active.values()) {
+          const needs = view().tasks.get(id)?.needs ?? [];
+          const up = needs.every((name) => providers.settled(name, allocation.slot));
+          const start = startNeed(id, allocation);
+          if (start) promised.set(`${needs} ${allocation.slot}`, start);
+          else if (up && !ownsJob && !resume) promised.set(id, budget.priceOf(id));
+        }
+        const due = promised.values().reduce((total, cores) => total + cores, 0);
+        const waiting = admissions.startsWaiting || startHeld !== undefined;
+        if ((waiting || due) && !processes.cancelled) {
+          const fitsBeside = budget.beside(due);
           for (const { id, lane } of pending) {
             const needs = view().tasks.get(id)?.needs ?? [];
-            const { slot } = lanes.next(lane);
-            const ready = needs.length > 0 && needs.every((name) => providers.up(name, slot));
+            const next = lanes.next(lane);
+            const ready = needs.length > 0 && needs.every((name) => providers.up(name, next.slot));
             if (id === startHeld || ready || preview.get(id)?.startsWith('PROVEN ')) continue;
+            if (!waiting && fitsBeside(id, startNeed(id, next))) continue;
             excluded.add(id);
             gated = true;
           }
+        }
         const exclusive = source?.exclusive?.();
         const eligible = exclusive ? pending.filter(({ id }) => id === exclusive) : pending;
         const normal = eligible.filter(({ id }) => source?.priority?.(id) !== 'background');
@@ -269,7 +273,8 @@ export async function dispatch({
             ) {
               gated = true;
               excluded.add(candidate.id);
-              budget.release(candidate.id);
+              // A refusal by the budget left nothing to give back, and its reason must stand.
+              if (room) budget.release(candidate.id);
               // The run holding the memory may be waiting for this host's solo turn.
               if (!active.size) budget.solo(false);
               // Memory kept for jobs that cannot start would hold up the run they wait for.

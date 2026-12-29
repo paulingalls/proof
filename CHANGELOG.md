@@ -7,13 +7,13 @@
   afterward only siblings whose providers are all up or that are already proven pass. A job
   short of running cores or memory does not hold siblings. The job stays unclaimed for other
   hosts, and siblings resume once it is taken or starts.
-- In every run, a task admitted before a provider it must start with `start-cores` holds siblings
-  until that start begins, and again once it ends until the task asks for its cores. They could
-  take the room while the task's inputs were being hashed.
+- In every run, the cores of a provider start still to come are kept free from the moment its task
+  is admitted, and the task's own cores from the end of the start until it asks for them. Tasks
+  that fit beside them run. Before, others could take that room while inputs were being hashed.
 - A task goes ahead of a waiting start only if its provider is up in the lane slot the task
   would take. Any slot's instance counted before.
-- Tasks held for a start are considered again within 100 ms of the start getting its room. Before,
-  they waited for another event, such as a task ending.
+- Tasks held for a start are considered again every 100 ms. Before, they waited for another
+  event, such as a task ending, even after the start had its room.
 
 ## 0.79.2
 
