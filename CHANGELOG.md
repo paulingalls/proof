@@ -1,11 +1,18 @@
 # Changelog
 
-## 0.79.14
+## 0.79.15
 
 - Each provider stop checks current local demand before marking the provider stopped. A job
   returned during another provider’s stop keeps its provider until it finishes.
 - Dispatch failures, including a failed solo-ledger write, abort and drain running tasks before
   provider teardown. Aborted tasks keep incomplete history without publishing a red or proof.
+
+## 0.79.14
+
+- A failed worker setup declines that commit's listed jobs locally and keeps the worker
+  available for other commits. Jobs stay open for another worker; restart to retry declined
+  IDs. The diagnostic names the commit, exit code and retained log; `work --once` exits 1
+  after a setup decline. Restart workers on this release to use the rule.
 
 ## 0.79.13
 

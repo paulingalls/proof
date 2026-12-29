@@ -12,6 +12,7 @@ const reads: Record<string, string[]> = {
   workers: [clock],
   'previous-release': [clock, 'bun.lock'],
   'work-load': [clock],
+  'work-setup': [clock],
   'work-recovery': [clock],
 };
 
