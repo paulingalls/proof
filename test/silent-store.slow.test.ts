@@ -49,6 +49,7 @@ test("a logged-in silent store falls back to this machine's proofs", async () =>
         expect(proxy.swallowed()).toBeGreaterThan(0);
         expect(Date.now() - silentAt).toBeLessThan(limit + 10_000);
         expect(result.err.match(/store unreachable/g)).toHaveLength(1);
+        expect(result.err).toContain('no store answer for 45 seconds; connection closed');
         expect(result.err).toContain("using this machine's own proofs");
         expect(result.err).not.toContain('proof-test');
         expect(result.err).toContain('127.0.0.1');
@@ -93,7 +94,6 @@ test('a worker whose store goes silent keeps its claim and ends uncertain, never
         proxy.silence(true);
         writeFileSync(join(control, 'release-a'), '');
         await waitFor(async () => run.err().includes('store unreachable'), 65);
-        expect(run.err()).toContain('store unreachable');
         expect(run.out()).not.toMatch(/; shared(?:;|\n)/);
         proxy.resume();
         const result = await run.done;
