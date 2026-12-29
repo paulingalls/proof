@@ -50,7 +50,6 @@ const represents: Record<string, string> = {
   host: 'host-workers host-drain workers',
   'host-control': 'host-drain',
   imports: 'imports import-types workspaces closure-manifests',
-  invalidate: 'flakes',
   'job-logs': 'job-logs offer offer-recovery',
   'job-choice': 'work-fit',
   'job-needs': 'job-needs offer offer-fresh',

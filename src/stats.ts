@@ -3,27 +3,18 @@ import { flags } from './flags';
 import { generateEvents } from './generate';
 import { currentTree, decide, linkInspector } from './plan';
 import { localDay, Store } from './store';
-import { cores, estimate, format, median, midpoint, pricesFor } from './timing';
+import { cores, estimate, format, midpoint, pricesFor } from './timing';
 
 type Held = { seconds: number; held: number; measured: number };
 
-export const statsUsage =
-  'usage: proof stats [--never-green | [--since Nd] [--by <dimension>]] [--set <name>] [--json]';
+export const statsUsage = 'usage: proof stats [--since Nd] [--set <name>] [--json]';
 
 export async function stats(args: string[]) {
-  const { values, on } = flags(
-    args,
-    statsUsage,
-    ['--set', '--since', '--by'],
-    ['--json', '--never-green'],
-  );
+  const { values, on } = flags(args, statsUsage, ['--set', '--since'], ['--json']);
   const set = values['--set'];
-  const by = values['--by'];
   const since = values['--since'];
   const json = on.has('--json');
-  const neverGreen = on.has('--never-green');
   if (since !== undefined && !/^[1-9]\d*d$/.test(since)) throw new Error(statsUsage);
-  if (neverGreen && (since !== undefined || by !== undefined)) throw new Error(statsUsage);
   const days = since === undefined ? 30 : Number(since.slice(0, -1));
   if (!Number.isSafeInteger(days)) throw new Error(statsUsage);
   const now = new Date();
@@ -35,20 +26,7 @@ export async function stats(args: string[]) {
   if ([start, end, previous].some((date) => !Number.isFinite(+date))) throw new Error(statsUsage);
   const view = currentTree();
   const tasks = selectTasks(view.tasks, set);
-  if (by && ![...tasks.values()].some((task) => task.dimensions?.some(([name]) => name === by)))
-    throw new Error(statsUsage);
   await Store.use(view.project, async (store) => {
-    if (neverGreen) {
-      const today = localDay(now);
-      const history = await store.history(view.project, today, today);
-      const green = new Set(
-        history.results.filter((row) => row.outcome === 'green').map((row) => row.task),
-      );
-      const ids = [...tasks.keys()].filter((id) => !green.has(id));
-      if (json) console.log(JSON.stringify(ids));
-      else for (const id of ids) console.log(id);
-      return;
-    }
     const events = view.generate ? generateEvents(view.project, start, now) : undefined;
     const runs = events?.filter((seconds): seconds is number => seconds !== null);
     const generation =
@@ -76,9 +54,7 @@ export async function stats(args: string[]) {
       ),
     );
     const running = decisions.filter(({ state }) => state === 'RUN').map(({ task }) => task);
-    const history = await store.history(view.project, localDay(previous), localDay(end), {
-      dimension: by,
-    });
+    const history = await store.history(view.project, localDay(previous), localDay(end));
     const results = history.results.filter((row) => tasks.has(row.task));
     const prices = pricesFor(results);
     const own = Map.groupBy(results, (row) => row.task);
@@ -105,36 +81,10 @@ export async function stats(args: string[]) {
             measured: measurements.length,
           }
         : null;
-      const report: {
-        task: string;
-        median: number | null;
-        cores: number | null;
-        runs: number;
-        held: Held | null;
-        split?: {
-          dimension: string;
-          values: { value: string | null; median: number | null; runs: number }[];
-        };
-      } = { task: id, median: price, cores: taskCores, runs: count, held };
-      reports.push(report);
+      reports.push({ task: id, median: price, cores: taskCores, runs: count, held });
       lines.push(
         `${id}: median ${timing(price)}; ${count} runs in ${days}d${taskCores === null ? '' : `; cores ${taskCores.toFixed(1)}`}${held?.held ? `; ${heldText(held)}` : ''}`,
       );
-      if (by && tasks.get(id)?.dimensions?.some(([name]) => name === by)) {
-        const groups = new Map<string | null, typeof rows>();
-        for (const row of rows.filter(inWindow)) {
-          const value = row.dimension_value;
-          groups.set(value, [...(groups.get(value) ?? []), row]);
-        }
-        const values = [...groups]
-          .sort(([a], [b]) => (a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? -1 : 1))
-          .map(([value, rows]) => ({ value, median: median(rows), runs: rows.length }));
-        report.split = { dimension: by, values };
-        for (const value of values)
-          lines.push(
-            `  ${by}=${value.value === null ? '(no recorded value)' : JSON.stringify(value.value)}: median ${timing(value.median)}; ${value.runs} runs in ${days}d`,
-          );
-      }
     }
     const { seconds: estimated, unpriced } = estimate(running, prices);
     lines.push(

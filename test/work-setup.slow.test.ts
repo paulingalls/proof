@@ -240,7 +240,8 @@ YAML
     expect(await f.sql`SELECT outcome FROM jobs`).toEqual([{ outcome: 'green' }]);
     const fresh = clone(f.source);
     // Remove proof so the same posted task actually gets claimed in the second checkout.
-    expect(f.poster.cli(['invalidate', '--task', 'a', '--all'], f.env).code).toBe(0);
+    await f.sql`DELETE FROM proofs`;
+    rmSync(f.env.PROOF_STATE_DIR, { recursive: true });
     f.post();
     const second = f.work(fresh);
     expect(second.code, second.err + second.out).toBe(0);

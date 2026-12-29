@@ -6,6 +6,25 @@
   large project's list is 69 MB as text and 1 MB packed, and a busy host's oldest of 32 was 25
   minutes old. The old `.json` files under the state directory's `generated` are neither read nor
   deleted; remove them once no older version runs on the host.
+- `proof invalidate` is gone and is refused as an unknown command. To run a proven task again use
+  `proof run --fresh --tasks <t>`: its green replaces the proof and its red deletes it. The
+  `manual` rows it left in a store stay out of `stats` and `flakes`.
+- `stats --by` and `stats --never-green` are gone; each is refused with usage (exit 2). Results no
+  longer store dimension values; `doctor` still prints this machine's. Nothing replaces the
+  never-green list: in `stats --json` a task whose `median` is `null` has no timed green.
+- `proof host --help` prints the forms of the command and the path of the installed
+  `docs/commands.md`; the host file, restart rules and service examples are in its sections
+  "Keeping a host's workers running" and "Draining workers", no longer in the help text.
+- A Python `import_module("...")` or `__import__("...")` name written with a backslash escape is no
+  longer decoded: the task is undecidable, as for a computed name, and runs every time. Write the
+  module name plainly or in a raw string.
+- A `{dotenv: path, exclude: [names]}` input is refused as an unknown field, naming the task, input
+  set or `generate`; it was accepted and ignored. Take it out, and use `links` when a task needs an
+  ignored file.
+- A store is no longer migrated when opened. One last opened by 0.72.0 or later has every column
+  and is unaffected. One last opened by an earlier version lacks some: commands fail (exit 2)
+  naming the missing column, and a schema-1 store is refused by version. Open such a store once
+  with a version from 0.72.0 through 0.73.1 first, or start a new one.
 
 ## 0.74.0
 

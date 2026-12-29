@@ -52,7 +52,6 @@ export async function record(args: string[]) {
       otherBytes !== undefined,
       otherBytes !== undefined,
       current.env,
-      current.dimensionValues,
     );
     const suffix = sharing === 'local' ? '' : `; ${sharing}`;
     if (otherBytes && outcome === 'red')

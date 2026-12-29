@@ -33,17 +33,11 @@ test('dimension declarations validate every reader and included, unselected task
   f.repo.commit({ 'proof.d/tasks.yaml': JSON.stringify({ tasks: { native: task(['missing']) } }) });
   f.repo.write('.git/cases.yaml', '[{"name":"same","from":"HEAD","to":"HEAD","expect":[]}]');
   const commands = `plan;run --tasks plain;record plain --outcome green;why plain;
-status --ref HEAD;lint;doctor;check .git/cases.yaml;stats;flakes;invalidate --task plain`;
+status --ref HEAD;lint;doctor;check .git/cases.yaml;stats;flakes`;
   for (const command of commands.split(';'))
     expect(f.cli(command.trim().split(' '), 2)).toContain("unknown dimension 'missing'");
-  for (const source of [
-    doc({}, { native: { ...task(), inputs: [{ dotenv: 'dimension' }] } }),
-    doc({}, {}, { inputs: { bad: [{ dotenv: 'dimension' }] } }),
-    doc({ 'a:b': 'printf demo' }, {}),
-  ]) {
-    f.repo.commit({ 'proof.yaml': source });
-    expect(f.cli(['plan'], 2)).toContain(source.includes('a:b') ? 'a:b' : 'dimension');
-  }
+  f.repo.commit({ 'proof.yaml': doc({ 'a:b': 'printf demo' }, {}) });
+  expect(f.cli(['plan'], 2)).toContain('a:b');
 });
 
 test('dimension-only identity uses current values, stored hashes and each ref command', () => {
@@ -53,7 +47,7 @@ test('dimension-only identity uses current values, stored hashes and each ref co
       { tool: old },
       {
         ...base,
-        native: { ...task(['tool']), env: ['TOOL'], inputs: ['input', { dotenv: 'stack.conf' }] },
+        native: { ...task(['tool']), env: ['TOOL'], inputs: ['input'] },
       },
     ),
   );

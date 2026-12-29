@@ -54,22 +54,8 @@ any confirmed local deletion, without claiming shared deletion. An offline fresh
 veto survives deletion and blocks a still-green remote after reconnect until a clean local
 green or confirmed red share clears it.
 
-`invalidate` also writes local first, then shared. Each proof deletion, its untimed
-`manual` result (`dirty = 0`) and its `manual` contradiction (`deleted_proof = 1`)
-commit together under the existing per-key lock. The contradiction references the
-removed proof's green result and the new manual result; schema version remains 2.
-An absent proof writes no history. Counts distinguish confirmed local and shared deletions.
-If the configured store is unreachable, the local deletion remains committed and the
-command exits 2 saying `shared proof may survive`, even if no local proof existed.
-A lost connection during commit receives no special handling. Authentication, schema
-and query failures remain loud errors.
-
-Manual deletion creates no unshared-red veto and is never replayed. On reconnect a
-surviving shared proof can therefore be PROVEN again. A second clone must observe the
-deletion online before its replica stops serving its old proof offline. That observation
-uses the existing result-bound contest marker, rendered as `contested: red at <commit>`;
-a later clean local green replaces it. Offline clones cannot learn unseen deletions.
-`flakes` excludes manual history; `stats` excludes manual result rows from run counts.
+A store may hold `manual` results and `manual` contradictions (`deleted_proof = 1`) written
+by the removed `invalidate` command. `stats` and `flakes` leave them out.
 
 Local result sharing queues, replays and uploads nothing on reconnect. Local proofs are never
 copied to Postgres retroactively. A missed share costs another run. Without a
@@ -77,30 +63,25 @@ Postgres configuration, `plan`, `run` and `record` print no replica or sharing d
 
 New proofs store only `dimension:<name>` identities in `env_hashes`, with SHA-256 of each
 selected dimension's trimmed stdout, captured with the key by both `record` and `run`.
-Task env and deprecated dotenv inputs contribute no identities. `why` ignores those identities
+Task env contributes no identities. `why` ignores those identities
 in historical proofs and compares dimensions only. Scheme 4 and schema 2 remain unchanged.
 Nullable `proofs.env_hashes` is JSON name/identity pairs: NULL denotes unavailable historical
-metadata; `[]` denotes no dimensions. Opening older stores preserves results and proofs
-without backfilling identities.
+metadata; `[]` denotes no dimensions.
 
-Declared dimension values are non-secret facts. `record` and `run` also write their resolved,
-trimmed values for every result outcome, in the result transaction on each backend. A dimension
-must not print a secret, even if its command reads ambient env. General command output and logs
-remain excluded from result metadata; encrypted posted-job tails live only in the shared jobs
-registry described below. The additive `dimension_values` table has `result_id` referencing `results(id)`,
-`name`, and `value`, with primary key `(result_id, name)`. It is created with `IF NOT EXISTS`;
-schema version stays 2, and v0.14.1 clients continue opening and writing the store. No values are
-backfilled: older clients' results appear under `(no recorded value)` in `stats --by`.
-These stored facts do not change keys, skip pricing or savings.
+Declared dimension values are non-secret facts: `doctor` prints them and their hashes are
+stored. A dimension must not print a secret, even if its command reads ambient env. General
+command output and logs remain excluded from result metadata; encrypted posted-job tails live
+only in the shared jobs registry described below. The `dimension_values` table (`result_id`,
+`name`, `value`) is still created, because workers on older versions insert into it; this
+version neither writes nor reads it.
 
 Executed attempts store nullable `results.cpu_seconds DOUBLE PRECISION` alongside wall
 `seconds` in both Postgres and the local replica. Units are CPU seconds for the command and
 its waited descendants; providers and Docker workloads outside that process tree are excluded.
 Both measurements belong to the same attempt, including strict-input retries and verified
-flakes' separate red and green rows. Manual `proof record` and invalidation rows have no CPU
-figure. Opening a store adds the nullable column in place under the schema transaction/lock;
-schema version stays 2. Existing rows remain NULL, and older clients can still insert by named
-columns without supplying CPU. No history is backfilled.
+flakes' separate red and green rows. Manual `proof record` rows have no CPU
+figure. Rows written before the column existed are NULL, and older clients can still insert
+by named columns without supplying CPU.
 
 Every new result stores nullable `results.platform TEXT`, the platform it ran on; NULL means an
 older client recorded it. Only the unchanged-red refusal reads it.
@@ -112,18 +93,20 @@ over reacquisitions after provider waits. Jobs and lanes before the first refusa
 provider starts are excluded. Time after refusal still counts while a cheaper task in
 the same run holds the job slot. Overlapping tasks each count their wait, so sums are
 task time, not elapsed time. Never held is 0; NULL means unmeasured (older clients,
-manual `proof record`, invalidations or a refusal still open when recording).
+manual `proof record` or a refusal still open when recording).
 A verified strict-inputs flake stores NULL on its first row and the duration only on
 its final row, counting one admission once. Held time never affects `seconds`, prices,
-cores, keys or savings. Any command from 0.51.0 that opens a store adds the column in
-place under the existing schema transaction/lock. Schema version stays 2, nothing is
-backfilled, and older clients keep inserting by named columns without supplying it.
+cores, keys or savings. Nothing is backfilled, and older clients keep inserting by named
+columns without supplying it.
 
-The first client at this version migrates a fresh, unversioned or schema-1 store to schema 2
-under the schema transaction/lock. Any command opening the store can migrate it, including
-`doctor`. A client predating schema 2 then exits 2 naming the stored and supported versions until it
-upgrades. Upgrade clients sharing a store together. Newer unsupported schemas are rejected
-without changing history.
+A new store is created at schema 2 with every table and column, under the schema
+transaction/lock, by whichever command opens it first, `doctor` included. A store that exists
+is not migrated: each `CREATE TABLE IF NOT EXISTS` leaves an existing table as it is. A store
+last opened by 0.72.0 or later already has every column. One last opened by an earlier version
+lacks some, and commands fail (exit 2) naming the missing column; open it once with a version
+from 0.72.0 through 0.73.1, which still add them, or start a new store. A schema-1 store and
+any other schema version are rejected, naming the stored and supported versions, without
+changing history.
 
 `why` reads surviving proofs across keys from the shared store when reachable, ordered by
 finish time and result id, newest first. It selects the newest proof whose `dimension:` identities
@@ -308,8 +291,7 @@ store not used: project '<name>' is not listed in <file>; using this machine's p
 
 `doctor` instead prints that diagnostic on its `Store:` line, with empty stderr,
 and checks SQLite: healthy SQLite and dimensions exit 0; failed dimensions exit 1.
-Unlisted `invalidate` deletes only local proofs and can succeed; it does not
-attempt shared invalidation. The file URL must still be valid even for an unlisted project.
+The file URL must still be valid even for an unlisted project.
 
 Older clients read only the URL and ignore the list. All worktrees declaring a
 listed project name remain eligible; omit that name to keep all of them local.
@@ -362,9 +344,8 @@ Schema version stays 2; schema-2 clients such as v0.14.1 can still read and reco
 syntax they understand. Older parsers do not accept the new `platforms` declaration field.
 SQLite replicas hold neither jobs nor workers. Opening a pre-registration registry adds
 `workers` without changing jobs or results. Older clients ignore the additive table.
-Opening a pre-reason registry adds nullable `workers.no_room TEXT` in the same schema
-transaction. v0.60.2 workers omit it on registration and read as having room; v0.60.2
-posters ignore it and continue posting and waiting.
+`workers.no_room TEXT` is nullable: v0.60.2 workers omit it on registration and read as having
+room; v0.60.2 posters ignore it and continue posting and waiting.
 Result/proof publication remains in the existing tables; finishing a job alone does not publish
 a proof.
 
@@ -411,9 +392,9 @@ stamped with `clock_timestamp()`. On every shared-store open, an UPDATE clears e
 older than seven days by database time and their path metadata, retaining the timestamp,
 expiry reason and job row. There is no local copy or background expiry service.
 
-Opening an older registry adds nullable `price DOUBLE PRECISION`, `class TEXT`,
+The registry has nullable `price DOUBLE PRECISION`, `class TEXT`,
 `expected_seconds DOUBLE PRECISION`, `peak_gb DOUBLE PRECISION`,
-`task_container_gb DOUBLE PRECISION` and `container_gb DOUBLE PRECISION` without a schema-version change or backfill.
+`task_container_gb DOUBLE PRECISION` and `container_gb DOUBLE PRECISION`; nothing is backfilled.
 Post and offer compute needs once from committed declarations and all-time shared history:
 price is the ordinary core-budget price including needed providers; expected seconds is the
 median of timed greens; peak GB is the recent measured process peak alone; task container GB is
@@ -494,8 +475,7 @@ Nullable `rerun_reason` carries the poster's explicit unchanged-red override. It
 and worker claims use the same project transaction lock, so an unclaimed job can gain a
 reason but a claimed job cannot silently lose or replace its worker's reason. All jobs of one
 posting invocation are written in one transaction under that same lock, using the existing
-unique-index deduplication path, so workers never list half a posting. Migration checks columns
-before ALTER, so reopening an already migrated registry needs no table-exclusive migration lock.
+unique-index deduplication path, so workers never list half a posting.
 
 Nullable `renewed_at` (TIMESTAMPTZ) and nonnegative `lease_lapses` (INTEGER, default 0) are
 added idempotently without a schema-version change or timestamp backfill. `claimed_at`

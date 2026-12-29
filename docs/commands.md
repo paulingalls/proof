@@ -24,12 +24,11 @@ proof why <task>            current key parts and changes since the newest proof
 proof status --ref <ref> [--set <name>] [--json]  proof state at a committed ref
 proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]  run tasks and record each result
 proof record <task> --outcome green|red|incomplete [--seconds N]
-proof invalidate --task <t> [--key k | --all]  delete proofs with a manual audit
 proof flakes [--since Nd]    tasks ranked by ordinary contradictions
 proof lint                   check declarations against the staged tree
 proof check <cases.yaml>     run a requirement suite
 proof doctor                 store health and all declared dimension values
-proof stats [--never-green | [--since Nd] [--by <dimension>]] [--set <name>] [--json]  timings, current RUN estimate and time saved
+proof stats [--since Nd] [--set <name>] [--json]  timings, current RUN estimate and time saved
 ```
 
 `run` exits 0 when every task is proven or green, 1 when a task is red/incomplete/refused or a provider
@@ -278,8 +277,8 @@ provider starts are excluded. After refusal, time counts even while a cheaper ta
 the same run holds the job slot. Simultaneously held tasks each count their own wait;
 sums are task time, not elapsed time. Positive waiting appends `; held <n.n>s` immediately
 after cores in the result summary, or before diagnostics when cores are unavailable.
-The unrounded duration is stored as `held_seconds`; never held is 0. Older clients,
-manual `record` and invalidations leave it NULL. An unfinished refusal is unmeasured.
+The unrounded duration is stored as `held_seconds`; never held is 0. Older clients
+and manual `record` leave it NULL. An unfinished refusal is unmeasured.
 A verified strict-inputs flake assigns the duration only to its final result row;
 the first red row has NULL, so the one admission counts once.
 
@@ -845,7 +844,7 @@ the existing `not recorded` reason.
 
 Ordinary globs consider tracked paths and untracked paths that Git does not ignore. An ignored literal
 input is missing: it stays outside the sandbox and prevents recording, with its path reported.
-Use `links` for ignored file access. Remove deprecated `{dotenv: path}` inputs; they are ignored.
+Use `links` for ignored file access. A `{dotenv: path}` input is refused as an unknown field.
 
 A dirty tree still executes and records results. Dirt blocks publication only for tasks selecting
 that path, including selected `unkeyed` and `super-only` files. A blocked task says
@@ -1040,7 +1039,7 @@ machine's own proofs.
 `proof status --ref <ref> [--set <name>] [--json]` judges selected tasks using that ref's committed
 `proof.yaml`, included declarations and input bytes, plus this machine's declared dimension values.
 It resolves branches, commit ids, lightweight tags and annotated tags without checking out the
-ref, running tasks or starting providers. Input bytes come from the ref; dimension values come from this invocation. Env and deprecated dotenv inputs do not enter keys. For example:
+ref, running tasks or starting providers. Input bytes come from the ref; dimension values come from this invocation. Env does not enter keys. For example:
 
 ```sh
 bunx proof status --ref HEAD --json
@@ -1061,19 +1060,19 @@ a task selects, a file hidden by `assume-unchanged` or
 `skip-worktree`, or a linked `node_modules` escaping into tracked files. Status's `trusted links`
 suffix restates the declaration rather than reporting an inspection.
 
-`proof stats [--never-green | [--since Nd] [--by <dimension>]] [--set <name>] [--json]` reports the current declaration roster in
+`proof stats [--since Nd] [--set <name>] [--json]` reports the current declaration roster in
 its declared order. `--set` scopes every task, count, estimate and total to that set;
 an unknown set exits 2 as in `plan`. Removed or renamed tasks leave all figures.
 Each task's median uses every timed green result across keys, hosts and dates,
 including dirty results. An even sample averages its middle two values; untimed
 and non-green results do not price skips. Run counts include green, red and incomplete results,
-timed or untimed, in the current window; manual invalidation records are excluded.
+timed or untimed, in the current window; the `manual` rows that the removed `invalidate`
+command left in a store are excluded.
 
 Task rows also show `; cores <n.n>` when CPU history is available. This is the
 highest of each result's CPU seconds divided by its own wall seconds, over the last ten greens
 with a CPU figure and positive wall seconds, across keys and hosts.
-It includes zero CPU; rows without an eligible sample omit the text suffix. Dimension splits
-are unchanged. For the `nap` run above, `proof stats` printed
+It includes zero CPU; rows without an eligible sample omit the text suffix. For the `nap` run above, `proof stats` printed
 `nap: median 4.32s; 1 runs in 30d; cores 0.0` on a contended host.
 `proof stats --json` reported unrounded `cores: 0.008114789114065712` for that run.
 
@@ -1087,28 +1086,6 @@ it excludes jobs and lanes before the first refusal and provider starts, and inc
 time after refusal while a cheaper task holds the same run's job slot. Overlapping
 waits sum as task time, not elapsed time. Waiting changes no execution seconds, prices,
 cores, keys or savings.
-
-`stats --never-green` lists selected declared task ids with no green result under any key,
-one per line in declaration order, with no statistics trailer. Reds and incompletes do not
-count as green. Any green suffices, including an untimed or dirty result, an old key, or a
-result whose proof was invalidated. The inventory is all-time; offline it reflects only this
-machine's local history. It accepts `--set` and `--json` in either order. Combining it with
-`--since` or `--by`, or repeating it, exits 2 with usage. Empty text output has no lines;
-empty JSON is `[]`.
-
-For the example above, with both tasks in `sets: [push]`, these text commands each print `audit`:
-
-```sh
-proof stats --never-green
-proof stats --never-green --set push
-```
-
-These JSON commands each print `["audit"]`:
-
-```sh
-proof stats --never-green --json
-proof stats --set push --json --never-green
-```
 
 `--since` defaults to `30d` and accepts positive whole days with representable calendar
 boundaries. The current window includes today and the preceding N−1 local calendar days;
@@ -1124,7 +1101,7 @@ generate: 2 hits, 1 runs, median 1.25s in 30d (local to this machine)
 ```
 
 These figures cover the declaration's project across clones sharing this machine's state
-directory, independently of `--set` and `--by`. Hits count validated cache reads; every other
+directory, independently of `--set`. Hits count validated cache reads; every other
 generator call counts as a run, including failures. The median includes all timed runs in the
 window, unlike task medians, and is `unavailable` when there are none. JSON adds
 `generate: {"hits":2,"runs":1,"median":1.25,"local":true}`; `median` is unrounded seconds or
@@ -1160,44 +1137,22 @@ estimated 0m for 0 RUN tasks
 saved 1m of 1.33m in 2d (75%); previous 2d: unavailable
 ```
 
-`--by <dimension>` adds split rows below tasks declaring that dimension. If no selected task
-uses it, or its argument is missing, exit 2 with usage. Tasks without the dimension have no split.
-Each value's median uses timed greens in the current window; its run count includes every outcome
-in that window. Actual values sort lexically and use JSON quoting. Older results have no value:
-`(no recorded value)` sorts last. Split counts sum to the task's window run count. Task medians
-remain all-time; splits change neither pricing nor savings. There is no `--where` flag.
-
-For the preceding example with root `dimensions: {platform: 'printf ios'}` and task
-`dimensions: [platform]`, run:
-
-```sh
-proof stats --by platform --set push --since 2d
-proof stats --json --by platform --set push --since 2d
-```
-
-The first command adds this row immediately below `text`:
-
-```text
-  platform="ios": median 20s; 1 runs in 2d
-```
-
 `--json` emits one JSON document, without the text trailer; diagnostics stay on stderr.
-It works with or without `--by` and `--set`, in any flag order. The shape is:
+It works with or without `--set`, in any flag order. The shape is:
 
 ```text
-{days, tasks: [{task, median, cores, runs, held, split?: {dimension, values: [{value, median, runs}]}}],
+{days, tasks: [{task, median, cores, runs, held}],
  estimate: {seconds, runs, unpriced}, saved: {current, previous}}
 ```
 
 Each saved window has `{seconds, totalSeconds, percent, unpricedSkips}`. Durations and medians
 are unrounded seconds; percentages are unrounded numbers on a 0–100 scale. Unavailable medians
-and percentages are `null`, as are absent dimension values. Task `cores` is an unrounded
+and percentages are `null`. Task `cores` is an unrounded
 number or `null` when unavailable. Zero remains numeric zero. Task `held` is
 `{seconds, held, measured}` with an unrounded seconds sum, positive-measurement count,
 and non-NULL measurement count in the window, or `null` when none was measured.
-It has no dimension-level or top-level counterpart.
+It has no top-level counterpart.
 Estimate `runs` counts current RUN tasks and `unpriced` lists their unpriced task ids.
-Nondeclaring tasks omit `split`. Empty split histories have `values: []`.
 Dimension values are stored: commands must not print secrets, even from ambient env.
 
 The estimate sums medians for today's selected RUN tasks, counting and naming tasks
@@ -1243,30 +1198,8 @@ proof flakes
 proof flakes --since 7d
 ```
 
-`proof invalidate --task <t> [--key k | --all]` deletes the task's proof for its key at
-committed HEAD by default. Checkout dirt does not change that key. An undeclared task
-or undecidable HEAD key exits 2. Explicit `--key` deletes only that key; `--all` enumerates
-the task's existing keys independently in each backend. Both explicit forms support
-removed tasks and bypass input evaluation, but still require a committed project declaration.
-They do not exclude future concurrent proof publications.
-
-```sh
-proof invalidate --task b
-proof invalidate --task b --key "$key"
-proof invalidate --task b --all
-```
-
-Here `$key` is the stored proof key to clear. Local-only output is `deleted N proof(s)`;
-a configured store reports local and shared counts separately. No proof prints `deleted 0`
-and exits 0. A deletion inserts an untimed `manual` result and a `manual` contradiction in
-the same per-key transaction. A later clean green restores PROVEN without a contest.
-Missing task or values, duplicate or unknown flags, and `--key` with `--all` exit 2.
-
-An unreachable shared store leaves the local deletion committed but exits 2 with
-`shared proof may survive`; a green exit confirms both backends completed. There is no
-manual veto or replay on reconnect. Another clone learns the deletion when planning online;
-a locally retained proof then runs offline with `contested: red at <commit>`, using the
-existing contest representation for the manual deletion. See [store operations](store.md).
+There is no command that deletes a proof. To run a proven task again use
+`proof run --fresh --tasks <t>`: its green replaces the proof and its red deletes it.
 
 
 ## Generated declarations
@@ -1282,8 +1215,8 @@ ordinary duplicate, exclusion and representative checks. Generated text has the 
 committed text; adding `generate` alone does not change task keys.
 
 `inputs` uses the task input language, including named sets from the root and committed includes,
-ordered patterns, imports-of, maestro and path projections. `{dotenv}` and
-`{generated: glob}` are refused, including through named sets. Every selected file is delivered
+ordered patterns, imports-of, maestro and path projections.
+`{generated: glob}` is refused, including through named sets. Every selected file is delivered
 with its real contents. Ordered plain `!` negations remove paths from delivery and identity.
 Selected files are hashed whole, including filenames, executable mode and package versions;
 explicit projections also retain whole-byte generator identity.
@@ -1312,7 +1245,7 @@ extra mapping members and unmatched globs are declaration errors naming the task
 its empty output-directory role; for requesting tasks it holds only their selected output files.
 
 All declaration readers use generation: `plan`, `run`, `why`, `lint`, `check`, `doctor`, `stats`,
-`record`, `flakes`, `invalidate`, and `status --ref`. These commands can execute repository code.
+`record`, `flakes`, and `status --ref`. These commands can execute repository code.
 `lint` and `run --staged` use the index's bytes even when unstaged edits differ. `status --ref` and
 `check` run the chosen ref's generator on its bytes in a temporary sandbox without checking it out.
 No ignored declaration output is read from the checkout.
@@ -1418,7 +1351,9 @@ and cannot publish proof.
 Literal absolute `importlib.import_module('m')`, `import_module('m')` and `__import__('m')`
 calls follow the same resolution. Any `<expr>.import_module(...)` receiver is treated
 the same way, including `loader.import_module('m')`, `obj.loader.import_module('m')`,
-`factory().import_module('m')` and `loaders[0].import_module('m')`.
+`factory().import_module('m')` and `loaders[0].import_module('m')`. A name written with a
+backslash in a non-raw string, such as `'\x6d'`, is not decoded: it is undecidable like a
+computed name.
 Computed arguments and relative calls requiring package context are undecidable.
 Call aliases are not inferred. Imports inside functions,
 conditionals, parenthesized lists and backslash continuations are followed. Import-looking

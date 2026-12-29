@@ -262,13 +262,15 @@ def test_it():
     )
     import c, \
         d as other
-    __import__('\x65')
+    __import__('e')
+    import_module(r'f')
 `,
       'a.py': '',
       'b.py': '',
       'c.py': '',
       'd.py': '',
       'e.py': '',
+      'f.py': '',
       'p/__init__.py': '',
       'p/n.py': 'import tail',
       'tail.py': '',
@@ -279,11 +281,18 @@ def test_it():
   changes(
     r,
     Object.fromEntries(
-      ['a.py', 'b.py', 'c.py', 'd.py', 'e.py', 'p/__init__.py', 'p/n.py', 'tail.py']
+      ['a.py', 'b.py', 'c.py', 'd.py', 'e.py', 'f.py', 'p/__init__.py', 'p/n.py', 'tail.py']
         .map((p) => [p, ['a']])
         .concat([['decoy.py', []]]),
     ),
   );
+});
+
+test('a module name written with a backslash escape is undecidable, never decoded', () => {
+  const r = fixture({ a: task('t.py') }, { 't.py': String.raw`__import__('\x65')`, 'e.py': '' });
+  const row = plan(r)[0];
+  expect(row?.key).toBeUndefined();
+  expect(row?.reason).toContain('__import__(): non-literal module');
 });
 
 test('an entry in a package includes parent initializers and namespace portions span roots', () => {

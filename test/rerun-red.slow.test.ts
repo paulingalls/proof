@@ -78,46 +78,6 @@ test('a red refuses only where this host or the task platforms include the one i
   expect(state()).toBe('REFUSED');
 });
 
-test('version-2 stores gain nullable metadata and retain explicit-column legacy writers', async () => {
-  const { PROOF_STORE, sql } = await postgres.database();
-  const f = fixture(PROOF_STORE);
-  expect(f.cli('record', 'check', '--outcome', 'red').code).toBe(0);
-  const db = f.db();
-  try {
-    if (db.query("SELECT name FROM pragma_table_info('results') WHERE name = 'rerun_reason'").get())
-      db.exec('ALTER TABLE results DROP COLUMN rerun_reason');
-    db.exec('DELETE FROM schema_stamps');
-    await sql`ALTER TABLE results DROP COLUMN IF EXISTS rerun_reason`;
-    await sql`DELETE FROM schema_stamps`;
-    for (let i = 0; i < 2; i++) expect(f.cli('plan').code).toBe(0);
-    expect(
-      db
-        .query(
-          "SELECT type, [notnull] FROM pragma_table_info('results') WHERE name = 'rerun_reason'",
-        )
-        .get(),
-    ).toEqual({ type: 'TEXT', notnull: 0 });
-    expect(
-      await sql`SELECT data_type, is_nullable FROM information_schema.columns WHERE table_name = 'results' AND column_name = 'rerun_reason'`,
-    ).toEqual([{ data_type: 'text', is_nullable: 'YES' }]);
-    const legacy = `INSERT INTO results (project, task, key, outcome, seconds, host, "commit", dirty, finished_at) VALUES ('old', 'task', 'key', 'red', NULL, 'host', 'commit', 0, '2026-12-17')`;
-    db.exec(legacy);
-    await sql.unsafe(legacy);
-    expect(db.query('SELECT version FROM schema_version').get()).toEqual({ version: 2 });
-    expect(await sql`SELECT version FROM schema_version`).toEqual([{ version: 2 }]);
-    expect(db.query('SELECT rerun_reason FROM results ORDER BY id').all()).toEqual([
-      { rerun_reason: null },
-      { rerun_reason: null },
-    ]);
-    expect(await sql`SELECT rerun_reason FROM results ORDER BY id`).toEqual([
-      { rerun_reason: null },
-      { rerun_reason: null },
-    ]);
-  } finally {
-    db.close();
-  }
-});
-
 for (const jobs of ['1', '2']) {
   test(`refusal starts nothing, preserves history and lets siblings finish; jobs=${jobs}`, () => {
     const f = fixture();
