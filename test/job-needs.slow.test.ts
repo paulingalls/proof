@@ -170,6 +170,21 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   expect(repo.cli(['status', '--ref', 'HEAD', '--json'], env).code).toBe(1);
 });
 
+test('a background job’s provider start waits behind normal work', async () => {
+  const f = await classLine(postgres, 0, true);
+  try {
+    f.release('holder');
+    await waitFor(async () => f.has('local') || f.has('phone'));
+    expect(f.has('phone')).toBe(false);
+    f.release('local');
+    await waitFor(async () => f.has('a'));
+    f.release('a');
+    for (const run of [f.holder, f.worker, f.normal]) expect((await run.done).code).toBe(0);
+  } finally {
+    for (const id of ['holder', 'local', 'a']) f.release(id);
+  }
+});
+
 test('a background job ages from posting and takes its normal turn on the accepting host', async () => {
   const f = await classLine(postgres, 11);
   try {

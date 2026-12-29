@@ -255,7 +255,7 @@ A start line ends `; cores <n.n>, host <n.n>`: the average cores of the start co
 processes, and of everything on the host meanwhile. A simulator runs outside the command's
 processes and shows only in the host figure, which also counts everything else running then. Compare
 starts with the host's use just before them, over several starts, to choose `start-cores`.
-While a start waits, its run starts no other task except one whose providers are all up, so that
+While a start waits, its run starts no other task except one whose providers are all up or that is already proven, so that
 its own small tasks do not take each core as it frees.
 These costs are read at run entry with history. They never enter proof keys, except when
 a task selects the declaration's changed bytes (for example, `proof.yaml`) as input.
@@ -1508,7 +1508,7 @@ parent mode 700) and registers its public key in the store. Later ones reuse it;
 access to earlier tails. A host registered after the failure gets `no log to show: this host was
 not registered when the task failed; ...`. A job posted without a key still has no tail. Each tail has a fresh AES-256-GCM
 secret and nonce, with its secret wrapped by RSA-3072 OAEP/SHA-256. Only ciphertext reaches
-Postgres. Every post and every worker start deletes tail payloads older than seven days by
+Postgres. Every posting of jobs, by `post` or an offered run, deletes tail payloads older than seven days by
 database time and leaves the jobs. Local worker log retention is unchanged.
 
 The optional task field `logs: local` disables tail sending and does not enter the key,
