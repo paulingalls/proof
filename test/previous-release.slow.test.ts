@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { hostname } from 'node:os';
 import { exited, output, Postgres, waitFor, watchOutput } from './support/postgres';
 import { clone, directory, launch, setup } from './support/work';
 
@@ -80,5 +81,53 @@ test('previous-release workers and waiting posters keep working on a current sto
   } finally {
     worker.kill('SIGTERM');
     await worked;
+  }
+});
+
+test('a 0.79.0 store gains verdicts while its worker keeps beating', async () => {
+  const f = await setup(postgres);
+  const oldCli = new URL('../node_modules/proof-0.79/src/cli.ts', import.meta.url).pathname;
+  const clock = new URL('./support/fast-clock.ts', import.meta.url).pathname;
+  const old = Bun.spawn([process.execPath, '--no-env-file', '--preload', clock, oldCli, 'work'], {
+    cwd: f.worker.path,
+    env: f.worker.cliEnv({ ...f.workerEnv, FAST_CLOCK_MS: '20000' }),
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  const done = output(old);
+  try {
+    await waitFor(async () => {
+      if (old.exitCode !== null) throw new Error(JSON.stringify(await done));
+      const [table] = await f.sql`SELECT to_regclass('host_minutes') AS name`;
+      return table.name && (await f.sql`SELECT 1 FROM host_minutes`).length > 0;
+    });
+    const report = f.poster.cli(['stats', '--json'], f.env);
+    expect(report.code, report.err).toBe(0);
+    expect(JSON.parse(report.out).hosts).toMatchObject([{ judgedMinutes: 0 }]);
+    expect(await f.sql`SELECT DISTINCT idle_while_waiting FROM host_minutes`).toEqual([
+      { idle_while_waiting: null },
+    ]);
+    await f.sql`DELETE FROM host_minutes`;
+    await f.sql`UPDATE workers SET seen_at = 'epoch'`;
+    await waitFor(
+      async () =>
+        (await f.sql`SELECT 1 FROM workers WHERE seen_at > 'epoch'::timestamptz`).length > 0,
+    );
+    await waitFor(async () => (await f.sql`SELECT 1 FROM host_minutes`).length > 0);
+    const other = clone(f.source);
+    other.commit({ 'proof.yaml': JSON.stringify({ version: 1, project: 'other', tasks: {} }) });
+    const current = launch(other, ['work'], { ...f.workerEnv, FAST_CLOCK_MS: '20000' });
+    await waitFor(
+      async () =>
+        (await f.sql`SELECT 1 FROM host_minutes WHERE idle_while_waiting = false`).length > 0,
+    );
+    expect(await f.sql`SELECT DISTINCT host, idle_while_waiting FROM host_minutes`).toEqual([
+      { host: hostname(), idle_while_waiting: false },
+    ]);
+    current.child.kill('SIGTERM');
+    await exited(current.child, current.done);
+  } finally {
+    old.kill('SIGTERM');
+    await done;
   }
 });

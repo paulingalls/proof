@@ -105,18 +105,18 @@ test('shared skips report once across clones and offline history stays local', a
 test('host usage covers readings only and queue percentiles sample each minute once', async () => {
   const { cli, sql, repo, env } = await setup();
   expect(cli('plan').code).toBe(0);
-  for (const [offset, busy, depth, waiting] of [
-    [4, 6, 0, true],
-    [3, 6.01, 0, true],
-    [2, 10, 2, false],
-    [1, 2, 10, true],
+  for (const [offset, busy, depth, waiting, idle] of [
+    [4, 2, 0, true, null],
+    [3, 2, 0, true, false],
+    [2, 10, 2, true, true],
+    [1, 2, 10, false, false],
   ] as const) {
-    await sql`INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting, observed_at)
+    await sql`INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting, idle_while_waiting, observed_at)
       VALUES ('alpha', date_trunc('minute', clock_timestamp()) - ${offset} * interval '1 minute',
-        ${busy}, 10, ${depth}, ${waiting}, clock_timestamp() - interval '1 second')`;
+        ${busy}, 10, ${depth}, ${waiting}, ${idle}, clock_timestamp() - interval '1 second')`;
     await sql`INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting)
       VALUES ('beta', date_trunc('minute', clock_timestamp()) - ${offset} * interval '1 minute',
-        1, 2, 999, false)`;
+        1, 2, 999, true)`;
   }
   await sql`INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting)
     VALUES ('outside', date_trunc('minute', clock_timestamp()) - interval '32 days', 0, 2, 999, true)`;
@@ -127,18 +127,22 @@ test('host usage covers readings only and queue percentiles sample each minute o
   expect(hosts[0]).toMatchObject({
     host: 'alpha',
     cpus: 10,
-    idleWhileWaitingMinutes: 2,
+    idleWhileWaitingMinutes: 1,
     waitingMinutes: 3,
     coveredMinutes: 4,
+    judgedMinutes: 3,
+    judgedWaitingMinutes: 2,
   });
-  expect(hosts[0].busyCores).toBeCloseTo(6.0025, 10);
+  expect(hosts[0].busyCores).toBeCloseTo(4, 10);
   expect(hosts[1]).toMatchObject({
     host: 'beta',
     busyCores: 1,
     cpus: 2,
     idleWhileWaitingMinutes: 0,
-    waitingMinutes: 0,
+    waitingMinutes: 4,
     coveredMinutes: 4,
+    judgedMinutes: 0,
+    judgedWaitingMinutes: 0,
   });
   const [{ minutes }] = await sql`SELECT (extract(epoch FROM
     (date_trunc('minute', clock_timestamp()) - date_trunc('day', clock_timestamp()) + interval '29 days')) / 60 + 1)::int AS minutes`;
@@ -147,7 +151,10 @@ test('host usage covers readings only and queue percentiles sample each minute o
   expect(queue.p90).toBeCloseTo(7.6, 10);
   expect(queue.coverage).toBeCloseTo(400 / minutes, 5);
   expect(cli('stats').out).toContain(
-    'alpha: busy 6 of 10 CPUs; idle while waiting 2/4 minutes (50%); waiting 3 minutes (66.67% idle); coverage',
+    'alpha: busy 4 of 10 CPUs; idle while waiting 1/3 judged minutes (33.33%); waiting 3 minutes (50% idle of 2 judged waiting minutes); coverage',
+  );
+  expect(cli('stats').out).toContain(
+    'beta: busy 1 of 2 CPUs; idle while waiting 0/0 judged minutes (unavailable); waiting 4 minutes (unavailable idle of 0 judged waiting minutes)',
   );
   expect(cli('stats').out).toContain('queue: median 1; p90 7.6; sampled peak 10; coverage');
   await sql`INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting)
