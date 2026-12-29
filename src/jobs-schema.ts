@@ -54,15 +54,14 @@ export async function initializeJobs(query: Query) {
     await query(
       `ALTER TABLE jobs ${missing.map(([column, definition]) => `ADD COLUMN IF NOT EXISTS ${column} ${definition}`).join(', ')}`,
     );
-  const expired =
-    "tail_created_at < clock_timestamp() - interval '7 days' AND tail_payload IS NOT NULL";
-  // Avoid a write lock on every open while the schema advisory lock is held.
-  if ((await query(`SELECT id FROM jobs WHERE ${expired} LIMIT 1`)).length)
-    await query(`UPDATE jobs SET tail_payload = NULL, tail_path = NULL, tail_reason = 'expired'
-      WHERE ${expired}`);
   const index = await query(
     "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'jobs_open_key'",
   );
   if (!index.length)
     await query('CREATE UNIQUE INDEX jobs_open_key ON jobs (project, key) WHERE outcome IS NULL');
+}
+
+export async function expireTails(query: Query) {
+  await query(`UPDATE jobs SET tail_payload = NULL, tail_path = NULL, tail_reason = 'expired'
+    WHERE tail_created_at < clock_timestamp() - interval '7 days' AND tail_payload IS NOT NULL`);
 }

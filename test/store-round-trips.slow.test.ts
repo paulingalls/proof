@@ -62,7 +62,8 @@ test('deciding many tasks does not wait on the store once per task', async () =>
   f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
   // The last run finds every task proven by the one before it.
   const run = ['run', '--jobs', '1'];
-  for (const args of [['plan'], ['stats'], ['post'], run, run]) {
+  // The first plan applies the schema; the second finds it applied.
+  for (const [index, args] of [['plan'], ['plan'], ['stats'], ['post'], run, run].entries()) {
     const store = counted(f.env.PROOF_STORE);
     let decided: number | undefined;
     try {
@@ -77,6 +78,7 @@ test('deciding many tasks does not wait on the store once per task', async () =>
       expect(result.code).toBe(0);
       if ((decided ?? store.trips()) >= count)
         throw new Error(`${args[0]} waited on the store ${decided ?? store.trips()} times`);
+      if (index === 1) expect(store.trips()).toBeLessThan(30);
     } finally {
       store.stop();
     }

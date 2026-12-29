@@ -108,7 +108,9 @@ test('legacy proofs migrate without inventing env metadata and can be replaced',
   const { repo, env } = fixture();
   const db = new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
   try {
-    db.exec('ALTER TABLE proofs DROP COLUMN env_hashes; UPDATE schema_version SET version = 1');
+    db.exec(
+      'ALTER TABLE proofs DROP COLUMN env_hashes; UPDATE schema_version SET version = 1; DELETE FROM schema_stamps',
+    );
     const unchanged = repo.cli(['why', 'gate'], env);
     expect(unchanged.out).toContain('env comparison unavailable');
     expect(unchanged.out).not.toContain('no proof has these dimension values');
