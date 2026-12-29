@@ -911,8 +911,8 @@ proof post --priority background
 proof work --once
 ```
 
-Background jobs that do not rank as normal never wait in the container line: a job that
-does not fit stays open for other hosts. A local background run's own ten-minute waiter
+A worker waits in the container line only for the aged job, ranking as normal, that it keeps
+its host for. Any other job that does not fit stays open for other hosts. A local background run's own ten-minute waiter
 promotion is independent of posted-job starts.
 
 A running worker registers its host, project, platform, capacity (`PROOF_CPUS`), installed

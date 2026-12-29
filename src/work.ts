@@ -231,7 +231,7 @@ export async function work(args: string[]) {
               let yielded = false;
               if (reconsider && !intent && !interrupted && !draining) {
                 const selected = chooseJobs(
-                  open.filter((job) => job.id !== demoted),
+                  open,
                   priority,
                   placementBudget.placement(),
                   containerSnapshot,
