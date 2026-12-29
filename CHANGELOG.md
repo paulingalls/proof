@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.79.20
+
+- `proof why` explains unreadable historical declarations and exits 0 without version-pin advice.
+
 ## 0.79.19
 
 - `proof host --drain` and `--stop` no longer refuse workers older than 0.71.0. The signal
