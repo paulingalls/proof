@@ -412,9 +412,9 @@ export async function executeRun({
         }
         await complete(id, result);
       },
-      demandChanged: async (ids) => {
+      demandChanged: (ids) => {
         remote = ids;
-        await stopProviders();
+        stopProviders().catch((error) => processes.abort(error));
       },
       offline: () => store.offline,
       dropped: async (id) => {
