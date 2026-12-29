@@ -10,8 +10,26 @@ function docker(args: string[], timeout = 30_000) {
   return result.stdout.toString().trim();
 }
 
-/** Pinned by digest, so a present image is the right one. Pulls of one image at once can fail. */
-function pull() {
+function prepare() {
+  try {
+    const ids = docker(['ps', '-aq', '--filter', 'label=proof.test'], 5_000);
+    for (const id of ids.split('\n').filter(Boolean)) {
+      try {
+        const [info] = JSON.parse(docker(['inspect', id], 5_000));
+        if (
+          !info.State.Running &&
+          info.Config.Labels?.['com.docker.compose.project'] === undefined &&
+          Date.parse(info.Created) < Date.now() - 900_000
+        )
+          docker(['rm', '-v', id], 5_000);
+      } catch (error) {
+        if (!/no such (object|container)|removal .*in progress/i.test(String(error))) throw error;
+      }
+    }
+  } catch {
+    console.error('docker test container sweep did not finish; continuing');
+  }
+  // Pinned by digest, so a present image is the right one. Concurrent pulls can fail.
   const present = Bun.spawnSync(['docker', 'image', 'inspect', image], { timeout: 30_000 });
   if (present.exitCode !== 0) docker(['pull', image], 120_000);
 }
@@ -42,7 +60,7 @@ export class Postgres {
   constructor(private readonly restartable = false) {}
 
   async start() {
-    pull();
+    prepare();
     const endpoint = this.restartable
       ? Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } })
       : undefined;
@@ -90,7 +108,7 @@ export class Postgres {
   }
 
   async startGuide(block: string) {
-    pull();
+    prepare();
     const endpoint = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
     const port = endpoint.port;
     endpoint.stop(true);
