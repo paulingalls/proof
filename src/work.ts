@@ -163,9 +163,15 @@ export async function work(args: string[]) {
         const root = workerRoot(tree);
         if (root.project !== project)
           throw new Error(`job commit declares project '${root.project}', expected '${project}'`);
-        await prepareWorker(root.worker, project);
+        const setupFailure = await prepareWorker(root.worker, project);
         if (interrupted || draining) break;
         claims.check();
+        if (setupFailure) {
+          console.error(`work: declined commit ${commit}: worker setup ${setupFailure}`);
+          declined.push(...candidates.map((job) => job.id));
+          failed = true;
+          continue;
+        }
         if (versionRoot) {
           const { version } = JSON.parse(readFileSync(join(versionRoot, 'package.json'), 'utf8'));
           if (typeof version !== 'string' || !version.trim())
