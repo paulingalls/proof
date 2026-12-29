@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A host keeps the newest 1,000 generated declarations, compressed, instead of 32 uncompressed. One
+  large project's list is 69 MB as text and 1 MB packed, and a busy host's oldest of 32 was 25
+  minutes old. The old `.json` files under the state directory's `generated` are neither read nor
+  deleted; remove them once no older version runs on the host.
+
 ## 0.74.0
 
 - Working out what each task's inputs select costs less in a large project: a task's `imports-of`

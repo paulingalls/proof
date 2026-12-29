@@ -152,7 +152,7 @@ test('cache uses whole delivered bytes, modes and names, and bounds retained ent
   rows(env);
   expect(count()).toBe(1);
   const cache = join(env.PROOF_STATE_DIR, 'generated');
-  for (let i = 0; i < 35; i++) writeFileSync(join(cache, `stale-${i}.json`), '[]');
+  for (let i = 0; i < 1003; i++) writeFileSync(join(cache, `stale-${i}.json.zst`), '');
   for (const change of ['version', 'mode', 'name', 'command', 'links', 'input']) {
     if (change === 'version') r.write('package.json', '{"version":"2"}');
     if (change === 'mode') chmodSync(join(r.path, 'extra/a'), 0o755);
@@ -170,7 +170,7 @@ test('cache uses whole delivered bytes, modes and names, and bounds retained ent
     rows(env);
   }
   expect(count()).toBe(7);
-  expect(readdirSync(cache).length).toBeLessThanOrEqual(32);
+  expect(readdirSync(cache).length).toBeLessThanOrEqual(1000);
 });
 
 test('concurrent cold plans publish complete cache entries', async () => {
