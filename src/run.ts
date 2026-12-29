@@ -307,7 +307,6 @@ export async function executeRun({
       );
       return () => ledger.release(id);
     };
-    let fatal: { error: unknown } | undefined;
     let remote = new Set<string>();
     const needsOf = (ids: string[]) =>
       new Set(
@@ -392,8 +391,7 @@ export async function executeRun({
           await stopProviders(id);
         }
       } catch (error) {
-        fatal ??= { error };
-        processes.abort();
+        processes.abort(error);
       }
     }
     await dispatch({
@@ -429,13 +427,12 @@ export async function executeRun({
       startProvider,
       execute,
       fail: (error) => {
-        fatal ??= { error };
-        processes.abort();
+        processes.abort(error);
       },
-      failed: () => fatal !== undefined,
+      failed: () => processes.aborted,
     });
     if (jobs > 1) summary.push(...summaries.flat());
-    if (fatal) throw fatal.error;
+    if (processes.failure) throw processes.failure.error;
     processes.memory.check();
     await store.skip(initial.project, skipped);
     await providers.stopExcept(new Set());
