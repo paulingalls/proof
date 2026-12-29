@@ -83,9 +83,6 @@ export class RunProcesses {
     identity?: LogIdentity,
     timeout?: number,
     maxGb?: number,
-    spawned = identity?.kind === 'tasks'
-      ? (pid: number) => this.taskSpawned?.(identity.task, pid)
-      : undefined,
   ) {
     if (this.cancelled && !stopping) return { code: 1, signal: 'SIGKILL' as const };
     assertProcessTablePlatform();
@@ -104,7 +101,7 @@ export class RunProcesses {
         stdout: capture?.fd ?? 'inherit',
         stderr: capture?.fd ?? 'inherit',
       });
-      spawned?.(child.pid);
+      if (identity?.kind === 'tasks') this.taskSpawned?.(identity.task, child.pid);
       const pid = child.pid;
       const killBudget = (reason: 'timeout' | 'memory') => {
         if (this.cancelled || budgetKilled) return;
