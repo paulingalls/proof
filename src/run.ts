@@ -313,16 +313,20 @@ export async function executeRun({
         ids.flatMap((id) => [...(runningNeeds.get(id) ?? selected.tasks.get(id)?.needs ?? [])]),
       );
     // Tasks on other hosts still count: one that comes back must not have lost its share.
-    const settle = (finished?: string) =>
+    const settle = (finished: string[]) =>
       containers.settle(needsOf([...unfinished]), [...unfinished], remote, finished);
-    let stopping = Promise.resolve();
-    function stopProviders(finished?: string) {
-      stopping = stopping.then(async () => {
-        if (processes.aborted) return;
+    let stopping = 0;
+    const finishedTasks: string[] = [];
+    async function stopProviders(finished?: string) {
+      if (processes.aborted) return;
+      if (finished !== undefined) finishedTasks.push(finished);
+      stopping++;
+      try {
         await providers.stopExcept(needsOf([...unfinished].filter((id) => !remote.has(id))));
-        settle(finished);
-      });
-      return stopping;
+      } finally {
+        stopping--;
+      }
+      if (!stopping) settle(finishedTasks.splice(0));
     }
     async function complete(id: string, result: TaskResult) {
       if (result.gaps?.length) gaps.set(id, result.gaps);

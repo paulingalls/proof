@@ -170,7 +170,7 @@ test('offer with since posts reached tasks and leaves unreached ones alone', asy
   ]);
 });
 
-test('offer refills local room while a worker holds a sibling', async () => {
+test('offer refills local room during a provider stop and remote completion', async () => {
   const control = directory();
   const f = await setup(
     postgres,

@@ -94,6 +94,9 @@ test('a run waits, before its first provider, until another run’s containers h
     await until(() => a.has('stopped-last'));
     // The share comes back when the provider stops, while the first run still has work.
     await until(() => b.has('b'));
+    expect(
+      ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
+    ).toBeNull();
     expect(a.has('release-tail')).toBe(false);
     a.mark('release-tail');
     b.mark('release-b');

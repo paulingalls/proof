@@ -232,8 +232,8 @@ export class ContainerMemory {
     if (gb !== undefined) this.running.set(id, gb);
   }
 
-  settle(needed: Set<string>, remaining: string[], remote: Set<string>, finished?: string) {
-    if (finished !== undefined) this.running.delete(finished);
+  settle(needed: Set<string>, remaining: string[], remote: Set<string>, finished: string[]) {
+    for (const id of finished) this.running.delete(id);
     if (!this.reserved) {
       // Its container tasks all went to other hosts, or a worker lost the one job it may wait
       // for: its place would hold up the runs behind it.
