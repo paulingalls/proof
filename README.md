@@ -1074,9 +1074,14 @@ resource lanes still cap admission within the job limit. Before the plan and exe
 `run: <n> tasks, jobs <j>` prints the selected count (including PROVEN and UNREACHED)
 and effective limit, even for empty selections or limits above the task count.
 
-Tasks declaring the reserved `lane: solo` run first, alone, in declared order. The rest
-start by lane pressure (pending median time divided by lane capacity; unlaned tasks divided
-by `--jobs`), then longest median, then declared order, so the longest lane starts first.
+**Use `lane: solo` as a last resort.** Its tasks run first, alone, in declared order, and until
+the last one ends, this host's workers take no jobs from any project, however little CPU the task
+uses. One project's browser tests, marked `solo`, used about 2 of 16 cores and kept a shared host
+from queued work for 3.7 of 12 hours. Most tasks marked `solo` need something smaller
+([what to use instead](docs/commands.md#before-you-use-solo)).
+
+Non-solo tasks start by lane pressure (pending median time divided by lane capacity; unlaned
+tasks divided by `--jobs`), then longest median, then declared order, so the longest lane starts first.
 On an overloaded host, non-solo tasks instead start by shortest median, unknown last, with
 ties in declared order. Normal tasks precede background tasks and lanes at capacity still wait.
 The first such start prints `admission: overloaded host; shortest eligible task first (unknown last): <task>`
