@@ -125,7 +125,7 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
   const name = file.slice('test/'.length, -'.slow.test.ts'.length);
   const text = await Bun.file(file).text();
   const sources = new Set(keyed.get(name) ?? []);
-  for (const call of text.matchAll(/\.(?:cli|spawnCli)\s*\(\s*\[\s*['"]([^'"]+)['"]/g)) {
+  for (const call of text.matchAll(/\b(?:cli|spawnCli)\s*\(\s*\[\s*['"]([^'"]+)['"]/g)) {
     const command = call[1];
     // Every slow test runs run; deriving it would rerun them all for any edit to src/run.ts.
     if (command !== 'run' && (await Bun.file(`src/${command}.ts`).exists()))
