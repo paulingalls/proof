@@ -1,11 +1,6 @@
 import { type ContainerSnapshot, containerFits } from './container-memory';
-import {
-  backgroundPromotionMs,
-  type CoreUsage,
-  fits,
-  jobPriority,
-  taskMemory,
-} from './core-budget';
+import { backgroundPromotionMs, jobPriority } from './core-budget';
+import { type CoreUsage, fits, taskMemory } from './host-room';
 import type { Job } from './jobs';
 
 export function chooseJobs(

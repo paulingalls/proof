@@ -12,24 +12,53 @@ beforeAll(async () => {
 afterAll(async () => {
   await postgres.close();
 });
-async function fixture(offer: boolean, warm: boolean, lane?: string, extra = {}) {
+async function fixture(offer: boolean, warm: boolean, lane?: string, extra = {}, aged = false) {
   const control = directory();
+  const siblings = aged ? ['s1', 's2', 's3', 's4', 's5'] : ['sibling'];
+  const preload = join(control, 'clock.ts');
+  writeFileSync(
+    preload,
+    `import { existsSync } from 'node:fs';
+import { Providers } from ${JSON.stringify(new URL('../src/providers.ts', import.meta.url).pathname)};
+// Deciding a real task hashes its inputs, so other passes run between its claim and its start.
+const start = Providers.prototype.start;
+Providers.prototype.start = async function (...args) { await Bun.sleep(500); const up = await start.apply(this, args); await Bun.sleep(500); return up; };
+const now = performance.now.bind(performance); performance.now = () => now() + (existsSync('${control}/aged') ? 60_000 : 0);`,
+  );
   const has = (id: string) => existsSync(join(control, id));
   const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
   const f = await setup(
     postgres,
     {
       ...(warm ? { warm: task(gated(control, 'warm'), { needs: ['p'], lane: 'lane' }) } : {}),
-      a: task(gated(control, 'a'), { needs: ['p'], lane: 'lane', ...extra }),
+      a: task(`echo a >> '${control}/order'; ${gated(control, 'a')}`, {
+        needs: ['p'],
+        lane: 'lane',
+        ...extra,
+      }),
       ...(warm ? { b: task(gated(control, 'b'), { needs: ['p'], lane: 'lane' }) } : {}),
-      ...(warm ? {} : { sibling: task(`echo hit >> '${control}/sibling'`) }),
+      ...(warm
+        ? {}
+        : Object.fromEntries(
+            siblings.map((id) => [
+              id,
+              task(
+                aged
+                  ? `echo ${id} >> '${control}/order'; ${gated(control, id)}`
+                  : `echo hit >> '${control}/${id}'`,
+                id === 's1' ? extra : {},
+              ),
+            ]),
+          )),
       local: task(gated(control, 'local'), { platforms: undefined }),
     },
     {
       lanes: { lane: 2 },
       providers: {
         p: {
-          start: warm ? gated(control, 'p') : `echo hit >> '${control}/p'`,
+          start: warm
+            ? gated(control, 'p')
+            : `echo p >> '${control}/order'; echo hit >> '${control}/p'`,
           stop: 'true',
           'start-cores': 3,
           lane,
@@ -40,6 +69,10 @@ async function fixture(offer: boolean, warm: boolean, lane?: string, extra = {})
   expect(f.poster.cli(['plan'], f.env).code).toBe(0);
   await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
     VALUES ('work', 'local', 'history', 'green', 1, ${warm ? 1 : 2}, 'host', 'old', 0, ${new Date().toISOString()})`;
+  if (aged)
+    for (const id of ['a', ...siblings])
+      await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
+        VALUES ('work', ${id}, 'history', 'green', ${id === 'a' ? 10 : 1}, ${id === 'a' ? 10 : 1}, 'host', 'old', 0, ${new Date().toISOString()})`;
   const env = { ...f.workerEnv, PROOF_CPUS: warm ? '3' : '4' };
   if (!offer) expect(f.post().code).toBe(0);
   const runs: ReturnType<typeof launch>[] = [];
@@ -53,10 +86,11 @@ async function fixture(offer: boolean, warm: boolean, lane?: string, extra = {})
             '--jobs',
             '4',
             '--tasks',
-            ...(warm ? ['warm', 'a', 'b'] : ['a', 'sibling']),
+            ...(warm ? ['warm', 'a', 'b'] : ['a', ...siblings]),
           ]
         : ['work', '--once'],
       { ...env, ...(other ? { PROOF_STATE_DIR: directory() } : {}), ...more },
+      preload,
     );
     runs.push(run);
     return run;
@@ -69,48 +103,81 @@ async function fixture(offer: boolean, warm: boolean, lane?: string, extra = {})
   const rows = async (): Promise<
     { task: string; claim_token: string | null; outcome: string | null }[]
   > => f.sql`SELECT task, claim_token, outcome FROM jobs ORDER BY task`;
+  const report = async () => {
+    using db = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
+    db.exec('PRAGMA busy_timeout = 5000');
+    return `aged=${has('aged')}; order=${has('order') ? readFileSync(join(control, 'order'), 'utf8') : ''}\n${JSON.stringify(await rows())}\n${JSON.stringify(db.query('SELECT * FROM claims').all())}\n${runs.map((r) => r.out() + r.err()).join('\n')}`;
+  };
   const wait = async (check: () => Promise<boolean>) => {
     try {
       await waitFor(check);
     } catch (error) {
-      using db = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
-      throw new Error(
-        `${error}\n${JSON.stringify(await rows())}\n${JSON.stringify(db.query('SELECT * FROM claims').all())}\n${runs.map((r) => r.out() + r.err()).join('\n')}`,
-      );
+      throw new Error(`${error}\n${await report()}`);
     }
   };
-  return { ...f, has, release, start, blocker, rows, wait, control };
+  return { ...f, has, release, start, blocker, rows, wait, report, control };
 }
 for (const offer of [false, true])
-  for (const remote of [false, true]) {
-    test(`cold provider stays movable: offer=${offer}, remote=${remote}`, async () => {
-      const f = await fixture(offer, false);
+  for (const mode of ['local', 'remote', 'memory', 'container']) {
+    test(`aged cold provider makes room: offer=${offer}, mode=${mode}`, async () => {
+      const short = mode === 'memory' || mode === 'container';
+      const extra = mode === 'container' ? { 'container-gb': 1 } : {};
+      const f = await fixture(offer, false, undefined, extra, true);
+      const siblings = ['s1', 's2', 's3', 's4', 's5'];
+      if (mode === 'memory')
+        for (const [id, gb] of [['a', 7], ...siblings.map((id) => [id, 1]), ['local', 1]])
+          await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, peak_gb, host, "commit", dirty, finished_at)
+            VALUES ('work', ${id}, 'memory', 'green', ${id === 'a' ? 10 : 1}, ${id === 'a' ? 10 : id === 'local' ? 2 : 1}, ${gb}, 'host', 'old', 0, ${new Date().toISOString()})`;
       const blocker = f.blocker();
-      await f.wait(async () => f.has('local'));
-      const first = f.start();
-      await f.wait(
-        async () =>
-          f.has('sibling') &&
-          (first.out().includes('holding a') ||
-            (await f.rows()).some((r) => r.task === 'a' && r.claim_token !== null) ||
-            first.out().includes("holding provider 'p'")),
-      );
-      expect((await f.rows()).find((r) => r.task === 'a')?.claim_token).toBeNull();
-      expect(first.out()).toContain('holding a; price 3.0 cores');
-      expect(f.has('p')).toBe(false);
-      const executor = remote ? f.start(false, true) : first;
-      if (!remote) f.release('local');
-      await f.wait(async () => f.has('a'));
-      expect((await f.rows()).find((r) => r.task === 'a')?.claim_token).not.toBeNull();
-      if (remote) expect(executor.out()).toContain("provider 'p' start ready");
-      f.release('a');
-      expect((await executor.done).code).toBe(0);
-      f.release('local');
-      expect((await blocker.done).code).toBe(0);
-      expect((await first.done).code).toBe(0);
-      expect(first.out()).not.toContain("holding provider 'p'");
-      expect(readFileSync(join(f.control, 'p'), 'utf8')).toBe('hit\n');
-      expect((await f.rows()).every((r) => r.outcome === 'green')).toBe(true);
+      try {
+        await f.wait(async () => f.has('local'));
+        const first = f.start(offer, false, { PROOF_MEMORY_GB: '8', PROOF_CONTAINER_GB: '1' });
+        await f.wait(
+          async () =>
+            siblings.filter(f.has).length === 2 && first.out().includes('core budget: holding'),
+        );
+        expect((await f.rows()).find((r) => r.task === 'a')?.claim_token).toBeNull();
+        if (mode !== 'memory') expect(first.out()).toContain('holding a; price 3.0 cores');
+        expect(f.has('p')).toBe(false);
+        writeFileSync(join(f.control, 'aged'), '');
+        // Let dispatch see the aged refusal before room changes.
+        await Bun.sleep(500);
+        f.release('local');
+        expect((await blocker.done).code).toBe(0);
+        if (short) {
+          await f.wait(async () => siblings.filter(f.has).length > 2);
+        } else {
+          await Bun.sleep(500);
+          expect(siblings.filter(f.has), await f.report()).toHaveLength(2);
+        }
+        const executor = mode === 'remote' ? f.start(false, true, { PROOF_CPUS: '1' }) : first;
+        if (mode !== 'remote') {
+          // Without the hold, more siblings start as these end: a short job waits for them all.
+          for (const id of short ? siblings : siblings.filter(f.has).slice(0, 1)) f.release(id);
+        }
+        await f.wait(
+          async () => f.has('p') || (mode === 'local' && siblings.filter(f.has).length > 2),
+        );
+        if (mode === 'local')
+          expect(
+            readFileSync(join(f.control, 'order'), 'utf8').trim().split('\n').slice(0, 3),
+            await f.report(),
+          ).toContain('p');
+        await f.wait(async () => f.has('a'));
+        if (mode === 'remote') {
+          await f.wait(async () => siblings.filter(f.has).length > 2);
+          expect(executor.out()).toContain("provider 'p' start ready");
+        }
+        f.release('a');
+        for (const id of siblings) f.release(id);
+        expect((await executor.done).code).toBe(0);
+        expect((await first.done).code).toBe(0);
+        expect(first.out()).not.toContain("holding provider 'p'");
+        expect(readFileSync(join(f.control, 'p'), 'utf8')).toBe('hit\n');
+        expect((await f.rows()).every((r) => r.outcome === 'green')).toBe(true);
+      } finally {
+        for (const id of ['local', 'a', ...siblings]) f.release(id);
+      }
     });
   }
 for (const lane of [undefined, 'lane']) {
@@ -157,6 +224,19 @@ for (const lane of [undefined, 'lane']) {
     expect((await blocker.done).code).toBe(0);
   });
 }
+test('a task whose provider is up goes before a start in a cold slot', async () => {
+  const f = await fixture(false, true, 'lane');
+  const worker = f.start();
+  const claimed = async () =>
+    (await f.rows()).some((r) => r.task !== 'warm' && r.claim_token !== null);
+  await f.wait(async () => f.has('p'));
+  // Nothing else runs, so a cold slot's start fits until the warm task asks for its cores.
+  f.release('p');
+  await f.wait(async () => f.has('warm') || (await claimed()));
+  expect(await claimed(), await f.report()).toBe(false);
+  for (const id of ['warm', 'a', 'b']) f.release(id);
+  expect((await worker.done).code).toBe(0);
+});
 test('an overloaded host asks for start room before it reserves container memory', async () => {
   const f = await fixture(false, false, undefined, { 'container-gb': 1 });
   const load = loaded(undefined, 4);

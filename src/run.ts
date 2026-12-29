@@ -1,10 +1,11 @@
 import { Admissions } from './admission';
 import { BlobPool } from './blob-pool';
 import { ContainerMemory } from './container-memory';
-import { CoreBudget, hostCapacity } from './core-budget';
+import { CoreBudget } from './core-budget';
 import { declarations, selectTasks } from './declarations';
 import { RefTree, resolveRef } from './git';
 import { hostBusySeconds } from './host-load';
+import { hostCapacity } from './host-room';
 import { key } from './key';
 import { Lanes } from './lanes';
 import { prepareOffer } from './offer';

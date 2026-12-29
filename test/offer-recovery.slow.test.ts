@@ -44,7 +44,7 @@ for (const active of [false, true]) {
       const f = await setup(
         postgres,
         {
-          a: task(`touch '${control}/ready'; exec sleep 100`, { needs: ['p'] }),
+          a: task(`: > '${control}/ready'; exec sleep 100`, { needs: ['p'] }),
           remote: task('echo must-not-run'),
         },
         { providers: { p: { start: 'true', stop: `touch '${control}/stopped'` } } },

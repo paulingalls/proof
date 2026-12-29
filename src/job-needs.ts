@@ -1,6 +1,6 @@
 import { containerNeed } from './container-memory';
-import { hostPeak } from './core-budget';
 import type { Provider, Task } from './declarations';
+import { hostPeak } from './host-room';
 import { localDay, type Store } from './store';
 import { startPrice, taskPrices } from './task-prices';
 import { median } from './timing';

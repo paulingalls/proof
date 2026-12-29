@@ -35,6 +35,8 @@ const represents: Record<string, string> = {
   'host-usage': 'workers previous-release stats',
   'core-budget':
     'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
+  'host-room':
+    'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
   declarations: 'container-memory declarations generate lanes providers sets unkeyed',
   dimensions: 'dimensions',
   doctor: 'doctor workers previous-release work-load',

@@ -94,19 +94,33 @@ test('young claims cover a four-process burst before CPU measurement catches up'
   db.exec(`CREATE TABLE claims (run TEXT NOT NULL, task TEXT NOT NULL, owner INTEGER NOT NULL,
     pgid INTEGER, price REAL NOT NULL, memory REAL NOT NULL DEFAULT 0, PRIMARY KEY (run, task))`);
   db.close();
-  host.set(0, 0, 0.375);
+  // 9.6 cores busy: at exactly 16 of 16, rounding refuses a run now and then.
+  host.set(0, 0, 0.4);
   const runs = ids.map((id) => launch(f.poster, ['run', '--tasks', id], { ...f.env, ...host.env }));
-  const started = () => ids.filter((id) => existsSync(join(host.control, id))).length;
-  await waitFor(
-    async () =>
+  const has = (id: string) => existsSync(join(host.control, id));
+  const started = () => ids.filter(has).length;
+  const settled = async (check: () => boolean) => {
+    try {
+      await waitFor(async () => check());
+    } catch (error) {
+      using ledger = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
+      ledger.exec('PRAGMA busy_timeout = 5000');
+      const rows = ledger.query('SELECT task, price, claimed_at FROM claims').all();
+      throw new Error(
+        `${error}\nstarted ${started()} at ${Date.now()}; ${JSON.stringify(rows)}\n${runs.map((run) => `${run.child.exitCode} ${run.out()}${run.err()}`).join('\n')}`,
+      );
+    }
+  };
+  await settled(
+    () =>
       (started() === 2 &&
-        runs.filter((run) => run.out().includes('core budget: holding')).length === 2) ||
+        runs.every((run, at) => has(ids[at] as string) || run.out().includes('holding'))) ||
       started() === 4,
   );
   expect(started()).toBe(2);
   expect(runs.filter((run) => run.out().includes('; young claims ')).length).toBe(2);
-  host.set(0, 11, 0.375);
-  await waitFor(async () => started() === 4);
+  host.set(0, 11, 0.4);
+  await settled(() => started() === 4);
   writeFileSync(join(host.control, 'release-all'), '');
   for (const run of runs) expect((await run.done).code).toBe(0);
 });
