@@ -269,8 +269,6 @@ export function declarations(tree: RefTree, working = false) {
           'lane',
           'dimensions',
           'keyed',
-          // Ignored since 0.72.0; refused once no project declares it.
-          'carry',
           'timeout',
           'max-gb',
           'container-gb',

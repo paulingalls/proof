@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A `proof.yaml` that still declares `carry` on a task is now refused as an unknown field, naming
+  the task and the field; 0.72.0 accepted and ignored it. Take the field out.
+
 ## 0.73.0
 
 - A provider may declare `memory-gb`, the memory it uses outside its tasks' process trees. Each task

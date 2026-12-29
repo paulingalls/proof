@@ -66,7 +66,6 @@ const declared = {
     'lane',
     'dimensions',
     'keyed',
-    'carry',
     'timeout',
   ],
   'Provider fields': ['start', 'stop', 'lane', 'cores', 'memory-gb'],
