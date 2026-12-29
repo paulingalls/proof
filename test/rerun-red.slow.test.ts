@@ -86,7 +86,9 @@ test('version-2 stores gain nullable metadata and retain explicit-column legacy 
   try {
     if (db.query("SELECT name FROM pragma_table_info('results') WHERE name = 'rerun_reason'").get())
       db.exec('ALTER TABLE results DROP COLUMN rerun_reason');
+    db.exec('DELETE FROM schema_stamps');
     await sql`ALTER TABLE results DROP COLUMN IF EXISTS rerun_reason`;
+    await sql`DELETE FROM schema_stamps`;
     for (let i = 0; i < 2; i++) expect(f.cli('plan').code).toBe(0);
     expect(
       db

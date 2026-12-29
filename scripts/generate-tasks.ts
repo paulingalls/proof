@@ -90,7 +90,8 @@ const represents: Record<string, string> = {
   stats: 'stats store-round-trips',
   status: '',
   'store-proof': 'contested replica',
-  'store-schema': 'replica rerun-red stats why-postgres store-round-trips postgres doctor',
+  'store-schema':
+    'replica rerun-red stats why why-postgres store-round-trips postgres doctor job-needs',
   store: 'contested replica fresh-run stats store-list offer offer-recovery',
   'task-memory': 'task-memory',
   'task-options': 'container-memory declarations jobs',

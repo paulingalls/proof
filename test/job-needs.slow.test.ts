@@ -173,6 +173,7 @@ test('reopens a pre-extension registry and executes a legacy writer job', async 
   const f = await setupWork(postgres);
   const [{ key }] = JSON.parse(f.poster.cli(['plan', '--json'], f.env).out);
   await f.sql`DROP TABLE IF EXISTS workers`;
+  await f.sql`DELETE FROM schema_stamps`;
   await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS claim_token`;
   await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS rerun_reason`;
   await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS price`;
