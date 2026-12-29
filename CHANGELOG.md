@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.79.9
+
+- Posted background jobs yield between starts: only a worker's oldest eligible background job
+  ranks as normal after ten minutes since both posting and the project's last retained
+  background start. Completed starts count. Other background jobs keep yielding and cannot
+  keep a host by age; a later start also releases an existing wait for that host. Without
+  normal contention background jobs still start as fast as room permits. Restart workers
+  on this release to use the rule; several hosts may still each start one at the same time.
+
 ## 0.79.8
 
 - Task durations use the median of the last ten timed greens by finish time, or all when fewer,

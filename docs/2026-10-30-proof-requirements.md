@@ -565,6 +565,19 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   `no_room` is measured over a quarter second and is diagnostic only. A draining worker
   claims nothing more, does not list again after yielding, and exits after held jobs finish.
 
+  **Amendment, Paul, 2026-12-29 — posted background jobs trickle:** "wait at most 10 minutes
+  for one to start, with the hope that the will trickle out as they go, but at least one will
+  be running every 10 minutes". This supersedes unconditional posted-background promotion
+  and age-based host reservation above. Only the oldest background job in a worker's eligible
+  listing ranks as normal after ten minutes since the later of its posting and the project's
+  latest retained background claim timestamp, including completions across commits and hosts.
+  Released or lapsed claims cease to count as starts. All other background jobs stay background.
+  Only a job ranking as normal may retain the host by age; a later background start can remove
+  that intent while the job stays open. This earns the next available turn with room, not an
+  unconditional wall-clock start deadline. With no normal contention background jobs start
+  as fast as room allows. Several hosts may each start one at the same moment. A background
+  run's own waiter promotion is unchanged.
+
   **Amendment, lead slate review, 2026-12-27 — checkout preparation:** root-only
   `worker: {setup: <command>, inputs: [<patterns>]}` prepares a claimed commit before
   includes and generated declarations are read. The command, ordered plain patterns/`!`

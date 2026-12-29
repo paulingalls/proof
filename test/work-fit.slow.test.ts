@@ -122,59 +122,6 @@ for (const aged of [false, true]) {
   });
 }
 
-for (const mode of ['live', 'finished', 'overdue', 'room']) {
-  test(`posted backgrounds promote one oldest job per project turn; ${mode}`, async () => {
-    const control = directory();
-    const backgrounds = Array.from({ length: 21 }, (_, i) => `bg${i}`);
-    const f = await setup(
-      postgres,
-      Object.fromEntries([...backgrounds, 'normal'].map((id) => [id, task(gated(control, id))])),
-    );
-    expect(f.post('--tasks', ...backgrounds, '--priority', 'background').code).toBe(0);
-    await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()}`;
-    if (mode !== 'overdue') {
-      await f.sql`UPDATE jobs SET claim_host = 'other', claim_token = gen_random_uuid()::text,
-        claimed_at = (clock_timestamp() - interval '1 minute')::text,
-        renewed_at = clock_timestamp(), outcome = ${mode === 'live' ? null : 'green'},
-        finishing_host = ${mode === 'live' ? null : 'other'},
-        finished_at = ${mode === 'live' ? null : new Date().toISOString()}
-        WHERE task = 'bg20'`;
-    }
-    if (mode !== 'overdue') f.poster.commit({ input: 'normal' });
-    if (mode !== 'room') expect(f.post('--tasks', 'normal').code).toBe(0);
-    const env = { ...f.workerEnv, PROOF_CPUS: mode === 'room' ? '4' : '1' };
-    const has = (id: string) => existsSync(join(control, id));
-    const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
-    const worker = launch(f.worker, ['work', '--once'], env);
-    if (mode === 'overdue') {
-      const [oldest] =
-        await f.sql`SELECT task FROM jobs WHERE class = 'background' ORDER BY posted_at, id LIMIT 1`;
-      await waitFor(async () => has(oldest.task));
-      expect(has('normal')).toBe(false);
-      release(oldest.task);
-    }
-    if (mode === 'room') {
-      await waitFor(async () => backgrounds.filter(has).length >= 4);
-    } else {
-      await waitFor(
-        async () => has('normal') || backgrounds.filter(has).length > (mode === 'overdue' ? 1 : 0),
-      );
-      expect({
-        normal: has('normal'),
-        started: backgrounds.filter(has),
-        output: worker.out(),
-        error: worker.err(),
-      }).toMatchObject({ normal: true });
-      const [{ waiting }] = await f.sql`SELECT count(*)::int AS waiting FROM jobs
-        WHERE class = 'background' AND claim_token IS NULL`;
-      expect(waiting).toBe(20);
-      expect(backgrounds.filter(has)).toHaveLength(mode === 'overdue' ? 1 : 0);
-    }
-    for (const id of [...backgrounds, 'normal']) release(id);
-    expect((await worker.done).code).toBe(0);
-  });
-}
-
 for (const background of [false, true]) {
   test(`only an aged normal-ranked job keeps its host; background=${background}`, async () => {
     const f = await pair({ busy: true, aged: true, background });

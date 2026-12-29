@@ -229,9 +229,11 @@ Unknown values (including numbers), missing values and duplicate flags exit 2 na
 Post and offer accept normal (the default) or background and store that class per job.
 A normal post or offer promotes a shared unclaimed background job; background never demotes,
 and a claimed job keeps its class. The accepting host uses each job's class for cores and
-unheld container reservations. A background job ranks as normal ten minutes after posting;
-older null-class jobs run as normal with unknown needs. Mixed jobs retain one worker run,
-provider lifetime and container reservation. `scripts/nightly` uses background:
+unheld container reservations. Only the oldest eligible background job ranks as normal
+after ten minutes since the later of its posting and the project's last retained background
+start, including completed jobs. All its siblings stay background; without normal contention
+they still start as fast as room permits. Older null-class jobs run as normal with unknown
+needs. Mixed jobs retain one worker run, provider lifetime and container reservation. `scripts/nightly` uses background:
 
 ```sh
 proof run --fresh --offer --priority background
@@ -1730,9 +1732,12 @@ SQLite diagnostics are unchanged when no shared store is configured.
 The checkout must be clean, including staged and untracked files. Missing, excluded or
 unreachable sharing refuses startup with exit 2 before claiming. Work lists all open jobs
 scoped to the project, kind and this host's declared platform. Listing assigns no token.
-Selection prefers normal jobs over background; background counts as normal ten minutes after
-posting. Within that class it chooses the oldest commit with a fitting job, otherwise the
-oldest commit, breaking posting-time ties by numeric job ID. A commit's age comes from its
+Selection prefers normal jobs over background. The first background job in this worker's
+eligible listing ranks as normal after ten minutes since the later of its posting and the
+project's latest retained background start, across commits and hosts, completions included.
+Released or lapsed claims cease to count as starts. All other background jobs keep yielding;
+without normal contention they start as fast as room allows. Within the preferred class
+it chooses the oldest commit with a fitting job, otherwise the oldest commit, breaking posting-time ties by numeric job ID. A commit's age comes from its
 oldest eligible job in the preferred class; its full eligible list shares providers.
 
 Posted core, peak-memory and container needs guide placement using the resource owners'
@@ -1746,10 +1751,14 @@ project lock. A ready provider avoids the startup threshold only in an available
 job can take. Offering runs apply the same check to their own shared claims. Capacity uses `PROOF_CPUS` or the
 ordinary host default; posted estimates never size the actual reservation.
 
-A job posted over ten minutes ago wins oldest-first ahead of fit. Its selecting worker takes
-nothing else until it starts or is no longer open. A worker holding container memory it cannot
+Only a job ranking as normal and posted over ten minutes ago wins oldest-first ahead of fit.
+Its selecting worker takes nothing else until it starts, is no longer open, or loses its normal
+ranking after another background start. A worker holding container memory it cannot
 use gives it back before keeping any turn; otherwise it retains its core turn and uses the
 container owner's waiting line. The empty-ledger and oversized-container rules allow it alone.
+This reserves the next available turn with room, not a wall-clock start deadline. Several hosts
+may each start one background job at the same time. A local background run's waiter promotion
+continues independently of this posted-job rule.
 
 Jobs waiting for room stay open for another worker. When a short task finishes, freed cores
 can start another without waiting for a long sibling. If another worker takes a listed job
