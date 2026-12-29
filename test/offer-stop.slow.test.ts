@@ -125,19 +125,21 @@ for (const trigger of ['local', 'remote', 'return']) {
       holder.mark('release-holder');
       later.mark('release-later');
       await holding.green();
-      const result = await offered?.done;
-      const worked = await worker?.done;
+      await Promise.all([offered?.done, worker?.done]);
       if (behind) await behind.green();
       await stop(holding.child);
-      if (result) {
-        expect(result.code, result.out + result.err).toBe(0);
-        expect(existsSync(join(control, 'stopped'))).toBe(true);
-        expect(result.out.indexOf("provider 'p' stop done")).toBeLessThan(
-          result.out.indexOf('summary:'),
-        );
-        if (remote && !returning) expect(result.out.match(/finished job/g)).toHaveLength(1);
-      }
-      if (worked) expect(worked.code, worked.out + worked.err).toBe(0);
+    }
+    if (!offered) throw new Error('the offer never started');
+    const result = await offered.done;
+    expect(result.code, result.out + result.err).toBe(0);
+    expect(existsSync(join(control, 'stopped'))).toBe(true);
+    expect(result.out.indexOf("provider 'p' stop done")).toBeLessThan(
+      result.out.indexOf('summary:'),
+    );
+    if (worker) {
+      expect(result.out.match(/finished job/g)).toHaveLength(1);
+      const worked = await worker.done;
+      expect(worked.code, worked.out + worked.err).toBe(0);
     }
   });
 }
