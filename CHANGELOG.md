@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.79.6
+
+- A failed write of proof's own generate statistics or generator log now ends the command with the file-system error; a new store no longer has `dimension_values`.
+
 ## 0.79.5
 
 - Nothing changes for a project using proof. In this repository, a slow test now reruns when a

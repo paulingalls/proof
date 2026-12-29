@@ -70,15 +70,11 @@ export function generate(decl: Generator, tree: RefTree, dirty: string[], projec
     });
   } finally {
     const seconds = hit ? null : (performance.now() - started) / 1000;
-    try {
-      appendFileSync(
-        join(statePath(), 'generate-events.jsonl'),
-        `${JSON.stringify([project, new Date().toISOString(), seconds])}\n`,
-        { mode: 0o600 },
-      );
-    } catch (error) {
-      console.error(`proof: generate event not recorded: ${error}`);
-    }
+    appendFileSync(
+      join(statePath(), 'generate-events.jsonl'),
+      `${JSON.stringify([project, new Date().toISOString(), seconds])}\n`,
+      { mode: 0o600 },
+    );
   }
 }
 
@@ -94,24 +90,10 @@ export function generateEvents(project: string, start: Date, now: Date) {
   }
   const lines = content.split('\n');
   if (lines.at(-1) === '') lines.pop();
-  for (const [index, line] of lines.entries()) {
-    try {
-      const event = JSON.parse(line);
-      if (
-        !Array.isArray(event) ||
-        event.length !== 3 ||
-        typeof event[0] !== 'string' ||
-        typeof event[1] !== 'string' ||
-        !Number.isFinite(Date.parse(event[1])) ||
-        (event[2] !== null &&
-          (typeof event[2] !== 'number' || !Number.isFinite(event[2]) || event[2] < 0))
-      )
-        throw new Error('invalid generate event');
-      const finished = Date.parse(event[1]);
-      if (event[0] === project && finished >= +start && finished < +now) samples.push(event[2]);
-    } catch (error) {
-      throw new Error(`${file}:${index + 1}: ${error}`);
-    }
+  for (const line of lines) {
+    const event = JSON.parse(line);
+    const finished = Date.parse(event[1]);
+    if (event[0] === project && finished >= +start && finished < +now) samples.push(event[2]);
   }
   return samples;
 }
@@ -123,12 +105,7 @@ function attempt(
   project: string,
   onHit: () => void,
 ): Generated {
-  let capture: Capture;
-  try {
-    capture = new Capture({ project, kind: 'generators', task: 'generate', live: false });
-  } catch (error) {
-    throw new Error(`proof.yaml generate: log failed: ${error}`);
-  }
+  const capture = new Capture({ project, kind: 'generators', task: 'generate', live: false });
   let sandbox: Sandbox | undefined;
   let output: Scratch | undefined;
   let closed = false;
@@ -222,8 +199,6 @@ function attempt(
     if (!closed) {
       try {
         writeSync(capture.fd, `${error}\n`);
-      } catch (logging) {
-        throw new Error(`proof.yaml generate: ${error}; log failed: ${logging}`);
       } finally {
         capture.close();
       }

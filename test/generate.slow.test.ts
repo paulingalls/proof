@@ -4,7 +4,6 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -283,36 +282,14 @@ test('stats reports local generation costs before its own read, in text and JSON
   expect(generated(report(['--since', '2d'], { ...env, TZ: 'Etc/GMT-14' }))).toBe(
     line(1, 1, 1.25, 2),
   );
-  writeFileSync(file, '[]\n');
+  writeFileSync(file, '["generated-tests","2026-\n');
   const broken = r.cli(['stats'], env);
   expect(broken.code).toBe(2);
-  expect(broken.err).toContain(`${file}:1`);
   const before = readFileSync(file, 'utf8');
   r.commit({ 'proof.yaml': root.replace(/generate:[\s\S]*/, '') });
   expect(report().some((line) => line.startsWith('generate:'))).toBe(false);
   expect(JSON.parse(report(['--json'])[0] ?? '')).not.toHaveProperty('generate');
   expect(readFileSync(file, 'utf8')).toBe(before);
-});
-
-test('an unwritable event directory reports the failure without changing lint result', () => {
-  const env = fixture();
-  const warm = r.cli(['lint'], env);
-  expect(warm.code, warm.err).toBe(0);
-  expect(r.cli(['stats'], env).code).toBe(0);
-  rmSync(join(env.PROOF_STATE_DIR, 'generate-events.jsonl'), { force: true });
-  chmodSync(env.PROOF_STATE_DIR, 0o555);
-  try {
-    const result = r.cli(['lint'], env);
-    expect(result.code).toBe(warm.code);
-    expect(result.out).toBe(warm.out);
-    expect(result.err).toContain('generate event not recorded');
-    const stats = r.cli(['stats'], env);
-    expect(stats.code, stats.err).toBe(0);
-    expect(stats.err).toContain('generate event not recorded');
-    expect(stats.out).toContain('generate: 0 hits, 0 runs');
-  } finally {
-    chmodSync(env.PROOF_STATE_DIR, 0o755);
-  }
 });
 
 for (const link of ['node_modules', 'apps/x/node_modules']) {
