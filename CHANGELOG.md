@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.79.9
+
+- Linux processes exiting with process group `-1` no longer abort a run during memory sampling.
+  Other malformed process stats still fail loudly.
+- When proof aborts a run because of its own failure, incomplete task lines and retained logs
+  include the cause.
+
 ## 0.79.8
 
 - Task durations use the median of the last ten timed greens by finish time, or all when fewer,
