@@ -256,9 +256,9 @@ export class Providers {
     return attempt.ready;
   }
 
-  async stopExcept(keep: (name: string, slot?: number) => boolean, settled = () => {}) {
+  async stopExcept(keep: (name: string, declaration: Provider) => boolean, settled = () => {}) {
     for (const attempt of this.instances()) {
-      if (attempt.stopped || keep(attempt.name, attempt.slot)) continue;
+      if (attempt.stopped || keep(attempt.name, attempt.declaration)) continue;
       attempt.stopped = true;
       attempt.stopping = this.stop(attempt);
       try {

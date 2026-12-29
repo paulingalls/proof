@@ -278,7 +278,7 @@ export async function executeRun({
       initial.project,
       () => selected,
       providers,
-      () => [...admissions.active.values()].filter(({ id }) => unfinished.has(id)),
+      () => running(),
       source?.worker === true,
       priority,
     );
@@ -304,16 +304,20 @@ export async function executeRun({
       new Set(
         ids.flatMap((id) => [...(runningNeeds.get(id) ?? selected.tasks.get(id)?.needs ?? [])]),
       );
+    const running = () =>
+      [...admissions.active.values()].filter(
+        ({ id }) => unfinished.has(id) && !preview.get(id)?.startsWith('PROVEN '),
+      );
     const here = () => [...unfinished].filter((id) => !remote.has(id));
     async function stopProviders(stacks = false) {
       if (processes.aborted) return;
       const settle = () => containers.settle(here());
       settle();
       await providers.stopExcept(
-        (name) =>
-          stacks
-            ? selected.providers.get(name)?.containerGb === undefined
-            : needsOf(here()).has(name),
+        // Asked again before each stop: a task may have taken a stack up while another one stopped.
+        (name, { containerGb }) =>
+          needsOf(stacks ? running().map(({ id }) => id) : here()).has(name) ||
+          (stacks && containerGb === undefined),
         settle,
       );
     }

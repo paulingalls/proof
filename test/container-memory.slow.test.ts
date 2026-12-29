@@ -315,6 +315,46 @@ test('a refused run gives back a stack it still needs, once no running task uses
   }
 });
 
+test('a stack taken up again while another one stops is not stopped under its task', async () => {
+  const log = (name: string, gb: number, end = 'true') => ({
+    ...provider(gb, `echo ${name} >> scratch/starts`, `${end}; echo ${name} >> scratch/stops`),
+  });
+  const turn = (start: string) => ({ start, 'start-cores': 0 }) as never;
+  const a = fixture(
+    {
+      one: task(command('one'), ['p', 'q']),
+      // Its turn comes just after the refusal below has begun to stop `p`.
+      two: task(command('two'), ['q', 'soon']),
+      big: task(command('big'), ['r']),
+      later: task(command('later'), ['p', 'late']),
+    },
+    {
+      p: log('p', 3, command('stopping')),
+      q: log('q', 3),
+      r: log('r', 6),
+      soon: turn('true'),
+      late: turn(command('late')),
+    },
+  );
+  Object.assign(a.env, { PROOF_CPUS: '8', PROOF_CONTAINER_GB: '10' });
+  const run = launch(a, a.env, '--jobs', '1');
+  try {
+    await until(() => a.has('one'));
+    const audit = observe(a, run, () => undefined);
+    using _db = audit.db;
+    a.mark('release-one');
+    await audit.wait(() => a.has('stopping') && a.has('two'));
+    a.mark('release-stopping');
+    await audit.wait(() => a.has('stops'));
+    await Bun.sleep(500);
+    expect(a.read('stops')).toBe('p\n');
+    for (const id of ['two', 'big', 'late', 'later']) a.mark(`release-${id}`);
+    await run.green();
+  } finally {
+    await finish(a, run, 'one', 'two', 'big', 'late', 'later', 'stopping');
+  }
+});
+
 test('a run holding containers takes no more while another run waits in line', async () => {
   const a = fixture(
     {

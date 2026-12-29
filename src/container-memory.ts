@@ -205,8 +205,8 @@ export class ContainerMemory {
 
   settle(remaining: string[]) {
     this.shrink();
-    // Its container tasks all went to other hosts, or a worker lost the one job it may wait
-    // for: its place would hold up the runs behind it.
+    // The task it asked for, or every container task, went to another host: its place would hold
+    // up the runs behind it.
     const lost = this.awaited !== undefined && !remaining.includes(this.awaited);
     if (this.inLine && (lost || !remaining.some((id) => this.declares(id)))) this.leave();
   }
@@ -308,7 +308,7 @@ export class ContainerMemory {
     }
     if (mode === 'wait') {
       this.inLine = true;
-      if (this.worker) this.awaited = id;
+      this.awaited = id;
     }
     this.checkedAt.set(check, performance.now());
     if (performance.now() - this.reportedAt >= 60_000) {
