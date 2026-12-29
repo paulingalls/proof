@@ -411,8 +411,9 @@ a final tally.
 Red and incomplete tasks keep that file; their summary prints its absolute path under
 `<state directory>/logs/<project>/tasks/<task>/<UTC timestamp>-<capture UUID>-<first 8 of key>-<outcome>.log`.
 Keyless tasks and provider starts use `no-key`. Project and task names are encoded as single
-path segments (including `/`, `:`, `%`, `.` and `..`). Each task keeps its newest ten logs;
-a green deletes its capture and leaves earlier logs alone. The state directory is the same
+path segments (including `/`, `:`, `%`, `.` and `..`). Each task keeps its newest ten logs. Whenever a red or incomplete log is retained,
+logs older than 48 hours across that project are also removed, using their filename timestamps.
+A green deletes its capture and leaves earlier logs alone. The state directory is the same
 one as the local replica, outside checkouts by default. A `PROOF_STATE_DIR` override inside
 a checkout also puts logs there, so removing that checkout removes those logs. Ordinary run
 logs stay local; failed posted jobs may send the encrypted tail described under `post`.
@@ -430,8 +431,8 @@ Files are copied, including hidden files; a bare directory matches nothing, so u
 `dir/**` rather than `dir`. `**` does not descend into symlinks, but a pattern naming a
 symlink, or a path through a linked directory, copies the target's bytes. The field works in included and generated task
 declarations and never changes proof keys or input selection. Artifact paths and bytes
-stay local, outside both stores. When an old log is pruned, its artifact directory is
-removed too; a later green leaves the ten retained pairs alone.
+stay local, outside both stores. When an old log is pruned by the ten-log or two-day limit, its artifact
+directory is removed too; a later green leaves retained pairs alone.
 
 An artifact scan or copy failure uses the existing `; log failed: <error>` report,
 including the artifact directory and affected file when available. The task's actual
@@ -617,7 +618,8 @@ An unreadable retained log prints `log tail unavailable: <error>` without changi
 run's exit status or suppressing other summaries. Original startup output is still displayed
 in full using the usual streaming or grouped rules. Ready providers add no failure block.
 A failed start retains its log under
-`logs/<project>/providers/<name>/`, with its own ten-log budget. Laned instances use
+`logs/<project>/providers/<name>/`, with its own ten-log budget and the same project-wide two-day expiry
+on the next retained red or incomplete log. Laned instances use
 `stack[0]`, `stack[1]`, etc. in diagnostics, headers and encoded log paths;
 a ready start deletes its capture. Background processes left by provider starts no longer
 send output to the terminal after startup finishes. Ordinary provider stops keep their inherited
