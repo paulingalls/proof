@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import pkg from '../package.json';
 import { check } from './check';
 import { doctor } from './doctor';
+import { flags } from './flags';
 import { flakes } from './flakes';
 import {
   checkUsage,
@@ -97,57 +98,17 @@ if (command === '--version') {
       } else if (command === 'record') {
         console.log(await record(args));
       } else if (command === 'status') {
-        let ref: string | undefined;
-        let set: string | undefined;
-        let json = false;
-        for (let i = 0; i < args.length; i++) {
-          const arg = args[i];
-          if (arg === '--json' && !json) json = true;
-          else if (
-            arg === '--ref' &&
-            ref === undefined &&
-            args[i + 1] &&
-            !args[i + 1]?.startsWith('-')
-          )
-            ref = args[++i];
-          else if (
-            arg === '--set' &&
-            set === undefined &&
-            args[i + 1] &&
-            !args[i + 1]?.startsWith('-')
-          )
-            set = args[++i];
-          else throw new Error(statusUsage);
-        }
+        const { values, on } = flags(args, statusUsage, ['--ref', '--set'], ['--json']);
+        const ref = values['--ref'];
         if (!ref) throw new Error(statusUsage);
-        const rows = await status(ref, set);
-        if (json) console.log(JSON.stringify(rows));
+        const rows = await status(ref, values['--set']);
+        if (on.has('--json')) console.log(JSON.stringify(rows));
         else for (const row of rows) console.log(renderDecision(row));
         process.exitCode = rows.every((row) => row.state === 'PROVEN') ? 0 : 1;
       } else if (command === 'plan') {
-        let set: string | undefined;
-        let json = false;
-        let since: string | undefined;
-        for (let i = 0; i < args.length; i++) {
-          const arg = args[i];
-          if (arg === '--json' && !json) json = true;
-          else if (
-            arg === '--set' &&
-            set === undefined &&
-            args[i + 1] &&
-            !args[i + 1]?.startsWith('-')
-          )
-            set = args[++i];
-          else if (
-            arg === '--since' &&
-            since === undefined &&
-            args[i + 1] &&
-            !args[i + 1]?.startsWith('-')
-          )
-            since = args[++i];
-          else throw new Error(planUsage);
-        }
-        const { rows, summary } = await plan(set, since, !json);
+        const { values, on } = flags(args, planUsage, ['--set', '--since'], ['--json']);
+        const json = on.has('--json');
+        const { rows, summary } = await plan(values['--set'], values['--since'], !json);
         if (json) console.log(JSON.stringify(rows));
         else {
           for (const row of rows) console.log(renderDecision(row));

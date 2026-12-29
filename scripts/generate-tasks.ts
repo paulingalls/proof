@@ -36,6 +36,7 @@ const represents: Record<string, string> = {
   declarations: 'container-memory declarations generate lanes providers sets unkeyed',
   dimensions: 'dimensions',
   doctor: 'doctor workers work-load',
+  flags: 'stats sets',
   flakes: 'flakes',
   generate: 'generate generate-refusals generated-input',
   'shared-generation': 'shared-generation',

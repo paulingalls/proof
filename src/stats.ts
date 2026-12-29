@@ -1,4 +1,5 @@
 import { selectTasks } from './declarations';
+import { flags } from './flags';
 import { generateEvents } from './generate';
 import { currentTree, decide, linkInspector } from './plan';
 import { localDay, Store } from './store';
@@ -10,32 +11,21 @@ export const statsUsage =
   'usage: proof stats [--never-green | [--since Nd] [--by <dimension>]] [--set <name>] [--json]';
 
 export async function stats(args: string[]) {
-  let set: string | undefined;
-  let days: number | undefined;
-  let by: string | undefined;
-  let json = false;
-  let neverGreen = false;
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--json' && !json) {
-      json = true;
-      continue;
-    }
-    if (args[i] === '--never-green' && !neverGreen) {
-      neverGreen = true;
-      continue;
-    }
-    const flag = args[i];
-    const value = args[++i];
-    if (!value || value.startsWith('-')) throw new Error(statsUsage);
-    if (flag === '--set' && set === undefined) set = value;
-    else if (flag === '--since' && days === undefined && /^[1-9]\d*d$/.test(value)) {
-      days = Number(value.slice(0, -1));
-      if (!Number.isSafeInteger(days)) throw new Error(statsUsage);
-    } else if (flag === '--by' && by === undefined) by = value;
-    else throw new Error(statsUsage);
-  }
-  if (neverGreen && (days !== undefined || by !== undefined)) throw new Error(statsUsage);
-  days ??= 30;
+  const { values, on } = flags(
+    args,
+    statsUsage,
+    ['--set', '--since', '--by'],
+    ['--json', '--never-green'],
+  );
+  const set = values['--set'];
+  const by = values['--by'];
+  const since = values['--since'];
+  const json = on.has('--json');
+  const neverGreen = on.has('--never-green');
+  if (since !== undefined && !/^[1-9]\d*d$/.test(since)) throw new Error(statsUsage);
+  if (neverGreen && (since !== undefined || by !== undefined)) throw new Error(statsUsage);
+  const days = since === undefined ? 30 : Number(since.slice(0, -1));
+  if (!Number.isSafeInteger(days)) throw new Error(statsUsage);
   const now = new Date();
   const boundary = (offset: number) =>
     new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
