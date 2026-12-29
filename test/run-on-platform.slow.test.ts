@@ -78,7 +78,7 @@ for (const [red, proven] of [
     expect(f.work().code).toBe(red ? 1 : 0);
     const result = await offered.done;
     expect(result.code, result.out + result.err).toBe(red ? 1 : 0);
-    expect(result.out).toContain(hostname());
+    expect(result.out).toContain(`a ${red ? 'red' : 'green'} on ${hostname()}`);
     expect(readFileSync(join(control, 'a'), 'utf8')).toBe('hit\n');
     expect(
       await f.sql`SELECT key, platform, outcome FROM results ORDER BY id DESC LIMIT 1`,
