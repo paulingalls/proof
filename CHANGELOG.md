@@ -6,18 +6,6 @@
   large project's list is 69 MB as text and 1 MB packed, and a busy host's oldest of 32 was 25
   minutes old. The old `.json` files under the state directory's `generated` are neither read nor
   deleted; remove them once no older version runs on the host.
-
-## 0.74.0
-
-- Working out what each task's inputs select costs less in a large project: a task's `imports-of`
-  entries share one walk of the imports instead of one each, and an exclusion no longer rescans every
-  selected file. Planning a project of 571 tasks and 17,000 files took 4.2 CPU seconds instead of 7.
-  Keys do not change.
-- `proof host` refuses to start while another host on the machine answers. A second one used to
-  take the control file and remove it on exit, leaving the first unreachable by `--drain`,
-  `--stop` and `--start`.
-- A `proof.yaml` that still declares `carry` on a task is now refused as an unknown field, naming
-  the task and the field; 0.72.0 accepted and ignored it. Take the field out.
 - `proof invalidate` is gone and is refused as an unknown command. To run a proven task again use
   `proof run --fresh --tasks <t>`: its green replaces the proof and its red deletes it. The
   `manual` rows it left in a store stay out of `stats` and `flakes`.
@@ -37,6 +25,18 @@
   and is unaffected. One last opened by an earlier version lacks some: commands fail (exit 2)
   naming the missing column, and a schema-1 store is refused by version. Open such a store once
   with a version from 0.72.0 through 0.73.1 first, or start a new one.
+
+## 0.74.0
+
+- Working out what each task's inputs select costs less in a large project: a task's `imports-of`
+  entries share one walk of the imports instead of one each, and an exclusion no longer rescans every
+  selected file. Planning a project of 571 tasks and 17,000 files took 4.2 CPU seconds instead of 7.
+  Keys do not change.
+- `proof host` refuses to start while another host on the machine answers. A second one used to
+  take the control file and remove it on exit, leaving the first unreachable by `--drain`,
+  `--stop` and `--start`.
+- A `proof.yaml` that still declares `carry` on a task is now refused as an unknown field, naming
+  the task and the field; 0.72.0 accepted and ignored it. Take the field out.
 
 ## 0.73.1
 
