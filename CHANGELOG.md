@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Stored generated declarations carry a checksum, on the host and in the shared store. A damaged
+  entry is refused and named; before, it could be read as different declarations.
+
 ## 0.75.0
 
 - An exclusion restarts a task's import walk only when it removed a file an import had reached. 0.74.0

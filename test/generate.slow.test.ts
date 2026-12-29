@@ -173,6 +173,32 @@ test('cache uses whole delivered bytes, modes and names, and bounds retained ent
   expect(readdirSync(cache).length).toBeLessThanOrEqual(1000);
 });
 
+test('a cached entry that changed on disk is refused, not used', () => {
+  const env = fixture();
+  rows(env);
+  const cache = join(env.PROOF_STATE_DIR, 'generated');
+  const entry = join(cache, readdirSync(cache)[0] as string);
+  const packed = readFileSync(entry);
+  const text = Bun.zstdDecompressSync(packed).toString();
+  const damaged = [...packed.keys()].map((at) => {
+    const copy = Buffer.from(packed);
+    copy[at] = (copy[at] as number) ^ 1;
+    return copy;
+  });
+  const misread = damaged.filter((copy) => {
+    try {
+      return Bun.zstdDecompressSync(copy).toString() !== text;
+    } catch {
+      return false;
+    }
+  });
+  expect(misread).toHaveLength(0);
+  writeFileSync(entry, damaged.at(-1) as Buffer);
+  const result = r.cli(['plan', '--json'], env);
+  expect(result.code, result.out).toBe(2);
+  expect(result.err).toContain(`cache '${entry}'`);
+});
+
 test('concurrent cold plans publish complete cache entries', async () => {
   const env = fixture();
   r.commit({

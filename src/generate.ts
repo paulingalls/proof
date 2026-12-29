@@ -13,6 +13,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { constants, zstdCompressSync } from 'node:zlib';
 import { statePath } from './config';
 import type { Task } from './declarations';
 import { type RefTree, WorkingTree } from './git';
@@ -39,13 +40,20 @@ function cachePath(identity: string) {
 
 export const hasGenerated = (identity: string) => existsSync(cachePath(identity));
 
+/** Checksummed, which `Bun.zstdCompressSync` cannot do: without it half of all flipped bits read back
+ * as different declarations, and a task missing from them would silently not run. */
+export const pack = (content: string) =>
+  zstdCompressSync(content, {
+    params: { [constants.ZSTD_c_checksumFlag]: 1, [constants.ZSTD_c_compressionLevel]: 9 },
+  });
+
 export function cacheGenerated(identity: string, content: string) {
   const entry = cachePath(identity);
   const cache = dirname(entry);
   mkdirSync(cache, { recursive: true });
   const temporary = join(cache, `${identity}-${crypto.randomUUID()}.tmp`);
   try {
-    writeFileSync(temporary, Bun.zstdCompressSync(content), { mode: 0o600 });
+    writeFileSync(temporary, pack(content), { mode: 0o600 });
     renameSync(temporary, entry);
   } finally {
     rmSync(temporary, { force: true });
