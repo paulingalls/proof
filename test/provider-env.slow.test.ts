@@ -247,7 +247,9 @@ for (const { kind, payload, expected, write, edit, env } of rejections) {
     });
     expect(result.code).toBe(1);
     expect(result.out).toContain("provider 'stack' start failed:");
-    expect(result.out).toMatch(/^provider 'stack' start failed \d+\.\ds, .*Z\.\..*Z$/m);
+    expect(result.out).toMatch(
+      /^provider 'stack' start failed \d+\.\ds, .*Z\.\..*Z; cores .*, host .*$/m,
+    );
     expect(result.out).toContain(expected);
     const events = readFileSync(join(f.control, 'events'), 'utf8');
     expect(events).not.toContain('ran-dependent');
@@ -343,7 +345,7 @@ for (const interrupted of [false, true]) {
     expect(result.code).toBe(interrupted ? 143 : 1);
     expect(result.out).toMatch(
       new RegExp(
-        `^provider 'stack' start ${interrupted ? 'incomplete' : 'failed'} \\d+\\.\\ds, .*Z\\.\\..*Z$`,
+        `^provider 'stack' start ${interrupted ? 'incomplete' : 'failed'} \\d+\\.\\ds, .*Z\\.\\..*Z; cores .*, host .*$`,
         'm',
       ),
     );

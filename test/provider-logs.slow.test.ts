@@ -23,9 +23,9 @@ for (const jobs of [1, 2]) {
     const result = f.run('--jobs', String(jobs), '--tasks', 'a', 'b', 'independent');
     expect(result.code).toBe(1);
     const paths = [...result.out.matchAll(/provider 'stack' start failed: exit 7; log: (.*)\n/g)];
-    expect(result.out.match(/^provider 'stack' start failed \d+\.\ds, .*Z\.\..*Z$/gm)).toHaveLength(
-      1,
-    );
+    expect(
+      result.out.match(/^provider 'stack' start failed \d+\.\ds, .*Z\.\..*Z; cores .*, host .*$/gm),
+    ).toHaveLength(1);
     expect(result.out.indexOf("provider 'stack' start failed ")).toBeLessThan(
       result.out.indexOf("provider 'stack':"),
     );
