@@ -205,6 +205,33 @@ test('a run ends when its memory sampler fails while a task waits for a job slot
   }
 }, 15000);
 
+test('a run ends when the claim that would wake its only task fails', async () => {
+  const f = fixture({ a: command('a', '', 0, ['p']) }, { p: { start: 'true' } }, files);
+  const running = preloaded(
+    f,
+    `
+    import { CoreBudget } from ${JSON.stringify(new URL('../src/core-budget.ts', import.meta.url).pathname)};
+    const claim = CoreBudget.prototype.claim;
+    let fired = false;
+    CoreBudget.prototype.claim = function(...args) {
+      if (!fired && new Error().stack.includes('resumeReady')) {
+        fired = true;
+        throw new Error('injected ledger failure');
+      }
+      return claim.apply(this, args);
+    };
+  `,
+    ['run', '--jobs', '2'],
+  );
+  try {
+    await finish(running, 2);
+    expect((await running.output)[1]).toContain('injected ledger failure');
+  } finally {
+    running.child.kill('SIGKILL');
+    await running.child.exited;
+  }
+}, 15000);
+
 test('dispatch failure ends a task before stopping its provider', async () => {
   const f = fixture(
     {

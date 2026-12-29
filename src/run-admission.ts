@@ -421,11 +421,11 @@ export async function dispatch({
     }
     if (!active.size && !starting && !gated && !watched.size) break;
     // Nothing notifies this loop when another run releases its claim or a remote job changes,
-    // so only a held task or an offered run polls; a timer left pending would also keep a
-    // finished run alive until it fired.
+    // so only a held task, an aborted run that must still wake its waiters, or an offered run
+    // polls; a timer left pending would also keep a finished run alive until it fired.
     let poll: ReturnType<typeof setTimeout> | undefined;
     const polled =
-      gated || held || source?.observe
+      gated || held || failed() || source?.observe
         ? new Promise<void>((wake) => {
             poll = setTimeout(wake, 100);
           })
