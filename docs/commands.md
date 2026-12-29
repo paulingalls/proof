@@ -1752,9 +1752,11 @@ job can take. Offering runs apply the same check to their own shared claims. Cap
 ordinary host default; posted estimates never size the actual reservation.
 
 A job posted over ten minutes ago wins oldest-first ahead of fit. Its selecting worker takes
-nothing else until it starts or is no longer open. A worker holding container memory it cannot
-use gives it back before keeping any turn; otherwise it retains its core turn and uses the
-container owner's waiting line. The empty-ledger and oversized-container rules allow it alone.
+nothing else until it starts or is no longer open. An idle worker gives retained container
+memory back when container admission refuses its job; the reservation remains until provider
+stops finish. Any other refusal keeps the memory and the run's place in line, and the worker
+uses the container owner's waiting line. The empty-ledger and oversized-container rules allow
+the job alone.
 
 Jobs waiting for room stay open for another worker. When a short task finishes, freed cores
 can start another without waiting for a long sibling. If another worker takes a listed job
@@ -1771,9 +1773,10 @@ unlaned provider. Providers start only for held jobs.
 One checkout serves one commit. Running jobs or provider startup keep that checkout. With
 nothing running and no listed job fitting current execution needs, the worker reconsiders
 open jobs every 250 ms. If selection still chooses this commit, the run retains its turn and
-holding diagnostic. Admission can also end an idle run to return provider memory that would
-block the work it waits for, including with old-job intent. A waiter holding no container memory
-keeps its place. If selection chooses another commit, pending jobs stay open and providers stop before
+holding diagnostic. Admission can also end an idle run to return provider memory when container
+admission refuses it, including with old-job intent. Provider stops finish before the
+reservation is released. Any other refusal, or a waiter holding no container memory, keeps its
+place. If selection chooses another commit, pending jobs stay open and providers stop before
 the switch. An old-job intent otherwise keeps waiting instead of yielding. A draining worker never
 lists again after giving its list back and exits after held work finishes.
 
