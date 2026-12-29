@@ -38,7 +38,7 @@ for (const command of ['run', 'post']) {
       f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
       const result = f.poster.cli([command, '--on', here, '--tasks', 'a', 'b'], f.env);
       expect(result.code).toBe(2);
-      expect(result.err).toContain('b');
+      expect(result.err).toContain(`b: --on ${here}`);
       expect(result.err).toContain(platforms ? other : 'none');
       expect(await f.sql`SELECT id FROM jobs`).toHaveLength(0);
       expect(existsSync(join(control, 'a'))).toBe(false);
