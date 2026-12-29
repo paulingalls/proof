@@ -35,11 +35,21 @@ const busy = (error: unknown) =>
 
 export const backgroundPromotionMs = 600_000;
 
-export function jobPriority(job: { class: 'normal' | 'background' | null; posted_at: string }) {
-  return job.class === 'background' &&
-    Date.now() - Date.parse(job.posted_at) < backgroundPromotionMs
-    ? 'background'
-    : 'normal';
+type PriorityJob = { id: string; class: 'normal' | 'background' | null; posted_at: string };
+
+export function jobPriority(listing: {
+  jobs: readonly PriorityJob[];
+  lastBackgroundStart: string | null;
+}) {
+  const oldest = listing.jobs.find((job) => job.class === 'background');
+  const lastStart = listing.lastBackgroundStart ? Date.parse(listing.lastBackgroundStart) : 0;
+  return (job: PriorityJob) => {
+    if (job.class !== 'background') return 'normal';
+    return job.id === oldest?.id &&
+      Date.now() - Math.max(Date.parse(job.posted_at), lastStart) >= backgroundPromotionMs
+      ? 'normal'
+      : 'background';
+  };
 }
 
 export type RunPriority = 'immediate' | 'normal' | 'background';
