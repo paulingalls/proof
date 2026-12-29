@@ -46,15 +46,19 @@ for (const command of ['run', 'post']) {
   }
 }
 
-for (const red of [false, true]) {
-  test(`a foreign target waits for ordinary work and records an ordinary result: red=${red}`, async () => {
+for (const [red, proven] of [
+  [false, true],
+  [true, true],
+  [true, false],
+]) {
+  test(`a foreign target waits for ordinary work and records an ordinary result: red=${red} proven=${proven}`, async () => {
     const control = directory();
     const f = await setup(postgres, {
       a: task(`echo hit >> '${control}/a'; ${red ? 'exit 1' : 'true'}`, {
         platforms: ['darwin', 'linux'],
       }),
     });
-    expect(f.poster.cli(['record', 'a', '--outcome', 'green'], f.env).code).toBe(0);
+    if (proven) expect(f.poster.cli(['record', 'a', '--outcome', 'green'], f.env).code).toBe(0);
     const [{ key }] = JSON.parse(f.poster.cli(['plan', '--json'], f.env).out);
     f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
     const offered = launch(
@@ -80,18 +84,28 @@ for (const red of [false, true]) {
       await f.sql`SELECT key, platform, outcome FROM results ORDER BY id DESC LIMIT 1`,
     ).toEqual([{ key, platform: here, outcome: red ? 'red' : 'green' }]);
     const independent = clone(f.source);
+    const reported = !red ? 'PROVEN a' : proven ? 'contested: red' : 'REFUSED a: no input changed';
     const planned = independent.cli(['plan'], { ...f.env, PROOF_STATE_DIR: directory() });
-    expect(planned.out).toContain(red ? 'contested: red' : 'PROVEN a');
+    expect(planned.out).toContain(reported);
     const foreignPlan = launch(
       independent,
       ['plan'],
       { ...f.env, PROOF_STATE_DIR: directory() },
       foreignPlatform(),
     );
-    expect((await foreignPlan.done).out).toContain(red ? 'contested: red' : 'PROVEN a');
-    if (red) {
+    expect((await foreignPlan.done).out).toContain(reported);
+    if (red && proven) {
       expect(await f.sql`SELECT kind FROM contradictions`).toEqual([{ kind: 'ordinary' }]);
       expect(await f.sql`SELECT task FROM proofs`).toHaveLength(1);
+    }
+    if (!proven) {
+      const refused = independent.cli(['run', '--tasks', 'a'], {
+        ...f.env,
+        PROOF_STATE_DIR: directory(),
+      });
+      expect(refused.code, refused.err).toBe(1);
+      expect(refused.out).toContain('log of the red from job');
+      expect(readFileSync(join(control, 'a'), 'utf8')).toBe('hit\n');
     }
   });
 }
