@@ -233,26 +233,29 @@ export class Jobs {
   ) {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       // A run that only offers never opens the store as a poster, so expiry rides on the post itself.
+      // Awaited with the posts: left on its own, its rejection on a dropped connection went unhandled.
       const expiring = expireTails(query);
       // The connection keeps their order, so ids still follow the declarations.
-      const posted = await Promise.all(
-        candidates.map(({ task, key, platforms, reason: rerunReason, ...needs }) =>
-          this.postOne(
-            query,
-            project,
-            commit,
-            task,
-            encode(key, kind, target),
-            target ? [`on:${target}`] : platforms.map((platform) => encode(platform, kind)),
-            host,
-            rerunReason,
-            needs,
-            publicKey,
-            generated,
+      const [posted] = await Promise.all([
+        Promise.all(
+          candidates.map(({ task, key, platforms, reason: rerunReason, ...needs }) =>
+            this.postOne(
+              query,
+              project,
+              commit,
+              task,
+              encode(key, kind, target),
+              target ? [`on:${target}`] : platforms.map((platform) => encode(platform, kind)),
+              host,
+              rerunReason,
+              needs,
+              publicKey,
+              generated,
+            ),
           ),
         ),
-      );
-      await expiring;
+        expiring,
+      ]);
       return posted;
     });
   }

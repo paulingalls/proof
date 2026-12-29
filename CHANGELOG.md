@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- An offered run whose store connection drops while it posts falls back to local work and exits
+  by that work's outcome. Since 0.77.0 it could exit 1 after a green fallback.
+
 ## 0.77.0
 
 - A provider may declare `start-cores`, claimed with its `memory-gb` only while it starts; the
