@@ -140,7 +140,7 @@ for (const mode of ['live', 'finished', 'overdue', 'room']) {
         finished_at = ${mode === 'live' ? null : new Date().toISOString()}
         WHERE task = 'bg20'`;
     }
-    f.poster.commit({ input: 'normal' });
+    if (mode !== 'overdue') f.poster.commit({ input: 'normal' });
     if (mode !== 'room') expect(f.post('--tasks', 'normal').code).toBe(0);
     const env = { ...f.workerEnv, PROOF_CPUS: mode === 'room' ? '4' : '1' };
     const has = (id: string) => existsSync(join(control, id));
