@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { version } from '../package.json';
 import { signalProcess } from '../src/process-signal';
 import { exited, output, Postgres, waitFor, watchOutput } from './support/postgres';
+import { waitFile } from './support/wait-file';
 import { clone, directory, launch, setup, task } from './support/work';
 
 const postgres = new Postgres(true);
@@ -18,7 +19,7 @@ afterAll(async () => {
 test('idle registration samples host use; doctor scopes, ages and replaces workers', async () => {
   const control = directory();
   const f = await setup(postgres, {
-    a: task(`touch '${control}/ready'; while test ! -f '${control}/release'; do sleep 0.1; done`),
+    a: task(`touch '${control}/ready'; ${waitFile(control, 'release', 0.1)}`),
     b: task('true', { platforms: ['darwin', 'linux'] }),
   });
   const env = { ...f.workerEnv, PROOF_CPUS: '2', FAST_CLOCK_MS: '20000' };
@@ -111,7 +112,7 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
   writeFileSync(plan, '');
   const f = await setup(postgres, undefined, {
     generate: {
-      run: `touch '${control}/planning'; while [ ! -f '${plan}' ]; do sleep 0.05; done; echo '{"tasks":{}}' > "$PROOF_DECLARATIONS/none.yaml"`,
+      run: `touch '${control}/planning'; ${waitFile(control, 'plan', 0.05)}; echo '{"tasks":{}}' > "$PROOF_DECLARATIONS/none.yaml"`,
       inputs: ['input'],
     },
   });

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Provider } from '../src/declarations';
 import { claimedMemory, claims, command, hold, launch, seed, share } from './support/budget';
 import { fixture, stop, task, until, wait } from './support/jobs';
+import { waitFile } from './support/wait-file';
 
 function declare(f: ReturnType<typeof fixture>, providers: Record<string, unknown>, lanes = {}) {
   const root = Bun.YAML.parse(readFileSync(join(f.repo.path, 'proof.yaml'), 'utf8')) as object;
@@ -92,8 +93,7 @@ test('startup releases cores and final RUN reserves the full provider price', as
 }, 20000);
 
 test('start-cores hold the budget while each provider slot starts, then give way to the running price', async () => {
-  const start =
-    'touch scratch/started-$PROOF_LANE_SLOT; while [ ! -e scratch/ready-$PROOF_LANE_SLOT ]; do sleep 0.02; done';
+  const start = `touch scratch/started-$PROOF_LANE_SLOT; ${waitFile('scratch', 'ready-$PROOF_LANE_SLOT', 0.02)}`;
   const f = fixture({
     a: { ...task(command('a'), ['device']), lane: 'devices' },
     b: { ...task(command('b'), ['device']), lane: 'devices' },

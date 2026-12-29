@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { output, Postgres, waitFor } from './support/postgres';
 import { Repo, withoutResources } from './support/repo';
+import { waitFile } from './support/wait-file';
 
 type Row = {
   id: number | string;
@@ -275,7 +276,7 @@ test('store owns deletion when a second clone publishes after fresh preview', as
   const release = join(f.control, 'release');
   f.commit({
     task: {
-      run: `touch '${ready}'; while ! test -e '${release}'; do sleep 0.02; done; exit 1`,
+      run: `touch '${ready}'; ${waitFile(f.control, 'release', 0.02)}; exit 1`,
       inputs: ['input'],
     },
   });

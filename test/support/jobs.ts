@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Provider, Task } from '../../src/declarations';
 import { Repo } from './repo';
+import { waitFile } from './wait-file';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -67,7 +68,7 @@ export const task = (run: string, needs: string[] = []): Task => ({
   links: ['scratch'],
   needs,
 });
-export const wait = (name: string) => `while ! test -f scratch/${name}; do sleep 0.01; done`;
+export const wait = (name: string) => waitFile('scratch', name, 0.01);
 export async function until(check: () => boolean) {
   const deadline = Date.now() + 8000;
   while (!check()) {
