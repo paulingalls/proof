@@ -191,8 +191,8 @@ export async function dispatch({
         for (const { id, allocation, ownsJob, resume } of active.values()) {
           const needs = view().tasks.get(id)?.needs ?? [];
           const up = needs.every((name) => providers.settled(name, allocation.slot));
-          const start = startNeed(id, allocation);
-          if (start) promised.set(`${needs} ${allocation.slot}`, start);
+          const start = startNeed(id, allocation) - (budget.owns(id) ? budget.priceOf(id) : 0);
+          if (start > 0) promised.set(`${needs} ${allocation.slot}`, start);
           else if (up && !ownsJob && !resume) promised.set(id, budget.priceOf(id));
         }
         const due = promised.values().reduce((total, cores) => total + cores, 0);
