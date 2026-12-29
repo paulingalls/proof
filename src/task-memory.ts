@@ -57,7 +57,6 @@ export class TaskMemories {
           (sum, row) => sum + (task.tracked.has(row.pid) ? row.bytes : 0),
           0,
         );
-        if (!Number.isFinite(bytes)) throw new Error('non-finite task RSS');
         task.peak = Math.max(task.peak, bytes);
         task.enforce(bytes / GB);
       }

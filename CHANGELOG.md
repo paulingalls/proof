@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.80.4
+
+- Removed the note about workers older than 0.76.0. Import assignments such as
+  `import type X = require()` are now followed conservatively; sha256 repositories are refused.
+  Env and dimension names may contain colons, and some error wordings changed.
+
 ## 0.80.3
 
 - A run reserves container memory for what it has up, not for every task it has left. So a long run

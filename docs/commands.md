@@ -145,14 +145,6 @@ On the matching host, run executes here even if proven; explicit `--offer` posts
 On another host, run implies offering and waits without starting local admission or providers.
 Only ordinary workers of the target platform take the jobs; fresh workers leave them alone.
 No live eligible worker prints `no live worker takes [<platform>]` and the run keeps waiting.
-A worker running proof older than 0.76.0 never sees such a job and does not count. When only such
-workers of the platform are live the line names them, and the job waits until one is restarted on
-0.76.0 or later:
-
-```text
-no live worker takes [linux]: workers older than proof 0.76.0 cannot see a job sent to one platform: build-1 (0.75.0)
-```
-
 Released or expired jobs stay remote. Store loss, changed identity or a green without a shared
 proof fails loudly (exit 2), with no local fallback. Interruption leaves the posted jobs open.
 `post --on` always posts, including on the matching host; add `--wait` to wait for results.
@@ -1713,7 +1705,7 @@ can write jobs can have workers run a repository's commands at a commit. Workers
 
 `post` prints `no live worker takes [linux]` once per distinct unsupported stored platform
 list, including reposts, before waiting. Any live same-project worker of the requested kind on a listed platform
-suppresses it, even if busy. Fresh posts print `no live fresh worker takes [linux]`. Lost and foreign-project workers do not, nor for `post --on` do workers older than 0.76.0, which the line then names. This is advisory: jobs
+suppresses it, even if busy. Fresh posts print `no live fresh worker takes [linux]`. Lost and foreign-project workers do not. This is advisory: jobs
 stay posted and exit status is unchanged. Registry read failures remain operational errors.
 
 ## Work

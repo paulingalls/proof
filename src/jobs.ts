@@ -65,7 +65,6 @@ type StoredJob = Omit<Job, 'kind' | 'target'>;
 type StoredWorker = Omit<Worker, 'kind'>;
 
 /** The first release whose workers ask for a job sent to one platform; older ones never list it. */
-export const targetedFrom = '0.76.0';
 
 function encode(value: string, kind: JobKind, target?: string) {
   if (target) return `on:${target}:${value}`;
@@ -252,7 +251,6 @@ export class Jobs {
   ) {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       // A run that only offers never opens the store as a poster, so expiry rides on the post itself.
-      // Awaited with the posts: left on its own, its rejection on a dropped connection went unhandled.
       const expiring = expireHistory(query);
       // The connection keeps their order, so ids still follow the declarations.
       const [posted] = await Promise.all([

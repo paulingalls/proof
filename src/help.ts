@@ -155,7 +155,6 @@ Installed references:
   Commands: ${fileURLToPath(new URL('../docs/commands.md', import.meta.url))}`;
 }
 
-// The host file, restart rules and service examples live in the manual; a second copy drifted.
 const hostHelp = () => `
   proof host                         keep one worker running per host.yaml entry
   proof host --drain [<worker>...]   finish running jobs, then start again

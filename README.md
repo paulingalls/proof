@@ -861,8 +861,6 @@ proof post --rerun-red "retry after service recovery" --tasks a
 Posting warns once per exact platform list when no live worker of this project supports any
 of its platforms, for example `no live worker takes [linux]`. Jobs remain posted and the
 warning does not change the exit code. Busy matching workers still count as available support.
-For `--on <platform>`, workers running proof older than 0.76.0 do not count, because they never
-see such a job; when only those are live the line names them and their versions.
 While waiting, each minute line repeats missing support and names live matching workers held
 by measured CPU use, with each worker's own reason in parentheses. For example:
 
