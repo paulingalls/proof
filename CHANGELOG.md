@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.76.0
 
 - `proof run --on darwin|linux` validates selected tasks on a declared platform even when
   proven: locally when it matches, otherwise through ordinary workers with no local fallback.
