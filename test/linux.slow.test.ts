@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { fixture, preloaded, task, wait } from './support/jobs';
+import { readFileSync } from 'node:fs';
+import { alive, fixture, killGroup, preloaded, task, until, wait } from './support/jobs';
 
 for (const args of [[], ['--jobs', '1']])
   test.skipIf(process.platform !== 'linux')(
@@ -94,6 +95,63 @@ test.skipIf(process.platform !== 'linux')(
     expect(f.has('started')).toBe(true);
     expect(out).toContain('green a; proof published; peak');
     expect(f.rows()).toMatchObject([{ outcome: 'green' }]);
+  },
+);
+
+test.skipIf(process.platform !== 'linux')(
+  'malformed process stat aborts with its cause in the incomplete line and kept log',
+  async () => {
+    const f = fixture({ a: task(`echo $$ > scratch/leader; ${wait('release')}`) });
+    const { child, output } = preloaded(
+      f,
+      `
+    import { mock } from 'bun:test';
+    const real = { ...(await import('node:fs')) };
+    let injected = false;
+    mock.module('node:fs', () => ({ ...real,
+      readdirSync(path, ...args) {
+        const entries = real.readdirSync(path, ...args);
+        return path === '/proc' ? [...entries, '2147483647'] : entries;
+      },
+      readFileSync(path, ...args) {
+        if (path.startsWith('/proc/2147483647/')) {
+          if (path.endsWith('/stat') && !injected &&
+              real.existsSync(${JSON.stringify(`${f.repo.path}/scratch/leader`)})) {
+            injected = true;
+            return '2147483647 (malformed) S 0 -2';
+          }
+          throw Object.assign(new Error('exited'), { code: 'ENOENT' });
+        }
+        return real.readFileSync(path, ...args);
+      },
+    }));
+  `,
+    );
+    try {
+      await until(() => child.exitCode !== null);
+      const [out, err] = await output;
+      expect(await child.exited, err + out).toBe(2);
+      const reason =
+        'task-memory sampler: native process table /proc/2147483647/stat: malformed process stat';
+      expect(err, out).toContain(reason);
+      expect(out, err).not.toContain('green a;');
+      expect(f.rows(), err + out).toMatchObject([{ outcome: 'incomplete' }]);
+      expect(f.rows('proofs'), err + out).toHaveLength(0);
+      expect(alive(Number(f.read('leader'))), err + out).toBe(false);
+      const line = out.split('\n').find((line) => line.startsWith('incomplete a;'));
+      const path = line?.match(/; log: (.*)$/)?.[1];
+      expect(path, err + out).toBeDefined();
+      if (!path) throw new Error(`missing retained log path: ${err}${out}`);
+      const log = readFileSync(path, 'utf8');
+      expect(line, err + out).toContain(`run aborted: ${reason}`);
+      expect(log, err + out).toContain(`run aborted: ${reason}`);
+    } finally {
+      f.mark('release');
+      if (child.exitCode === null) child.kill('SIGKILL');
+      await child.exited;
+      await output;
+      if (f.has('leader')) killGroup(Number(f.read('leader')));
+    }
   },
 );
 
