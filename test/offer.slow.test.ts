@@ -179,7 +179,9 @@ test('offer refills local room while a worker holds a sibling', async () => {
       b: task(gated(control, 'b')),
       local: task(`echo hit >> '${control}/local'`, { platforms: undefined }),
       c: task(gated(control, 'c')),
-      d: task(`echo hit >> '${control}/d'`),
+      d: task(`echo hit >> '${control}/d'`, {
+        platforms: [process.platform === 'darwin' ? 'linux' : 'darwin'],
+      }),
     },
     { providers: { p: { start: 'true', stop: gated(control, 'stopping') } } },
   );
@@ -213,7 +215,7 @@ test('offer refills local room while a worker holds a sibling', async () => {
     expect(offered.child.exitCode).toBe(null);
   } catch (error) {
     throw new Error(
-      `${error}\noffer: ${offered.out()} ${offered.err()}\nworker: ${worker.out()} ${worker.err()}\njobs: ${JSON.stringify(await f.sql`SELECT * FROM jobs`)}`,
+      `${error}\noffer: ${offered.out()} ${offered.err()}\nworker: ${worker.out()} ${worker.err()}\njobs: ${JSON.stringify(await f.sql`SELECT task, claim_host, outcome FROM jobs`)}`,
     );
   } finally {
     for (const id of ['a', 'b', 'c', 'stopping']) writeFileSync(join(control, `release-${id}`), '');

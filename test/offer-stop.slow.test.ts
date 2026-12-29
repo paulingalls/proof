@@ -30,6 +30,7 @@ test('an offer keeps its core turn while a provider stop lasts three seconds', a
   const env = share(holder, later, '2', 'later');
   Object.assign(later.env, { PROOF_CPUS: '2' });
   Object.assign(f.env, { PROOF_STATE_DIR: env.PROOF_STATE_DIR, PROOF_CPUS: '2' });
+  expect(f.post('--tasks', 'pending').code).toBe(0);
   await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
     VALUES ('work', 'pending', 'history', 'green', 1, 2, 'host', 'old', 0, '2026-12-27')`;
   const holding = launchRun(holder, env);
