@@ -1,6 +1,10 @@
+import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { alive, fixture, killGroup, preloaded, task, until, wait } from './support/jobs';
+import { join } from 'node:path';
+import type { Provider, Task } from '../src/declarations';
+import { claimedMemory, command, share } from './support/budget';
+import { alive, fixture, killGroup, preloaded, stop, task, until, wait } from './support/jobs';
 
 for (const args of [[], ['--jobs', '1']])
   test.skipIf(process.platform !== 'linux')(
@@ -180,20 +184,156 @@ test.skipIf(process.platform !== 'linux')(
   },
 );
 
+const linuxMemory = `
+  import { mock } from 'bun:test';
+  delete process.env.PROOF_CONTAINER_GB;
+  const os = { ...(await import('node:os')) };
+  mock.module('node:os', () => ({ ...os, totalmem: () => 16 * 2 ** 30 }));
+  const fs = { ...(await import('node:fs')) };
+  mock.module('node:fs', () => ({ ...fs, readFileSync(path, ...args) {
+    return path === '/proc/meminfo'
+      ? 'MemTotal: 16777216 kB\\nMemAvailable: 15728640 kB\\n'
+      : fs.readFileSync(path, ...args);
+  } }));
+`;
+
 test.skipIf(process.platform !== 'linux')(
-  'a task’s own containers count in the host’s memory',
+  'a task’s own containers reserve once, separately from process memory',
   async () => {
-    const step = 'echo start >> scratch/steps; sleep 0.5; echo end >> scratch/steps';
-    const own = { ...task(step), 'container-gb': 3 };
-    const f = fixture({ a: own, b: own });
-    const child = f.repo.spawnCli(['run', '--jobs', '2'], {
-      ...f.env,
-      PROOF_CPUS: '8',
-      PROOF_MEMORY_GB: '5',
+    const f = fixture({
+      a: { ...task(command('a')), 'container-gb': 3 } as Task,
+      b: { ...task(command('b')), 'container-gb': 3 } as Task,
     });
-    const out = await new Response(child.stdout).text();
-    expect(await child.exited, out).toBe(0);
-    expect(f.read('steps').trim().split('\n')).toEqual(['start', 'end', 'start', 'end']);
-    expect(out).toContain('; needs 3.0 GB with 3.0 of 5.0 GB claimed');
+    Object.assign(f.env, { PROOF_CPUS: '8', PROOF_MEMORY_GB: '5' });
+    const run = preloaded(f, linuxMemory, ['run', '--jobs', '2']);
+    try {
+      await until(() => f.has('a') && f.has('b'));
+      using db = new Database(join(f.env.PROOF_STATE_DIR, 'container-memory.db'));
+      expect(db.query('SELECT gb FROM reservations WHERE held = 1').all()).toEqual([{ gb: 6 }]);
+      expect(claimedMemory(f)).toEqual([
+        { task: 'a', memory: 0 },
+        { task: 'b', memory: 0 },
+      ]);
+      f.mark('release-a');
+      f.mark('release-b');
+      expect(await run.child.exited, run.text()).toBe(0);
+      expect(f.rows().map((row) => row.outcome)).toEqual(['green', 'green']);
+    } catch (error) {
+      throw new Error(`${error}; markers a=${f.has('a')} b=${f.has('b')}; ${run.text()}`);
+    } finally {
+      f.mark('release-a');
+      f.mark('release-b');
+      await stop(run.child);
+      await run.output;
+    }
   },
 );
+
+test.skipIf(process.platform !== 'linux')(
+  'Linux reserves three eighths of host memory until provider stop ends',
+  async () => {
+    const provider = {
+      'container-gb': 4,
+      start: 'touch scratch/provider',
+      stop: `${command('stopping')}; touch scratch/stopped`,
+    };
+    const a = fixture({ a: task(command('a'), ['p']) }, { p: provider });
+    const b = fixture({ b: task(command('b'), ['p']) }, { p: provider });
+    share(a, b, '8');
+    for (const f of [a, b]) Object.assign(f.env, { PROOF_CPUS: '8', PROOF_MEMORY_GB: '12' });
+    const first = preloaded(a, linuxMemory);
+    let second: ReturnType<typeof preloaded> | undefined;
+    try {
+      await until(() => a.has('a'));
+      second = preloaded(b, linuxMemory);
+      await until(() => Boolean(second?.text().includes('container memory: holding')));
+      expect(second.text()).toContain('needs 4.0 of 6.0 GB');
+      using db = new Database(join(a.env.PROOF_STATE_DIR, 'container-memory.db'));
+      const held = () => db.query('SELECT gb FROM reservations WHERE held = 1').all();
+      expect(held()).toEqual([{ gb: 4 }]);
+      expect(b.has('provider')).toBe(false);
+      a.mark('release-a');
+      await until(() => a.has('stopping'));
+      await Bun.sleep(300);
+      expect(held()).toEqual([{ gb: 4 }]);
+      expect(b.has('provider')).toBe(false);
+      a.mark('release-stopping');
+      await until(() => a.has('stopped') && b.has('b'));
+      b.mark('release-b');
+      b.mark('release-stopping');
+      expect(await first.child.exited, first.text()).toBe(0);
+      expect(await second.child.exited, second.text()).toBe(0);
+      expect(held()).toEqual([]);
+      for (const f of [a, b]) expect(f.rows()).toMatchObject([{ outcome: 'green' }]);
+    } catch (error) {
+      throw new Error(
+        `${error}; a=${a.has('a')}, stop=${a.has('stopping')}, b=${b.has('b')}; ${first.text()} ${second?.text()}`,
+      );
+    } finally {
+      for (const f of [a, b]) {
+        for (const id of ['a', 'b', 'stopping']) f.mark(`release-${id}`);
+      }
+      await stop(first.child);
+      if (second) await stop(second.child);
+      await first.output;
+      await second?.output;
+    }
+  },
+);
+
+for (const laned of [false, true])
+  test.skipIf(process.platform !== 'linux')(
+    `Linux reserves shared providers once per instance; laned=${laned}`,
+    async () => {
+      const lane = laned ? 'slots' : undefined;
+      const tasks = Object.fromEntries(
+        ['a', 'b', 'c'].map((id) => [
+          id,
+          {
+            ...task(command(id), ['p']),
+            lane,
+          },
+        ]),
+      );
+      const f = fixture(
+        tasks,
+        {
+          p: {
+            lane,
+            'container-gb': 2,
+            start: 'echo start >> scratch/starts',
+            stop: 'echo stop >> scratch/stops',
+          } as Provider,
+        },
+        {},
+        { slots: 2 },
+      );
+      Object.assign(f.env, { PROOF_CPUS: '8', PROOF_MEMORY_GB: '12' });
+      const run = preloaded(f, linuxMemory, ['run', '--jobs', '2']);
+      try {
+        await until(() => f.has('a') && f.has('b'));
+        using db = new Database(join(f.env.PROOF_STATE_DIR, 'container-memory.db'));
+        const held = () => db.query('SELECT gb FROM reservations WHERE held = 1').all();
+        expect(held()).toEqual([{ gb: laned ? 4 : 2 }]);
+        expect(f.read('starts').trim().split('\n')).toHaveLength(laned ? 2 : 1);
+        f.mark('release-a');
+        await until(() => f.has('c'));
+        expect(held()).toEqual([{ gb: laned ? 4 : 2 }]);
+        expect(f.read('starts').trim().split('\n')).toHaveLength(laned ? 2 : 1);
+        f.mark('release-b');
+        f.mark('release-c');
+        expect(await run.child.exited, run.text()).toBe(0);
+        expect(f.read('stops').trim().split('\n')).toHaveLength(laned ? 2 : 1);
+        expect(held()).toEqual([]);
+        expect(f.rows().map((row) => row.outcome)).toEqual(['green', 'green', 'green']);
+      } catch (error) {
+        throw new Error(
+          `${error}; starts=${f.has('starts') ? f.read('starts') : 'none'}; ${run.text()}`,
+        );
+      } finally {
+        for (const id of ['a', 'b', 'c']) f.mark(`release-${id}`);
+        await stop(run.child);
+        await run.output;
+      }
+    },
+  );

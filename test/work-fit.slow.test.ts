@@ -83,12 +83,10 @@ for (const unknown of [false, true]) {
 test('a job is judged by the memory this host will claim for it', async () => {
   const f = await pair({ busy: true, contained: true });
   const worker = launch(f.worker, ['work', '--once'], f.env);
-  // Its peak fits beside the holder and its peak plus its own containers does not; those count
-  // only where containers take the host's memory.
-  const [taken, left] = process.platform === 'linux' ? ['small', 'large'] : ['large', 'small'];
-  await waitFor(async () => f.has(taken));
-  expect(f.worker.git('rev-parse', 'HEAD')).toBe(taken === 'large' ? f.older : f.newer);
-  expect(f.has(left)).toBe(false);
+  await waitFor(async () => f.has('large') || f.has('small'));
+  expect(f.worker.git('rev-parse', 'HEAD')).toBe(f.older);
+  expect(f.has('large')).toBe(true);
+  expect(f.has('small')).toBe(false);
   f.release('large');
   f.release('small');
   f.release('holder');
