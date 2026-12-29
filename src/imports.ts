@@ -83,9 +83,9 @@ export function source(tree: RefTree, dirty?: string[]): Source {
   }
   return view;
 }
-type ResolvedEdge = { specifier: string; deps: string[]; target?: string; error?: string };
-/** `edges` keeps only what a walk needs: a file's edges repeat the same few packages' manifests. */
-type ResolvedFile = { reason?: string; edges: ResolvedEdge[]; manifests: string[] };
+/** `next` is every path a walk goes to from here, once: a file's imports repeat the same few
+ * packages' manifests. `whole` are the manifests it imports as files, not only to resolve. */
+type ResolvedFile = { reasons: string[]; next: Set<string>; manifests: string[]; whole: string[] };
 const resolved = new WeakMap<Source, [Map<string, ResolvedFile>, Map<string, ResolvedFile>]>();
 function resolvedFile(view: Source, path: string, types: boolean): ResolvedFile {
   let byTypes = resolved.get(view);
@@ -96,10 +96,10 @@ function resolvedFile(view: Source, path: string, types: boolean): ResolvedFile 
   const cached = byTypes[types ? 1 : 0];
   const prior = cached.get(path);
   if (prior) return prior;
-  const result: ResolvedFile = { edges: [], manifests: [] };
+  const result: ResolvedFile = { reasons: [], next: new Set(), manifests: [], whole: [] };
   const mode = view.mode(path);
   if (mode !== '100644' && mode !== '100755') {
-    result.reason = `${path}: ${mode ? `unsupported mode ${mode}` : 'missing entry'}`;
+    result.reasons.push(`${path}: ${mode ? `unsupported mode ${mode}` : 'missing entry'}`);
   } else {
     const ext = posix.extname(path);
     const loader: Loader | undefined = ['.ts', '.mts', '.cts'].includes(ext)
@@ -113,41 +113,36 @@ function resolvedFile(view: Source, path: string, types: boolean): ResolvedFile 
             : undefined;
     if (loader) {
       const text = view.read(path);
-      if (text === undefined) result.reason = `${path}: missing entry`;
+      if (text === undefined) result.reasons.push(`${path}: missing entry`);
       else {
         const scanned = scan(text, loader, types);
-        if (scanned.reason) result.reason = `${path}: ${scanned.reason}`;
+        if (scanned.reason) result.reasons.push(`${path}: ${scanned.reason}`);
         const local = workspaces(view);
         for (const edge of scanned.edges) {
           const spec = edge.specifier;
-          const item: ResolvedEdge = { specifier: spec, deps: [] };
           try {
             const deps = new Set<string>();
             if (spec.startsWith('/') || spec.startsWith('file:'))
               throw new Error('local import not followed');
-            item.target = spec.startsWith('.')
+            const target = spec.startsWith('.')
               ? local.resolve(posix.join(posix.dirname(path), spec.replace(/\?.*$/, '')), deps)
               : local.bare(path, { ...edge, specifier: spec.replace(/\?.*$/, '') }, deps);
-            item.deps = [...deps];
-            if (!item.target && spec.startsWith('.'))
-              item.error = `${path}: import '${spec}': Error: unresolved import`;
+            for (const dep of deps) {
+              result.next.add(dep);
+              if (posix.basename(dep) === 'package.json') result.manifests.push(dep);
+            }
+            if (target) {
+              result.next.add(target);
+              if (target.endsWith('package.json')) result.whole.push(target);
+            } else if (spec.startsWith('.')) throw new Error('unresolved import');
           } catch (error) {
-            item.error = `${path}: import '${spec}': ${error}`;
+            result.reasons.push(`${path}: import '${spec}': ${error}`);
           }
-          result.edges.push(item);
         }
       }
     }
   }
-  const seen = new Set<string>();
-  const targets = new Set<string>();
-  result.edges = result.edges.filter((edge) => {
-    edge.deps = edge.deps.filter((dep) => !seen.has(dep) && seen.add(dep));
-    if (edge.target && targets.has(edge.target)) edge.target = undefined;
-    if (edge.target) targets.add(edge.target);
-    return edge.deps.length || edge.target || edge.error;
-  });
-  result.manifests = [...seen].filter((dep) => posix.basename(dep) === 'package.json');
+  result.manifests = [...new Set(result.manifests)];
   cached.set(path, result);
   return result;
 }
@@ -157,7 +152,7 @@ const scripts = new WeakMap<Source, Map<string, ReturnType<typeof pythonClosure>
  * manifests read to resolve an import go to `manifests`; those imported as files go to `whole`. */
 export function walker(view: Source, types: boolean, manifests: Set<string>, whole: Set<string>) {
   const reached = new Set<string>();
-  return (entry: string, roots?: string[]): { paths: Set<string>; reason?: string } => {
+  const follow = (entry: string, roots?: string[]): { paths: Set<string>; reason?: string } => {
     const paths = new Set<string>();
     if (entry.startsWith('/') || entry.split('/').some((part) => ['..', '.git'].includes(part)))
       return { paths, reason: `unsafe entry '${entry}'` };
@@ -175,23 +170,14 @@ export function walker(view: Source, types: boolean, manifests: Set<string>, who
       reached.add(path);
       paths.add(path);
       const file = resolvedFile(view, path, types);
-      reason ??= file.reason;
+      reason ??= file.reasons[0];
       for (const dep of file.manifests) manifests.add(dep);
-      for (const edge of file.edges) {
-        try {
-          for (const dep of edge.deps) visit(dep);
-          if (edge.target) {
-            if (edge.target.endsWith('package.json')) whole.add(edge.target);
-            visit(edge.target);
-          }
-          if (edge.error) reason ??= edge.error;
-        } catch (error) {
-          reason ??= `${path}: import '${edge.specifier}': ${error}`;
-        }
-      }
+      for (const target of file.whole) whole.add(target);
+      for (const next of file.next) visit(next);
     }
     if (entry.endsWith('package.json')) whole.add(entry);
     visit(entry);
     return { paths, reason };
   };
+  return { follow, reached };
 }
