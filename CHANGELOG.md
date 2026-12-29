@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.79.19
+
+- `proof host --drain` and `--stop` no longer refuse workers older than 0.71.0. The signal
+  ends such a worker with its jobs unfinished; every project's workers are newer.
+- Since 0.79.6, when a project declares `generate`, a failed write of proof's own generate
+  statistics ends every command that loads declarations: lint, plan, run, status, post,
+  record, stats, why, flakes, check, work and doctor.
+
 ## 0.79.18
 
 - A worker that finds changed files at job completion reports the commit, paths, completed job,
