@@ -87,17 +87,15 @@ export async function dispatch({
   const { active, jobs, notify } = admissions;
   const jobCount = () => admissions.count();
   const sharing = (id: string) => source?.worker || source?.posted?.(id);
-  const startNeed = (id: string, { slot, exhausted }: ReturnType<Lanes['allocate']>) => {
-    if (exhausted) return 0;
+  /** The start room a shared job needs before it is claimed: held, no other host could take it. */
+  const startRoom = (id: string, { slot, exhausted }: ReturnType<Lanes['allocate']>) => {
+    if (!sharing(id) || exhausted) return 0;
     const needs = view().tasks.get(id)?.needs ?? [];
     return startPrice(
       needs.filter((name) => !providers.attemptedInstance(name, slot)),
       view().providers,
     );
   };
-  /** The start room a shared job needs before it is claimed: held, no other host could take it. */
-  const startRoom = (id: string, allocation: ReturnType<Lanes['allocate']>) =>
-    sharing(id) ? startNeed(id, allocation) : 0;
   let starting: Promise<void> | undefined;
   const watched = new Map<string, Candidate>();
   let soloReportedAt = -Infinity;
@@ -143,6 +141,14 @@ export async function dispatch({
       for (const { id } of pending.splice(0)) dropped(id);
     let gated = false;
     const excluded = new Set<string>();
+    // This run's small tasks would otherwise take each core as it frees, and the start would never
+    // see enough at once. A task whose provider is up goes ahead: idle, that provider earns nothing.
+    if (admissions.startsWaiting && !processes.cancelled)
+      for (const { id } of pending) {
+        const needs = view().tasks.get(id)?.needs ?? [];
+        const ready = needs.length > 0 && needs.every((name) => providers.up(name));
+        if (!ready && !preview.get(id)?.startsWith('PROVEN ')) excluded.add(id);
+      }
     try {
       if (source?.refresh && pending.length && performance.now() - refreshedAt >= 250) {
         const idle = !active.size && !starting;
@@ -150,10 +156,11 @@ export async function dispatch({
         if (idle && !source.exclusive?.()) {
           const usage = budget.placement();
           const containerRoom = containers.fitting(pending.map(({ id }) => id));
-          reconsider = !pending.some(
-            ({ id, lane }) =>
-              budget.fits(id, usage, startRoom(id, lanes.next(lane))) && containerRoom.has(id),
-          );
+          reconsider = !pending.some(({ id, lane }) => {
+            const allocation = lanes.allocate(lane);
+            lanes.release(lane, allocation.slot);
+            return budget.fits(id, usage, startRoom(id, allocation)) && containerRoom.has(id);
+          });
         }
         const current = await source.refresh(
           pending.map(({ id }) => id),
@@ -182,33 +189,6 @@ export async function dispatch({
         !(source?.worker && processes.cancelled) &&
         !(processes.interrupted && !providers.live())
       ) {
-        // This run's small tasks would otherwise take each core as it frees, and the start would never
-        // see enough at once. A task whose provider is up goes ahead: idle, that provider earns nothing.
-        const startHeld = pending.find(({ id }) => sharing(id) && budget.heldForStart(id))?.id;
-        // A task hashes its inputs before it asks for its start, and again before it asks for its
-        // cores once its providers are up. Other passes run meanwhile.
-        const promised = new Map<string, number>();
-        for (const { id, allocation, ownsJob, resume } of active.values()) {
-          const needs = view().tasks.get(id)?.needs ?? [];
-          const up = needs.every((name) => providers.settled(name, allocation.slot));
-          const start = startNeed(id, allocation) - (budget.owns(id) ? budget.priceOf(id) : 0);
-          if (start > 0) promised.set(`${needs} ${allocation.slot}`, start);
-          else if (up && !ownsJob && !resume) promised.set(id, budget.priceOf(id));
-        }
-        const due = promised.values().reduce((total, cores) => total + cores, 0);
-        const waiting = admissions.startsWaiting || startHeld !== undefined;
-        if ((waiting || due) && !processes.cancelled) {
-          const fitsBeside = budget.beside(due);
-          for (const { id, lane } of pending) {
-            const needs = view().tasks.get(id)?.needs ?? [];
-            const next = lanes.next(lane);
-            const ready = needs.length > 0 && needs.every((name) => providers.up(name, next.slot));
-            if (id === startHeld || ready || preview.get(id)?.startsWith('PROVEN ')) continue;
-            if (!waiting && fitsBeside(id, startNeed(id, next))) continue;
-            excluded.add(id);
-            gated = true;
-          }
-        }
         const exclusive = source?.exclusive?.();
         const eligible = exclusive ? pending.filter(({ id }) => id === exclusive) : pending;
         const normal = eligible.filter(({ id }) => source?.priority?.(id) !== 'background');
@@ -273,8 +253,7 @@ export async function dispatch({
             ) {
               gated = true;
               excluded.add(candidate.id);
-              // A refusal by the budget left nothing to give back, and its reason must stand.
-              if (room) budget.release(candidate.id);
+              budget.release(candidate.id);
               // The run holding the memory may be waiting for this host's solo turn.
               if (!active.size) budget.solo(false);
               // Memory kept for jobs that cannot start would hold up the run they wait for.
@@ -358,7 +337,6 @@ export async function dispatch({
           const running = {
             id: entry.id,
             lane: entry.lane,
-            allocation,
             ownsJob: true,
             done: Promise.resolve(),
           };

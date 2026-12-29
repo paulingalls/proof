@@ -33,8 +33,6 @@ type Waiter = { run: string; owner: number; requested: number };
 const busy = (error: unknown) =>
   error instanceof SQLiteError && error.code?.startsWith('SQLITE_BUSY') === true;
 
-// Let short work pass first, then protect a start before another typical task-length delay.
-const startWaitMs = 10_000;
 export const backgroundPromotionMs = 600_000;
 
 export function jobPriority(job: { class: 'normal' | 'background' | null; posted_at: string }) {
@@ -59,7 +57,6 @@ export class CoreBudget {
   private memories = new Map<string, number>();
   private readonly memoryCapacity = hostMemory();
   private readonly measured = configuredCpus() === undefined;
-  private readonly startOnly = new Set<string>();
   private readonly waitingSince = new Map<string, number>();
   private readonly waited = new Map<string, number>();
   private reportedAt: number | undefined;
@@ -192,21 +189,7 @@ export class CoreBudget {
   }
 
   fits(id: string, usage: CoreUsage, minimum = 0) {
-    return fits(usage, Math.max(this.priceOf(id), minimum), this.memoryOf(id));
-  }
-
-  priceOf(id: string) {
-    return this.prices.get(id) ?? 1;
-  }
-
-  /** Whether a task fits beside what runs and `cores` more that are promised but not yet claimed. */
-  beside(cores: number) {
-    if (!cores || this.priority === 'immediate') return () => true;
-    const usage = this.placement();
-    usage.count++;
-    usage.claimed += cores;
-    usage.youngClaimed += cores;
-    return (id: string, minimum: number) => this.fits(id, usage, minimum);
+    return fits(usage, Math.max(this.prices.get(id) ?? 1, minimum), this.memoryOf(id));
   }
 
   pass() {
@@ -251,17 +234,10 @@ export class CoreBudget {
     return this.waitingSince.has(id) ? null : (this.waited.get(id) ?? 0);
   }
 
-  heldForStart(id: string) {
-    return (
-      this.startOnly.has(id) &&
-      performance.now() - (this.waitingSince.get(id) ?? Infinity) >= startWaitMs
-    );
-  }
-
   claim(id: string, jobClass?: RunPriority, minimum = 0) {
     const priority = jobClass ?? this.priority;
     if (this.owns(id)) return true;
-    const price = Math.max(this.priceOf(id), minimum);
+    const price = Math.max(this.prices.get(id) ?? 1, minimum);
     if (priority === 'immediate') {
       this.write(`claiming '${id}'`, () => this.insertClaim(id));
     } else {
@@ -286,7 +262,6 @@ export class CoreBudget {
       this.waited.set(id, (this.waited.get(id) ?? 0) + (performance.now() - since) / 1000);
       this.waitingSince.delete(id);
     }
-    this.startOnly.delete(id);
     this.claims.add(id);
     this.reportedAt = undefined;
     this.refusal.clear();
@@ -302,7 +277,7 @@ export class CoreBudget {
       .query(
         'INSERT INTO claims (run, task, owner, price, memory, claimed_at) VALUES (?, ?, ?, ?, ?, ?)',
       )
-      .run(this.run, id, process.pid, this.priceOf(id), this.memoryOf(id), Date.now());
+      .run(this.run, id, process.pid, this.prices.get(id) ?? 1, this.memoryOf(id), Date.now());
   }
 
   private reserve(
@@ -377,11 +352,6 @@ export class CoreBudget {
     priority: RunPriority,
   ) {
     this.refusal.set(priority, reading);
-    const running = this.priceOf(id);
-    if (reading.usage)
-      if (!reading.earlier && fits(reading.usage, running, this.memoryOf(id)))
-        this.startOnly.add(id);
-      else this.startOnly.delete(id);
     if (!this.waitingSince.has(id)) this.waitingSince.set(id, performance.now());
     const now = Date.now();
     if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
@@ -414,8 +384,6 @@ export class CoreBudget {
   }
 
   release(id: string) {
-    // Also called when container memory, not start room, turns a job away.
-    this.startOnly.delete(id);
     if (!this.owns(id)) return;
     this.write(`releasing '${id}'`, () => {
       const claim = this.db
