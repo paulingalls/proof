@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Provider, Task } from '../src/declarations';
 import { cleanupGroup, command, launch, share } from './support/budget';
@@ -75,15 +75,13 @@ test('a run waits, before its first provider, until another run’s containers h
     ledger.exec('PRAGMA busy_timeout = 5000');
     expect(
       ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
-    ).toEqual({ gb: 8 });
+    ).toEqual({ gb: 6 });
     writeFileSync(join(up, 'release-stop'), '');
     await until(() => !existsSync(up));
-    // Time for a wrong early release to reach the ledger.
-    await Bun.sleep(300);
+    await until(() => b.has('b'));
     expect(
       ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
-    ).toEqual({ gb: 8 });
-    expect(b.has('b')).toBe(false);
+    ).toEqual({ gb: 3 });
     a.mark('release-stopping-last');
     await until(() => a.has('stopped-last'));
     // The share comes back when the provider stops, while the first run still has work.
@@ -175,18 +173,130 @@ test('a background container waiter keeps its age across retries and joins the n
   }
 });
 
-test('runs that each need two providers never hold half of them', async () => {
-  const providers = { p: provider(4), q: provider(4) };
-  const f = () =>
-    fixture({ one: task('sleep 0.3', ['p']), two: task('sleep 0.3', ['q']) }, providers);
-  const [a, b] = [f(), f()];
+function observe(f: Fixture, run: Run) {
+  const db = new Database(join(f.env.PROOF_STATE_DIR, 'container-memory.db'));
+  db.exec(`PRAGMA busy_timeout = 5000;
+    CREATE TABLE audit (owner INTEGER, gb REAL, total REAL);
+    INSERT INTO audit SELECT owner, gb, (SELECT SUM(gb) FROM reservations WHERE held) FROM reservations WHERE held;
+    CREATE TRIGGER added AFTER INSERT ON reservations WHEN NEW.held BEGIN
+      INSERT INTO audit SELECT NEW.owner, NEW.gb, SUM(gb) FROM reservations WHERE held; END;
+    CREATE TRIGGER changed AFTER UPDATE ON reservations WHEN NEW.held BEGIN
+      INSERT INTO audit SELECT NEW.owner, NEW.gb, SUM(gb) FROM reservations WHERE held; END;`);
+  const rows = () =>
+    db.query<{ owner: number; gb: number; total: number }, []>('SELECT * FROM audit').all();
+  return {
+    db,
+    rows,
+    gb: () =>
+      db
+        .query<{ gb: number }, [number]>('SELECT gb FROM reservations WHERE owner = ? AND held')
+        .get(run.child.pid)?.gb ?? 0,
+    wait: async (check: () => boolean) => {
+      try {
+        await until(check);
+      } catch (error) {
+        throw new Error(
+          `${error}\n${run.text()}\nmarkers: ${readdirSync(join(f.repo.path, 'scratch'))}\nledger: ${JSON.stringify(rows())}`,
+        );
+      }
+    },
+  };
+}
+
+for (const together of [false, true]) {
+  test(`opposite stacks finish without over-reserving; second run=${together}`, async () => {
+    const stacks = {
+      p: provider(6, 'echo p >> scratch/starts'),
+      q: provider(6, 'echo q >> scratch/starts'),
+      free: { start: 'echo free >> scratch/starts', stop: 'echo stopped >> scratch/free-stops' },
+    };
+    const make = (reverse: boolean) =>
+      fixture(
+        {
+          first: task(command('first'), [reverse ? 'q' : 'p', 'free']),
+          second: task(command('second'), [reverse ? 'p' : 'q', 'free']),
+          third: task(command('third'), [reverse ? 'q' : 'p', 'free']),
+          fourth: task(command('fourth'), [reverse ? 'p' : 'q', 'free']),
+        },
+        stacks,
+      );
+    const a = make(false),
+      b = together ? make(true) : fixture({ beside: own(command('beside'), 4) });
+    host(a, b);
+    const first = launch(a, a.env, '--jobs', '1');
+    let second: Run | undefined;
+    try {
+      await until(() => a.has('first'));
+      const audit = observe(a, first);
+      using _db = audit.db;
+      expect(audit.gb()).toBe(6);
+      second = launch(b, b.env, '--jobs', '1');
+      if (together)
+        await audit.wait(() => Boolean(second?.text().includes('container memory: holding')));
+      else await audit.wait(() => b.has('beside'));
+      a.mark('release-first');
+      await audit.wait(() => a.has('third'));
+      expect(a.has('second')).toBe(false);
+      a.mark('release-third');
+      await audit.wait(() => a.has('second'));
+      expect(a.has('free-stops')).toBe(false);
+      a.mark('release-second');
+      a.mark('release-fourth');
+      for (const id of ['first', 'second', 'third', 'fourth', 'beside']) b.mark(`release-${id}`);
+      await first.green();
+      await second.green();
+      expect(a.read('starts').trim().split('\n').sort()).toEqual(['free', 'p', 'q']);
+      expect(audit.rows().every(({ total }) => total <= 10)).toBe(true);
+      expect(
+        audit
+          .rows()
+          .filter(({ owner }) => owner === first.child.pid)
+          .every(({ gb }) => gb <= 6),
+      ).toBe(true);
+    } finally {
+      await finish(a, first, 'first', 'second', 'third', 'fourth');
+      await finish(b, second, 'first', 'second', 'third', 'fourth', 'beside');
+    }
+  });
+}
+
+test('a largest-task floor starts inside its reservation past a waiter', async () => {
+  const a = fixture(
+    {
+      first: task(command('first'), ['p']),
+      both: task(command('both'), ['p', 'q']),
+      other: task(command('other'), ['r']),
+    },
+    { p: provider(4), q: provider(4), r: provider(4, 'touch scratch/r-start') },
+  );
+  const b = fixture({ beside: own(command('beside'), 4) });
   host(a, b);
-  const runs = [launch(a, a.env, '--jobs', '1'), launch(b, b.env, '--jobs', '1')];
+  const first = launch(a, a.env, '--offer', '--jobs', '2');
+  let second: Run | undefined;
   try {
-    const out = await Promise.all(runs.map((run) => run.green()));
-    expect(out.join('').match(/needs 8.0 of 10.0 GB/g)).toHaveLength(1);
+    await until(() => a.has('first'));
+    const audit = observe(a, first);
+    using _db = audit.db;
+    expect(audit.gb()).toBe(8);
+    second = launch(b, b.env);
+    await audit.wait(() => Boolean(second?.text().includes('container memory: holding')));
+    // 'both' already fits, even if it is admitted after the waiter arrives.
+    await audit.wait(() => a.has('both'));
+    expect(a.has('r-start')).toBe(false);
+    a.mark('release-both');
+    await Bun.sleep(300);
+    expect(a.has('r-start')).toBe(false);
+    expect(audit.gb()).toBe(8);
+    a.mark('release-first');
+    await audit.wait(() => a.has('other'));
+    a.mark('release-other');
+    b.mark('release-beside');
+    await first.green();
+    await second.green();
+    expect(audit.rows().every(({ total }) => total <= 10)).toBe(true);
   } finally {
-    for (const run of runs) await stop(run.child);
+    await finish(a, first, 'first', 'both', 'other');
+    await finish(b, second, 'beside');
   }
 });
 
