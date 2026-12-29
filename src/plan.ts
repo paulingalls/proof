@@ -61,7 +61,7 @@ export async function planTree(
           project,
           store,
           inspectPlanLinks(decl),
-          false,
+          undefined,
           since,
         ),
       ),
@@ -118,7 +118,7 @@ export async function decide(
   project: string,
   store: Store,
   inspection = inspectTaskLinks(decl, tree, dirty),
-  fresh = false,
+  forceReason?: string,
   since?: Since,
   rerunReason?: string,
 ) {
@@ -148,15 +148,15 @@ export async function decide(
       return { task, state: 'RUN', reason: `undecidable: ${current.reason}` };
     const identity = { task, key: current.key };
     if (inspection.escapes.length) return { ...identity, state: 'RUN', reason: 'untrusted links' };
-    const proof = fresh ? undefined : await store.proof(project, task, current.key);
+    const proof = forceReason ? undefined : await store.proof(project, task, current.key);
     if (proof && !proof.red_commit)
       return {
         ...identity,
         state: 'PROVEN',
         reason: `proven at ${proof.commit} on ${proof.host} ${proof.finished_at}`,
       };
-    const comparison = fresh
-      ? { state: 'RUN', reason: 'fresh execution requested' }
+    const comparison = forceReason
+      ? { state: 'RUN', reason: forceReason }
       : proof?.red_commit
         ? {
             state: 'RUN',
@@ -167,7 +167,7 @@ export async function decide(
     const newest = await store.newestResult(project, task, current.key, [
       ...new Set([process.platform as string, ...(decl.platforms ?? [])]),
     ]);
-    if (newest?.outcome === 'red' && !fresh && !proof && rerunReason === undefined)
+    if (newest?.outcome === 'red' && !forceReason && !proof && rerunReason === undefined)
       return {
         ...identity,
         state: 'REFUSED',
@@ -178,9 +178,10 @@ export async function decide(
       ...comparison,
       rerunReason:
         newest?.outcome === 'red'
-          ? fresh
-            ? 'fresh: scheduled fresh run'
-            : rerunReason
+          ? (rerunReason ??
+            (forceReason === 'fresh execution requested'
+              ? 'fresh: scheduled fresh run'
+              : forceReason))
           : undefined,
     };
   }

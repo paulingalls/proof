@@ -75,7 +75,7 @@ export async function post(input: string[]) {
                   document.project,
                   store,
                   inspect(decl),
-                  fresh,
+                  fresh ? 'fresh execution requested' : undefined,
                   undefined,
                   rerunReason,
                 ).then((decision) => [task, decision] as const),

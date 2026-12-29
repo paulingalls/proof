@@ -46,6 +46,7 @@ export async function executeRun({
 }) {
   const capacity = hostCapacity();
   const fresh = mode === '--fresh';
+  const forceReason = (_id: string) => (fresh ? 'fresh execution requested' : undefined);
   const staged = mode === '--staged';
   const since = sinceRef === undefined ? undefined : new Since(sinceRef);
   const parent = staged ? resolveRef('HEAD') : undefined;
@@ -164,7 +165,7 @@ export async function executeRun({
           initial.project,
           store,
           inspection,
-          fresh,
+          forceReason(id),
           since,
           rerunReasons?.get(id) ?? rerunReason,
         );
@@ -289,6 +290,7 @@ export async function executeRun({
           refresh,
           skipped: (id) => skipped.push(id),
           fresh,
+          forceReason: forceReason(id),
           strictInputs,
           since,
           rerunReason: claimedReason ?? rerunReasons?.get(id) ?? rerunReason,
