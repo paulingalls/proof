@@ -224,7 +224,7 @@ test('a run ends when its memory sampler fails while a task waits for a job slot
 for (const interrupt of [false, true]) {
   test(`an active start drains its group and stops after cancellation; interrupt=${interrupt}`, async () => {
     const f = fixture(
-      { a: task('touch scratch/a', ['p']), wake: task(wait('child')) },
+      { a: task('touch scratch/a', ['p']), wake: task(wait('child')), pending: task('true') },
       {
         p: {
           start: `trap 'kill $kid; wait $kid; exit 130' INT TERM; echo $$ > scratch/pid; sleep 60 & kid=$!; echo $kid > scratch/child; wait $kid`,
@@ -233,15 +233,21 @@ for (const interrupt of [false, true]) {
         },
       },
     );
+    f.env.PROOF_CPUS = '3';
     const running = preloaded(
       f,
       `
       import { existsSync } from 'node:fs';
-      import { CoreBudget } from ${JSON.stringify(new URL('../src/core-budget.ts', import.meta.url).pathname)};
-      const pass = CoreBudget.prototype.pass;
-      CoreBudget.prototype.pass = function() {
-        if (${!interrupt} && existsSync('scratch/child')) throw new Error('injected ledger failure');
-        return pass.call(this);
+      import { Database } from 'bun:sqlite';
+      const exec = Database.prototype.exec;
+      let fired = false;
+      Database.prototype.exec = function(sql, ...args) {
+        if (${!interrupt} && !fired && this.filename === process.env.PROOF_STATE_DIR + '/core-budget.db'
+            && sql === 'BEGIN IMMEDIATE' && existsSync('scratch/child')) {
+          fired = true;
+          throw new Error('injected ledger failure');
+        }
+        return exec.call(this, sql, ...args);
       };
     `,
       ['run', '--jobs', '2'],
@@ -274,6 +280,7 @@ test('dispatch failure ends a task before stopping its provider', async () => {
     {
       a: task(`echo $$ > scratch/pid; ${wait('release')}`, ['p']),
       b: task(`${wait('wake')}`),
+      pending: task('true'),
     },
     {
       p: {
@@ -284,21 +291,22 @@ test('dispatch failure ends a task before stopping its provider', async () => {
       },
     },
   );
+  f.env.PROOF_CPUS = '2';
   const running = preloaded(
     f,
     `
     import { existsSync, writeFileSync } from 'node:fs';
-    import { CoreBudget } from ${JSON.stringify(new URL('../src/core-budget.ts', import.meta.url).pathname)};
-    const releaseSolo = CoreBudget.prototype.releaseSolo;
+    import { Database } from 'bun:sqlite';
+    const exec = Database.prototype.exec;
     let fired = false;
-    // Dispatch's solo write throws once a locked ledger outlasts its retries.
-    CoreBudget.prototype.releaseSolo = function() {
-      if (!fired && existsSync('scratch/pid')) {
+    Database.prototype.exec = function(sql, ...args) {
+      if (!fired && this.filename === process.env.PROOF_STATE_DIR + '/core-budget.db'
+          && sql === 'BEGIN IMMEDIATE' && existsSync('scratch/pid') && existsSync('scratch/wake')) {
         fired = true;
         writeFileSync('scratch/injected', 'yes');
         throw new Error('injected dispatch failure');
       }
-      return releaseSolo.call(this);
+      return exec.call(this, sql, ...args);
     };
   `,
     ['run', '--jobs', '2'],
