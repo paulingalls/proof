@@ -6,7 +6,8 @@ import { positiveDecimal, statePath } from './config';
 import type { Provider, Task } from './declarations';
 import { cpuWindowMs, idleShare, overload } from './host-load';
 import { groupAlive, processAlive } from './process-table';
-import { cores, memory } from './timing';
+import { taskPrices } from './task-prices';
+import { type cores, memory } from './timing';
 
 function configuredCpus() {
   const value = process.env.PROOF_CPUS;
@@ -37,21 +38,6 @@ function freeMemory() {
 /** The rest is for the system and for containers, whose memory no task's peak includes. */
 export function hostMemory() {
   return positiveDecimal('PROOF_MEMORY_GB') ?? (totalmem() / 2 ** 30) * 0.75;
-}
-
-export function taskPrices(
-  rows: Parameters<typeof cores>[0],
-  tasks: Map<string, Task>,
-  providers: Map<string, Provider>,
-) {
-  const prices = new Map<string, number>();
-  const own = Map.groupBy(rows, (row) => row.task);
-  for (const [id, task] of tasks) {
-    let price = Math.max(0.1, cores(own.get(id) ?? []) ?? 1);
-    for (const name of task.needs ?? []) price += providers.get(name)?.cores ?? 0;
-    prices.set(id, price);
-  }
-  return prices;
 }
 
 /** The recorded peak misses what a provider runs outside the task's process tree, as cores do.
@@ -273,8 +259,8 @@ export class CoreBudget {
     return `claimed ${usage.claimed.toFixed(1)} of ${usage.capacity} cores${usage.measuredBusy === undefined ? '' : `; measured busy ${usage.measuredBusy.toFixed(1)} on ${usage.capacity} CPUs${usage.youngClaimed ? `; young claims ${usage.youngClaimed.toFixed(1)}` : ''}`}`;
   }
 
-  fits(id: string, usage: CoreUsage) {
-    return fits(usage, this.prices.get(id) ?? 1, this.memoryOf(id));
+  fits(id: string, usage: CoreUsage, minimum = 0) {
+    return fits(usage, Math.max(this.prices.get(id) ?? 1, minimum), this.memoryOf(id));
   }
 
   pass() {
@@ -319,12 +305,12 @@ export class CoreBudget {
     return this.waitingSince.has(id) ? null : (this.waited.get(id) ?? 0);
   }
 
-  claim(id: string, jobClass?: RunPriority) {
+  claim(id: string, jobClass?: RunPriority, minimum = 0) {
     const priority = jobClass ?? this.priority;
     if (this.owns(id)) return true;
-    const price = this.prices.get(id) ?? 1;
+    const price = Math.max(this.prices.get(id) ?? 1, minimum);
     if (priority === 'immediate') {
-      this.write(`claiming '${id}'`, () => this.insertClaim(id, price));
+      this.write(`claiming '${id}'`, () => this.insertClaim(id));
     } else {
       const known = this.refusal.get(priority);
       if (known && (!known.usage || known.earlier || !fits(known.usage, price, this.memoryOf(id))))
@@ -357,12 +343,12 @@ export class CoreBudget {
     return this.memories.get(id) ?? 0;
   }
 
-  private insertClaim(id: string, price: number) {
+  private insertClaim(id: string) {
     this.db
       .query(
         'INSERT INTO claims (run, task, owner, price, memory, claimed_at) VALUES (?, ?, ?, ?, ?, ?)',
       )
-      .run(this.run, id, process.pid, price, this.memoryOf(id), Date.now());
+      .run(this.run, id, process.pid, this.prices.get(id) ?? 1, this.memoryOf(id), Date.now());
   }
 
   private reserve(
@@ -414,7 +400,7 @@ export class CoreBudget {
     const table = background ? 'background_waiters' : 'waiters';
     const admitted = earlier === 0 && fits(usage, price, this.memoryOf(id));
     if (admitted) {
-      this.insertClaim(id, price);
+      this.insertClaim(id);
       this.db.query(`DELETE FROM ${table} WHERE run = ?`).run(this.run);
     } else if (background) {
       this.db
