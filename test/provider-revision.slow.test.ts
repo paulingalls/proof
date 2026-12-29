@@ -2,6 +2,50 @@ import { expect, test } from 'bun:test';
 import { claims, command, hold, launch, openLedger, seed, share } from './support/budget';
 import { fixture, stop, task, until, wait } from './support/jobs';
 
+test('a provider-free revised PROVEN acquires its first claim with a serial command slot', async () => {
+  const a = fixture(
+    {
+      first: task(command('first')),
+      revised: { ...task(command('revised')), inputs: ['later'] },
+    },
+    {},
+    { later: 'old' },
+  );
+  const b = fixture({ b: task(command('b')) });
+  const env = share(a, b, '2');
+  seed(a, 'first', [1], 3);
+  seed(a, 'revised', [2], 2);
+  seed(b, 'b', [1]);
+  expect(a.repo.cli(['record', 'revised', '--outcome', 'green'], a.env).code).toBe(0);
+  const first = launch(a, env, '--jobs', '1');
+  let second: ReturnType<typeof launch> | undefined;
+  try {
+    await until(() => a.has('first'));
+    second = launch(b, { ...b.env, PROOF_CPUS: '2' });
+    await until(() => b.has('b'));
+    a.repo.write('later', 'changed');
+    a.mark('release-first');
+    await until(
+      () =>
+        first.text().includes(hold('revised', '2.0', '1.0', 2)) ||
+        a.has('revised') ||
+        first.child.exitCode !== null,
+    );
+    expect(first.text()).toContain(hold('revised', '2.0', '1.0', 2));
+    expect(a.has('revised')).toBe(false);
+    b.mark('release-b');
+    await until(() => a.has('revised'));
+    a.mark('release-revised');
+    await first.green();
+    await second.green();
+  } finally {
+    for (const id of ['first', 'revised']) a.mark(`release-${id}`);
+    b.mark('release-b');
+    await stop(first.child);
+    if (second) await stop(second.child);
+  }
+}, 20000);
+
 for (const [solo, independent] of [
   [false, false],
   [true, true],
