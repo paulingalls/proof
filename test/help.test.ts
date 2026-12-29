@@ -66,7 +66,6 @@ const declared = {
     'lane',
     'dimensions',
     'keyed',
-    'carry',
     'timeout',
   ],
   'Provider fields': ['start', 'stop', 'lane', 'cores', 'memory-gb'],
@@ -277,6 +276,7 @@ test('host help describes configuration, restart and service examples', () => {
     'launchd',
     'systemd',
     'ProgramArguments',
+    '<key>ProcessType</key><string>Interactive</string>',
     'ExecStart=',
     '--no-env-file',
   ])

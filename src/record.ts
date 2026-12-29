@@ -40,8 +40,7 @@ export async function record(args: string[]) {
   const otherBytes = declaration
     ? `dirty declaration '${declaration}'`
     : key(id, task, tree, dirty).reason;
-  const store = await Store.open(project);
-  try {
+  return Store.use(project, async (store) => {
     const { sharing } = await store.record(
       project,
       id,
@@ -62,12 +61,5 @@ export async function record(args: string[]) {
     return otherBytes
       ? `recorded green ${id}; no proof published: ${otherBytes}${suffix}`
       : `recorded green ${id}; proof published${suffix}`;
-  } catch (error) {
-    try {
-      await store.close();
-    } catch {}
-    throw error;
-  } finally {
-    await store.close();
-  }
+  });
 }

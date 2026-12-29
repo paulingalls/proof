@@ -91,7 +91,6 @@ Task fields:
   timeout: optional whole seconds from 1 to 2147483; no default budget; does not enter keys.
   max-gb: optional positive whole binary GB of task RSS; no default; does not enter keys.
   artifacts: sandbox-relative file globs retained beside red/incomplete logs; never enter keys.
-  carry: accepted and ignored; remove it.
   platforms: nonempty list of darwin/linux without repeats; scheduling only, never enters keys.
   logs: optional local; disables posted-job tails; does not enter keys.
   needs: list of provider names; sets: list of task selection groups.
@@ -200,6 +199,7 @@ launchd example (save as ~/Library/LaunchAgents/dev.proof.host.plist):
   </dict>
   <key>KeepAlive</key><true/>
   <key>ExitTimeOut</key><integer>300</integer>
+  <key>ProcessType</key><string>Interactive</string>
   <key>StandardOutPath</key><string>/Users/worker/proof-host.log</string>
   <key>StandardErrorPath</key><string>/Users/worker/proof-host.err</string>
 </dict></plist>

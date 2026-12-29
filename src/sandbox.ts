@@ -292,11 +292,6 @@ export class Sandbox {
           symlinkSync(file.link, target);
           continue;
         }
-        if (selected.has(path))
-          this.files.set(
-            path,
-            file ? { digest: digest(file.bytes), executable: file.executable } : undefined,
-          );
         if (!file) continue;
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, file.bytes);

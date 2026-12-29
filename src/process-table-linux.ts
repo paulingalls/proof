@@ -1,6 +1,15 @@
 import { readdirSync, readFileSync } from 'node:fs';
 
-type MemoryRow = { pid: number; parent: number; group: number; bytes: number };
+export type MemoryRow = { pid: number; parent: number; group: number; bytes: number };
+export function ownRowPlausible(rows: MemoryRow[], parent: number) {
+  const own = rows.find((row) => row.pid === process.pid);
+  return (
+    own !== undefined &&
+    (own.parent === parent || own.parent === process.ppid) &&
+    own.group > 0 &&
+    own.bytes > 0
+  );
+}
 function failure(path: string, error: unknown): never {
   throw new Error(
     `native process table ${path}: ${error instanceof Error ? error.message : error}`,
@@ -77,13 +86,7 @@ export function linuxMemoryRows(): MemoryRow[] {
     if (!Number.isSafeInteger(bytes)) failure(`/proc/${pid}/status`, 'invalid resident bytes');
     rows.push({ pid, parent: row.parent, group: row.group, bytes });
   }
-  const own = rows.find((row) => row.pid === process.pid);
-  if (
-    !own ||
-    (own.parent !== parent && own.parent !== process.ppid) ||
-    own.group <= 0 ||
-    own.bytes <= 0
-  )
+  if (!ownRowPlausible(rows, parent))
     failure(`/proc/${process.pid}`, 'cannot read plausible own process');
   return rows;
 }

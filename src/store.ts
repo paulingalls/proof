@@ -73,6 +73,21 @@ export class Store {
     }
   }
 
+  /** A failed close must not replace the first error. */
+  static async use<T>(project: string, work: (store: Store) => Promise<T>) {
+    const store = await Store.open(project);
+    try {
+      return await work(store);
+    } catch (error) {
+      try {
+        await store.close();
+      } catch {}
+      throw error;
+    } finally {
+      await store.close();
+    }
+  }
+
   get shared() {
     if (!this.remote || this.offline) throw new Error('shared store is unavailable');
     return this.remote;
@@ -140,14 +155,18 @@ export class Store {
   }
 
   async proofHistory(project: string, task: string) {
+    return this.sharedThenLocal((query) => this.lookupHistory(project, task, query));
+  }
+
+  private async sharedThenLocal<T>(read: (query: Query) => Promise<T>) {
     if (this.remote && !this.offline) {
       try {
-        return await this.lookupHistory(project, task, this.remote.query);
+        return await read(this.remote.query);
       } catch (error) {
         this.fallback(error);
       }
     }
-    return this.lookupHistory(project, task, this.local.query);
+    return read(this.local.query);
   }
 
   private async lookupHistory(project: string, task: string, query: Query) {
@@ -426,14 +445,7 @@ export class Store {
         ordinary: Number(row.ordinary),
         super: Number(row.super),
       }));
-    if (this.remote && !this.offline) {
-      try {
-        return await read(this.remote.query);
-      } catch (error) {
-        this.fallback(error);
-      }
-    }
-    return read(this.local.query);
+    return this.sharedThenLocal(read);
   }
 
   /** Name `tasks` unless every one is needed: a long history is hundreds of megabytes in memory. */
@@ -464,14 +476,7 @@ export class Store {
         end,
       ),
     });
-    if (this.remote && !this.offline) {
-      try {
-        return await read(this.remote.query);
-      } catch (error) {
-        this.fallback(error);
-      }
-    }
-    return read(this.local.query);
+    return this.sharedThenLocal(read);
   }
 
   async close() {

@@ -141,33 +141,13 @@ function pythonScan(source: string) {
   return { imports, reason };
 }
 
-const indexes = new WeakMap<Source, Map<string, Set<string>>>();
-function localNames(view: Source) {
-  const prior = indexes.get(view);
-  if (prior) return prior;
-  const names = new Map<string, Set<string>>();
-  const add = (name: string, path: string) => {
-    if (!names.has(name)) names.set(name, new Set());
-    names.get(name)?.add(path);
-  };
-  for (const path of view.paths) {
-    if (!path.endsWith('.py')) continue;
-    add(posix.basename(path, '.py'), path);
-    let dir = posix.dirname(path);
-    while (dir !== '.') {
-      add(posix.basename(dir), dir);
-      dir = posix.dirname(dir);
-    }
-  }
-  indexes.set(view, names);
-  return names;
-}
 type Module = { files: string[]; dirs: string[] };
 const trees = new WeakMap<
   Source,
   {
     tracked: Set<string>;
     directories: Set<string>;
+    names: Map<string, Set<string>>;
     scans: Map<string, ReturnType<typeof pythonScan>>;
   }
 >();
@@ -176,21 +156,28 @@ function tree(view: Source) {
   if (prior) return prior;
   const tracked = new Set(view.paths);
   const directories = new Set<string>();
+  const names = new Map<string, Set<string>>();
+  const add = (name: string, path: string) => {
+    if (!names.has(name)) names.set(name, new Set());
+    names.get(name)?.add(path);
+  };
   for (const path of tracked) {
     if (!path.endsWith('.py')) continue;
+    add(posix.basename(path, '.py'), path);
     let dir = posix.dirname(path);
     while (dir !== '.') {
       directories.add(dir);
+      add(posix.basename(dir), dir);
       dir = posix.dirname(dir);
     }
     directories.add('.');
   }
-  const result = { tracked, directories, scans: new Map() };
+  const result = { tracked, directories, names, scans: new Map() };
   trees.set(view, result);
   return result;
 }
 export function pythonClosure(entry: string, view: Source, roots = [posix.dirname(entry)]) {
-  const { tracked, directories, scans } = tree(view);
+  const { tracked, directories, names, scans } = tree(view);
   const paths = new Set<string>();
   let reason: string | undefined;
   function resolve(name: string, search: string[]): Module | undefined {
@@ -280,7 +267,7 @@ export function pythonClosure(entry: string, view: Source, roots = [posix.dirnam
         if (!module || (!edge.name.replaceAll('.', '') && !module.files.length && missingChild))
           reason ??= `${path}: import '${specifier}': unresolved relative import`;
       } else if (!module) {
-        const candidates = localNames(view).get(edge.name.split('.')[0] as string);
+        const candidates = names.get(edge.name.split('.')[0] as string);
         const local = [...(candidates ?? [])].find(
           (candidate) =>
             !roots.some(

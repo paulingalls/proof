@@ -5,9 +5,9 @@ import {
   linuxMarkedProcesses,
   linuxMemoryRows,
   linuxProcessAlive,
+  type MemoryRow,
+  ownRowPlausible,
 } from './process-table-linux';
-
-type MemoryRow = { pid: number; parent: number; group: number; bytes: number };
 
 export function assertProcessTablePlatform() {
   if (process.platform !== 'darwin' && process.platform !== 'linux')
@@ -84,14 +84,7 @@ export function memoryRows(): MemoryRow[] {
       if (!Number.isSafeInteger(bytes)) continue;
       rows.push({ pid, parent: buffer.readUInt32LE(16), group: buffer.readUInt32LE(100), bytes });
     }
-    const own = rows.find((row) => row.pid === process.pid);
-    if (
-      !own ||
-      (own.parent !== parent && own.parent !== process.ppid) ||
-      own.group <= 0 ||
-      own.bytes <= 0
-    )
-      throw new Error('cannot read plausible own process');
+    if (!ownRowPlausible(rows, parent)) throw new Error('cannot read plausible own process');
     return rows;
   });
 }

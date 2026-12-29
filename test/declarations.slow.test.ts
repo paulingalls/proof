@@ -202,10 +202,9 @@ test('root node properties cannot hide mapping keys', () => {
   }
 });
 
-test('selection metadata and the ignored carry field preserve keys', () => {
+test('selection metadata preserves keys', () => {
   repo = new Repo();
   for (const [field, values] of [
-    ['carry', [undefined, false, true]],
     ['timeout', [undefined, 1, 2, 2147483]],
     ['max-gb', [undefined, 1, 2, undefined]],
   ] as const) {
@@ -276,18 +275,23 @@ test('unknown fields keep their context and suggest checking the running version
   repo.commit({
     'package.json': JSON.stringify({ version: '0.0.0', dependencies: { proof: '0.0.0' } }),
   });
-  for (const [body, context] of [
+  for (const [body, context, field = 'typo'] of [
     [`typo: true\n${lint}`, "ref 'HEAD' proof.yaml"],
     [
       'tasks:\n  lint: {run: echo ok, inputs: [src/**], typo: true}',
       "ref 'HEAD' proof.yaml task 'lint'",
+    ],
+    [
+      'tasks:\n  lint: {run: echo ok, inputs: [src/**], carry: true}',
+      "ref 'HEAD' proof.yaml task 'lint'",
+      'carry',
     ],
   ]) {
     commit(header + body);
     const result = plan();
     expect(result.code).toBe(2);
     expect(result.err).toContain(
-      `${context}: unknown field 'typo'. Running proof ${pkg.version}. Check proof --version against the proof dependency pin in package.json; run bun install if they differ.`,
+      `${context}: unknown field '${field}'. Running proof ${pkg.version}. Check proof --version against the proof dependency pin in package.json; run bun install if they differ.`,
     );
   }
 });

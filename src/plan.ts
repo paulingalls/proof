@@ -48,8 +48,7 @@ export async function planTree(
   summarize?: (summary: string) => void,
 ) {
   const inspectPlanLinks = inspect ?? linkInspector(tree, dirty);
-  const store = await Store.open(project);
-  try {
+  return Store.use(project, async (store) => {
     // Together: one waiting on the store after another takes minutes when it is far away.
     const rows = await Promise.all(
       [...tasks].map(([task, decl]) =>
@@ -79,14 +78,7 @@ export async function planTree(
       );
     }
     return rows;
-  } catch (error) {
-    try {
-      await store.close();
-    } catch {}
-    throw error;
-  } finally {
-    await store.close();
-  }
+  });
 }
 
 export function inspectTaskLinks(

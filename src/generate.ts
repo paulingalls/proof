@@ -17,7 +17,7 @@ import { statePath } from './config';
 import type { Task } from './declarations';
 import { type RefTree, WorkingTree } from './git';
 import { source } from './imports';
-import { select, selectionIdentity } from './key';
+import { jsonPaths, select, selectionIdentity } from './key';
 import { Capture, logSuffix } from './logs';
 import { BASE_ENV } from './providers';
 import { inspectLinks, Sandbox } from './sandbox';
@@ -129,11 +129,7 @@ function attempt(
     const present = dirty.filter((path) => view.files.has(path));
     const selected = select(decl, view, present, dirty.length > 0, tree);
     if (selected.reason) throw new Error(selected.reason);
-    for (const input of decl.inputs) {
-      if (typeof input !== 'string' && 'path' in input) {
-        selected.paths.add(input.path);
-      }
-    }
+    for (const path of jsonPaths(decl.inputs)) selected.paths.add(path);
     for (const path of selected.paths) {
       if (!view.entry(path).mode) throw new Error(`missing input '${path}'`);
     }

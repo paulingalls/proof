@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { type Task, text } from './declarations';
 import { dirtyPaths, type RefTree } from './git';
-import { selection } from './key';
+import { matching, selection } from './key';
 
 export function filePatterns(value: unknown, context: string): string[] {
   if (!Array.isArray(value)) throw new Error(`${context}: expected a list`);
@@ -14,15 +14,13 @@ export function filePatterns(value: unknown, context: string): string[] {
 }
 
 export function resolveUnkeyed(
-  value: unknown,
-  superOnly: unknown,
+  patterns: string[],
+  superPatterns: string[],
   tasks: Map<string, Task>,
   tree: RefTree,
   working: boolean,
 ) {
   const context = `ref '${tree.ref}' proof.yaml`;
-  const patterns = filePatterns(value, `${context} unkeyed`);
-  const superPatterns = filePatterns(superOnly, `${context} super-only`);
   const entries = [
     ...patterns,
     ...superPatterns,
@@ -80,10 +78,7 @@ export function resolveUnkeyed(
 export function resolveDelivered(patterns: string[], tree: RefTree) {
   const delivered = new Map<string, string[]>();
   for (const pattern of new Set(patterns)) {
-    const glob = new Bun.Glob(pattern);
-    const paths = tree.files.has(pattern)
-      ? [pattern]
-      : [...tree.files.keys()].filter((path) => glob.match(path));
+    const paths = tree.files.has(pattern) ? [pattern] : [...matching(tree, pattern)];
     if (!paths.length)
       throw new Error(`ref '${tree.ref}' proof.yaml delivered: unmatched '${pattern}'`);
     delivered.set(pattern, paths);
