@@ -74,11 +74,11 @@ test('a renewal still in flight at the lease deadline kills work without finishi
   const f = await setup(postgres, {
     a: task(`echo $$ > '${marker}'; ${waitFile(control, 'release', 0.05)}`),
   });
+  expect((await f.post()).code).toBe(0);
   await f.sql.unsafe(`CREATE FUNCTION hang_renewal() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN PERFORM pg_sleep(600); RETURN NEW; END $$`);
   await f.sql.unsafe(`CREATE TRIGGER renewal_outage BEFORE UPDATE OF renewed_at ON jobs
     FOR EACH ROW WHEN (NEW.renewed_at IS NOT NULL) EXECUTE FUNCTION hang_renewal()`);
-  expect((await f.post()).code).toBe(0);
   const worker = launch(f.worker, ['work', '--once'], {
     ...f.workerEnv,
     FAST_CLOCK_MS: '20000',
