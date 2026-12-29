@@ -23,9 +23,12 @@ for (const trigger of ['local', 'remote', 'return']) {
     const f = await setup(
       postgres,
       {
-        seed: task(gated(control, 'seed'), { needs: ['p'], platforms: undefined }),
+        seed: task(gated(control, 'seed'), {
+          needs: ['p'],
+          ...(remote ? { platforms: undefined } : {}),
+        }),
         ...(remote ? { dependent: task(gated(control, 'dependent'), { needs: ['p'] }) } : {}),
-        pending: task(gated(control, 'pending'), { platforms: undefined }),
+        pending: task(gated(control, 'pending'), remote ? { platforms: undefined } : {}),
       },
       {
         providers: {
@@ -45,7 +48,7 @@ for (const trigger of ['local', 'remote', 'return']) {
       PROOF_CPUS: '2',
       HOLD_STOP: 'yes',
     });
-    expect(f.post(...(remote ? ['--tasks', 'dependent'] : [])).code).toBe(0);
+    expect(f.post('--tasks', remote ? 'dependent' : 'pending').code).toBe(0);
     await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
     VALUES ('work', 'pending', 'history', 'green', 1, 2, 'host', 'old', 0, '2026-12-27')`;
     if (remote)
