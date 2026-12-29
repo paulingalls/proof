@@ -362,12 +362,18 @@ export function declarations(tree: RefTree, working = false) {
     );
     const lane = 'lane' in provider ? text(provider.lane, `${label} lane`) : undefined;
     if (lane !== undefined && !lanes.has(lane)) throw new Error(`${label}: unknown lane '${lane}'`);
+    const startCores = provider['start-cores'];
+    if (
+      'start-cores' in provider &&
+      (typeof startCores !== 'number' || !Number.isFinite(startCores) || startCores < 0)
+    )
+      throw new Error(`${label} start-cores: expected a nonnegative finite number`);
+    if (startCores === 0 && 'container-gb' in provider)
+      throw new Error(`${label}: start-cores: 0 cannot reserve container-gb`);
     providers.set(name, {
       start: text(provider.start, `${label} start`),
       ...('cores' in provider ? { cores: positive(provider.cores, `${label} cores`) } : {}),
-      ...('start-cores' in provider
-        ? { startCores: positive(provider['start-cores'], `${label} start-cores`) }
-        : {}),
+      ...('start-cores' in provider ? { startCores: startCores as number } : {}),
       ...('start-timeout' in provider
         ? { startTimeout: positive(provider['start-timeout'], `${label} start-timeout`) }
         : {}),

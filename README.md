@@ -606,13 +606,17 @@ the provider adds no cost. Adding or changing it preserves proof keys, except wh
 selects the changed declaration bytes (for example, `proof.yaml`) as input.
 
 Optional `start-cores` is for a provider that costs more to start than to use, such as a phone
-simulator. It is claimed, with the provider's `memory-gb`, only while the start command runs, and
-the start waits for that room. Workers and offered runs leave shared jobs unclaimed until
-there is room for the running price and the highest `start-cores` they would trigger.
+simulator. Before starting it, the task claims the larger of its running price and the highest
+`start-cores` of the providers it must start. That one claim stays in place through all starts,
+then falls to the running price until the task ends. Memory remains the task's recorded peak
+plus its providers' `memory-gb`. Workers and offered runs take this claim before claiming the job
+in the store. A task waiting on an instance another task is starting holds nothing.
 A ready provider in an available lane slot needs only the running price; a busy slot does not
-count. An empty host still takes oversized work. This check does not reserve startup cores
-across the store claim, so startup can still wait if host use changes. A start line's
-`host` figure shows everything the host used meanwhile; `docs/commands.md` says how to read it.
+count. An empty host still takes oversized work. Explicit `start-cores: 0` declares a start that
+only waits: it runs before the task claims anything, allowing tasks in this run and other runs
+to finish what it waits for. It cannot be combined with `container-gb`. An omitted price retains
+the task's running claim through startup. A start line's `host` figure shows everything the host
+used meanwhile; `docs/commands.md` says how to read it.
 
 Optional `memory-gb` does the same for memory: a positive number of binary GB that each task needing
 this provider adds to its recorded peak, here and on a worker that takes its job. Declare both for
@@ -635,12 +639,11 @@ waits for. Containers that nothing declares are not counted. Task containers are
 separately from process-memory claims. On Linux, running containers also lower the current free
 memory that every start checks.
 
-Above one job, a long provider start does not hold the run hostage. A task waiting on a
-start gives up its job slot until the provider is ready, then takes one back before its
-command runs, so at most `--jobs` task commands run at once. A laned task that needs an
-unlaned provider (an app build, say) waits for that start before taking its lane slot, so
-the lane's other tasks keep running; proof starts such providers in the background one at
-a time, so two heavy builds never overlap.
+Above one job, a task starting a provider releases its job slot and retains its lane slot,
+solo role and core claim. It takes a job slot again before its command runs, so at most
+`--jobs` task commands run at once. Independent starts can overlap when their task claims fit.
+`--jobs 1` keeps serial execution and live output, except that an explicit zero-cost start
+waits before task admission and holds no job slot.
 Providers execute through `sh -c` in the checkout with the caller's environment.
 Start and ordinary stop receive `PROOF_RUN_PID`, the invoking proof process's pid, overriding any
 inherited value; that process stays alive during provider use. Recovery stop receives the original
@@ -1128,13 +1131,13 @@ with this full price. Refused runs take turns by arrival within their priority, 
 admission. Long holds report again about once a minute. Jobs, lanes and solo precedence
 still apply. On completion, positive waiting appends `; held <n.n>s` after cores in the
 summary and is stored as `held_seconds`. It measures wall time from the first refused
-claim to admission, summed over reacquisitions after provider waits. Jobs and lanes
+claim to admission. Jobs and lanes
 before the first refusal and provider starts are excluded. After a refusal, time still
 counts while a cheaper task in the same run holds the job slot. Never held is 0;
 older and manually recorded rows have NULL. `proof stats` totals measured waiting:
 overlapping tasks each count, so sums are task time, not elapsed time.
 See the [command reference](docs/commands.md) for pricing, waiter expiry,
-provider claims, oversized tasks and mixed-version limits.
+startup claims, oversized tasks and mixed-version limits.
 
 `proof run --staged` defaults to `--priority immediate`; other local runs default to
 `normal`. Immediate tasks start without waiting for overload, cores, task memory or the

@@ -367,7 +367,7 @@ export async function executeRun({
           providerMismatches,
           processes,
           providers,
-          starting: () => admissions.starting(index),
+          starting: (claim) => admissions.starting(index, claim),
           running: () => budget?.running(id),
           resume: () => admissions.resume(index),
           retain: (needs) => {
@@ -419,6 +419,7 @@ export async function executeRun({
       prices,
       longest,
       preview,
+      startProvider,
       providers,
       processes,
       view: () => selected,

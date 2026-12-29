@@ -187,14 +187,23 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     including fractions. Each task that needs it adds that cost, once per needed provider,
     to its own R13 historical CPU price (one core without history, minimum 0.1) for the
     lifetime of its task claim in the shared core budget. No claim belongs to a provider;
-    its start, stop and idle time between tasks are uncounted. A provider shared by concurrent
+    its stop and idle time between tasks are uncounted; startup follows the amendment below. A provider shared by concurrent
     tasks declares each task's share. Admission, oversized-task progress and waiter rules
     are unchanged. `cores` never enters keys; R3 still keys selected declaration bytes.
-  - **Amendment, Paul, 2026-12-28:** a provider may also declare `start-cores`, claimed with its
-    `memory-gb` by each instance only while its start command runs, under the ordinary admission
-    rules. This replaces "its start ... uncounted" above for providers that declare it. A posted
-    job's price is at least that figure. It never enters keys. Paul: "yes, split start and run for
-    phones. may be useful for other things too where there is a big startup cost".
+  - **Amendment, Paul, 2026-12-29:** a task claims the larger of its own price and the highest
+    `start-cores` among providers it must start, with memory by the same rule, in one ledger
+    transaction with its solo turn. After the last start ends, that same claim falls to the
+    task's own price and remains until the task ends. A task waiting for an instance another task
+    is starting holds nothing. Explicit `start-cores: 0` declares a start that only waits: it runs
+    before task admission, holding no core, memory, job slot, solo turn or store claim, while
+    retaining its run-local lane allocation. Zero cannot be combined with `container-gb`.
+    Omitted `start-cores` retains the task's ordinary claim. Cores are claimed before the job in
+    the store. Starting does not count towards `--jobs` above one; `--jobs 1` retains serial order
+    and live output. At most `--jobs` task commands run at once. A solo task keeps its turn
+    through its starts. Worker solo exclusion is atomic with the core claim and applies only to
+    workers; ordinary runs remain independent. A start waiting without declaring zero ends at
+    its limit. This replaces the 2026-12-28 start-only claim; posted prices remain at least the
+    highest declared start price. Prices never enter keys except through selected declaration bytes.
   - **Amendment, Paul, 2026-12-28:** a provider or a task may declare `container-gb`, a positive finite
     number: the peak memory of its containers. Where Docker runs in a VM, a run reserves its containers'
     total before starting the first, within three quarters of Docker's memory, in order of arrival; a

@@ -100,7 +100,7 @@ Provider fields:
   start-timeout: positive finite seconds (optional); default 2700, from start spawn; no key effect.
   lane: declared lane name (optional); one instance per used slot when laned.
   cores: positive finite number (optional); added to each dependent task's core price.
-  start-cores: positive finite number (optional); claimed only while the provider starts.
+  start-cores: nonnegative finite number (optional); task claim covers startup; 0 waits unclaimed.
   memory-gb: positive GB (optional); added to each dependent task's memory claim.
 
 Input forms:

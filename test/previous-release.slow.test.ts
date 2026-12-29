@@ -1,5 +1,10 @@
+import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { hostname } from 'node:os';
+import { join } from 'node:path';
+import type { Provider } from '../src/declarations';
+import { command, seed, share } from './support/budget';
+import { fixture, stop, task, until, wait } from './support/jobs';
 import { exited, output, Postgres, waitFor, watchOutput } from './support/postgres';
 import { clone, directory, launch, setup } from './support/work';
 
@@ -134,3 +139,102 @@ test('a 0.79.0 store gains verdicts while its worker keeps beating', async () =>
     await done;
   }
 });
+
+for (const oldFirst of [true, false]) {
+  test(`0.79.19 shares claims and FIFO with current starts; oldFirst=${oldFirst}`, async () => {
+    const currentStart = oldFirst ? 1 : 0;
+    const fs = ['holder', 'middle', 'last'].map((id, index) => {
+      const providers: Record<string, Provider> =
+        index === currentStart
+          ? {
+              p: { ...{ start: `touch scratch/starting; ${wait('ready')}`, 'start-cores': 3 } },
+            }
+          : {};
+      return fixture({ [id]: task(command(id), index === currentStart ? ['p'] : []) }, providers);
+    });
+    const [holder, middle, last] = fs as [
+      (typeof fs)[number],
+      (typeof fs)[number],
+      (typeof fs)[number],
+    ];
+    share(holder, middle, '3', 'middle');
+    share(holder, last, '3', 'last');
+    fs.forEach((f, index) => {
+      seed(f, ['holder', 'middle', 'last'][index] as string, [index === currentStart ? 2 : 3]);
+    });
+    const runs: {
+      child: ReturnType<typeof Bun.spawn>;
+      out: () => string;
+      done: ReturnType<typeof output>;
+    }[] = [];
+    const start = (index: number) => {
+      const f = fs[index];
+      if (!f) throw new Error('missing fixture');
+      const version = (index === 0 ? oldFirst : index === 1 ? !oldFirst : oldFirst)
+        ? '../node_modules/proof-0.79.19/src/cli.ts'
+        : '../src/cli.ts';
+      const child = Bun.spawn(
+        [process.execPath, '--no-env-file', new URL(version, import.meta.url).pathname, 'run'],
+        {
+          cwd: f.repo.path,
+          env: f.repo.cliEnv({ ...f.env, PROOF_CPUS: '3' }),
+          stdout: 'pipe',
+          stderr: 'pipe',
+        },
+      );
+      let text = '';
+      const done = watchOutput(child, (out) => {
+        text = out;
+      });
+      const run = { child, done, out: () => text };
+      runs.push(run);
+      return run;
+    };
+    const row = (id: string) => {
+      using db = new Database(join(holder.env.PROOF_STATE_DIR, 'core-budget.db'));
+      return db.query('SELECT task, price, claimed_at FROM claims WHERE task = ?').get(id) as {
+        task: string;
+        price: number;
+        claimed_at: number;
+      } | null;
+    };
+    const settle = async (index: number, id: string) => {
+      const f = fs[index];
+      if (!f) throw new Error('missing fixture');
+      if (index === currentStart) {
+        await until(() => f.has('starting'));
+        const before = row(id);
+        expect(before, runs.map((r) => r.out()).join('\n')).toMatchObject({ task: id, price: 3 });
+        f.mark('ready');
+        await until(() => f.has(id));
+        expect(row(id)).toEqual({
+          ...before,
+          task: id,
+          price: 2,
+          claimed_at: before?.claimed_at as number,
+        });
+      } else await until(() => f.has(id));
+    };
+    try {
+      start(0);
+      await until(() => holder.has(oldFirst ? 'holder' : 'starting'));
+      const second = start(1);
+      await until(() => second.out().includes('holding middle'));
+      const third = start(2);
+      await until(() => third.out().includes('behind 1 earlier runs'));
+      await settle(0, 'holder');
+      expect(middle.has('middle') || middle.has('starting') || last.has('last')).toBe(false);
+      holder.mark('release-holder');
+      await settle(1, 'middle');
+      expect(last.has('last')).toBe(false);
+      middle.mark('release-middle');
+      await settle(2, 'last');
+      last.mark('release-last');
+      for (const run of runs) expect((await run.done).code, JSON.stringify(await run.done)).toBe(0);
+    } finally {
+      for (const f of fs)
+        for (const id of ['ready', 'release-holder', 'release-middle', 'release-last']) f.mark(id);
+      for (const run of runs) await stop(run.child as ReturnType<typeof holder.repo.spawnCli>);
+    }
+  }, 20000);
+}

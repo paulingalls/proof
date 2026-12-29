@@ -82,12 +82,6 @@ export class Providers {
     return attempt?.settled === true && !attempt.stopped;
   }
 
-  up(name: string) {
-    return this.instances().some(
-      (attempt) => attempt.name === name && attempt.ready && !attempt.stopped,
-    );
-  }
-
   live() {
     return this.instances().some((attempt) => !attempt.stopped);
   }

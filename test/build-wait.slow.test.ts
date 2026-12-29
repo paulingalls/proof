@@ -29,7 +29,7 @@ const build = {
 };
 
 for (const jobs of [1, 2]) {
-  test(`unlaned build waits outside lane only above one job: jobs=${jobs}`, async () => {
+  test(`unlaned build retains its lane during startup: jobs=${jobs}`, async () => {
     const f = setup(
       {
         ...(jobs === 2 ? { z: task(wait('release-z')) } : {}),
@@ -52,13 +52,10 @@ for (const jobs of [1, 2]) {
     try {
       await until(() => f.has('starting'));
       if (jobs === 2) {
-        await until(() => f.rows().at(-1)?.task === 'b');
-        expect(f.rows().at(-1)?.outcome).toBe('green');
-        expect(f.has('ready') || f.has('a')).toBe(false);
-        expect(f.read('b').trim()).toBe('0');
         f.mark('release-z');
-        await until(() => f.rows().length === 7);
-        expect(f.read('order')).toBe('b\nu\n');
+        await until(() => f.has('order'));
+        expect(f.has('b') || f.has('a')).toBe(false);
+        expect(f.read('order')).toBe('u\n');
       } else {
         await Bun.sleep(100);
         expect(f.has('b') || f.has('order')).toBe(false);
@@ -82,7 +79,7 @@ for (const jobs of [1, 2]) {
 }
 
 for (const mode of ['distinct', 'shared', 'interrupt', 'already-starting']) {
-  test(`unlaned admission starts serialize: ${mode}`, async () => {
+  test(`independent starts overlap and shared needs stay sequential: ${mode}`, async () => {
     const f = setup(
       {
         a:
@@ -109,16 +106,16 @@ for (const mode of ['distinct', 'shared', 'interrupt', 'already-starting']) {
     try {
       await until(() => f.has(mode === 'already-starting' ? 'c' : 'starting'));
       await Bun.sleep(150);
-      expect(f.has('second')).toBe(false);
+      expect(f.has('second')).toBe(mode !== 'shared');
       if (mode === 'interrupt') {
         r.child.kill('SIGINT');
         await finish(r, 130);
-        expect(f.has('second') || f.has('a') || f.has('b')).toBe(false);
-        expect(f.rows()).toMatchObject([{ task: 'a', outcome: 'incomplete' }]);
+        expect(f.has('a')).toBe(false);
+        expect(f.rows().find((row) => row.task === 'a')).toMatchObject({ outcome: 'incomplete' });
       } else {
         f.mark('release');
         await finish(r);
-        expect(f.has('overlap')).toBe(false);
+        expect(f.has('overlap')).toBe(mode !== 'shared');
         expect(f.read('second')).toBe('start\n');
         expect(f.rows()).toHaveLength(mode === 'shared' ? 1 : mode === 'already-starting' ? 3 : 2);
         expect(f.rows().every((row) => row.outcome === 'green')).toBe(true);
@@ -146,12 +143,13 @@ test('failed background start settles, blocks once, and leaves PROVEN providers 
   const r = spawn(f, '--jobs', '2');
   try {
     await until(() => f.has('starting'));
-    await until(() => f.rows().some((row) => row.task === 'b' && row.outcome === 'green'));
+    expect(f.has('b')).toBe(false);
     f.mark('release');
     const out = await finish(r, 1);
     expect(out).toContain("incomplete a; blocked by provider 'build'");
     expect(out).toContain("provider 'build': 1 tasks blocked");
-    expect(f.rows().at(-1)).toMatchObject({ task: 'a', outcome: 'incomplete' });
+    expect(f.rows().find((row) => row.task === 'a')).toMatchObject({ outcome: 'incomplete' });
+    expect(f.has('b')).toBe(true);
     expect(f.has('a') || f.has('unwanted')).toBe(false);
     expect(f.read('starting')).toBe('start\n');
     expect(f.read('stopped')).toBe('stop\n');
@@ -221,8 +219,8 @@ for (const invalid of [true, false]) {
     try {
       const out = await finish(r, 2);
       expect(out).not.toContain('summary:');
-      if (!invalid) expect(out).toContain("unknown provider 'added' at run entry");
-      expect(f.has('a') || f.has('b') || f.has('second')).toBe(false);
+      if (!invalid) expect(out).toContain("provider 'added' is not started");
+      expect(f.has('a')).toBe(false);
       for (const pid of invalid ? ['pid', 'pid2'] : ['pid'])
         expect(alive(Number(f.read(pid)))).toBe(false);
       expect(f.read('stopped')).toBe('stop\n');

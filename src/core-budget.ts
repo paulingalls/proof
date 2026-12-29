@@ -58,7 +58,6 @@ export class CoreBudget {
   private readonly path: string;
   /** What this pass last read; a task it already rules out is refused without another write. */
   private readonly refusal = new Map<RunPriority, { usage?: CoreUsage; earlier: number }>();
-  private elsewhere: boolean | undefined;
   private alone = false;
   private readonly run = crypto.randomUUID();
   private readonly claims = new Set<string>();
@@ -194,32 +193,27 @@ export class CoreBudget {
 
   pass() {
     this.refusal.clear();
-    this.elsewhere = undefined;
   }
 
-  solo(alone: boolean) {
-    if (alone === this.alone) return;
-    this.write('marking a solo task', () =>
-      alone
-        ? this.db.query('INSERT INTO solos (run, owner) VALUES (?, ?)').run(this.run, process.pid)
-        : this.db.query('DELETE FROM solos WHERE run = ?').run(this.run),
+  releaseSolo() {
+    if (!this.alone) return;
+    this.write('releasing the solo turn', () =>
+      this.db.query('DELETE FROM solos WHERE run = ?').run(this.run),
     );
-    this.alone = alone;
+    this.alone = false;
   }
 
-  soloElsewhere() {
-    if (this.elsewhere === undefined) {
-      const rows = this.db
-        .query<{ run: string; owner: number }, [string]>('SELECT * FROM solos WHERE run <> ?')
-        .all(this.run);
-      const gone = rows.filter(({ owner }) => !processAlive(owner));
-      if (gone.length)
-        this.write('dropping ended solo runs', () => {
-          for (const { run } of gone) this.db.query('DELETE FROM solos WHERE run = ?').run(run);
-        });
-      this.elsewhere = gone.length < rows.length;
+  private soloElsewhere() {
+    let live = false;
+    for (const { run, owner } of this.db
+      .query<{ run: string; owner: number }, [string]>(
+        'SELECT run, owner FROM solos WHERE run <> ?',
+      )
+      .all(this.run)) {
+      if (processAlive(owner)) live = true;
+      else this.db.query('DELETE FROM solos WHERE run = ?').run(run);
     }
-    return this.elsewhere;
+    return live;
   }
 
   overloaded() {
@@ -234,29 +228,50 @@ export class CoreBudget {
     return this.waitingSince.has(id) ? null : (this.waited.get(id) ?? 0);
   }
 
-  claim(id: string, jobClass?: RunPriority, minimum = 0) {
+  claim(
+    id: string,
+    jobClass?: RunPriority,
+    minimum = 0,
+    intent: { worker?: boolean; solo?: boolean } = {},
+  ) {
     const priority = jobClass ?? this.priority;
     if (this.owns(id)) return true;
     const price = Math.max(this.prices.get(id) ?? 1, minimum);
-    if (priority === 'immediate') {
-      this.write(`claiming '${id}'`, () => this.insertClaim(id, price));
-    } else {
-      const known = this.refusal.get(priority);
-      if (known && (!known.usage || known.earlier || !fits(known.usage, price, this.memoryOf(id))))
-        return this.refuse(id, price, known, priority);
-      let reading: { usage: CoreUsage; earlier: number; admitted: boolean };
-      try {
-        // Read before the ledger is locked: it can take a moment.
-        const measuredBusy = this.busyCores();
-        reading = this.transact(() =>
-          this.reserve(id, price, measuredBusy, priority, jobClass !== undefined),
-        );
-      } catch (error) {
-        if (!busy(error)) throw error;
-        return this.refuse(id, price, { earlier: 0 }, priority);
+    const known = this.refusal.get(priority);
+    if (
+      priority !== 'immediate' &&
+      known &&
+      (!known.usage || known.earlier || !fits(known.usage, price, this.memoryOf(id)))
+    )
+      return this.refuse(id, price, known, priority);
+    try {
+      const measuredBusy = this.busyCores();
+      const acquire = () => {
+        if (intent.worker && this.soloElsewhere()) return undefined;
+        if (priority === 'immediate') this.insertClaim(id, price);
+        const reading =
+          priority === 'immediate'
+            ? { admitted: true, earlier: 0 }
+            : this.reserve(id, price, measuredBusy, priority, jobClass !== undefined);
+        if (reading.admitted && intent.solo && !this.alone)
+          this.db.query('INSERT INTO solos (run, owner) VALUES (?, ?)').run(this.run, process.pid);
+        return reading;
+      };
+      const reading =
+        priority === 'immediate' ? this.write(`claiming '${id}'`, acquire) : this.transact(acquire);
+      if (!reading) {
+        if (Date.now() - (this.reportedAt ?? -Infinity) >= 60_000) {
+          console.log('work: no room; a solo task is running on this host');
+          this.reportedAt = Date.now();
+        }
+        return false;
       }
       if (!reading.admitted) return this.refuse(id, price, reading, priority);
+    } catch (error) {
+      if (!busy(error)) throw error;
+      return this.refuse(id, price, { earlier: 0 }, priority);
     }
+    if (intent.solo) this.alone = true;
     const since = this.waitingSince.get(id);
     if (since !== undefined) {
       this.waited.set(id, (this.waited.get(id) ?? 0) + (performance.now() - since) / 1000);

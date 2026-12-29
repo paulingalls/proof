@@ -303,7 +303,7 @@ test('no history costs one, PROVEN costs nothing, and a tiny price floors at a t
 }, 20000);
 
 for (const jobs of ['1', '2']) {
-  test(`provider waits release claims and resume reacquires them at jobs=${jobs}`, async () => {
+  test(`provider startup retains its place and claim at jobs=${jobs}`, async () => {
     const a = fixture(
       { a: task(command('a'), ['stack']) },
       {
@@ -321,23 +321,28 @@ for (const jobs of ['1', '2']) {
     try {
       await until(() => first.text().includes(hold('a', '1.0', '1.0', 1)));
       const started = performance.now();
-      // Longer than a lone resumed wait's admission lag, so dropping either wait fails.
-      await Bun.sleep(1000);
+      second = launch(b, { ...b.env, PROOF_CPUS: '1' });
+      await until(() => second?.text().includes('behind 1 earlier runs') === true);
       c.mark('release-c');
       await until(() => a.has('provider'));
       const providerStarted = performance.now();
-      second = launch(b, { ...b.env, PROOF_CPUS: '1' });
-      await until(() => b.has('b'));
-      await Bun.sleep(1200);
+      using ledger = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
+      const claim = () =>
+        ledger
+          .query('SELECT run, task, price, memory, claimed_at FROM claims WHERE task = ?')
+          .get('a');
+      const initial = claim();
+      expect(initial).not.toBeNull();
+      await Bun.sleep(300);
+      expect(b.has('b')).toBe(false);
       a.mark('ready');
-      await until(() => first.text().split(hold('a', '1.0', '1.0', 1)).length === 3);
-      const resumed = performance.now();
-      await Bun.sleep(350);
-      expect(a.has('a')).toBe(false);
-      b.mark('release-b');
       await until(() => a.has('a'));
-      const admitted = performance.now();
+      expect(claim()).toEqual(initial);
+      expect(first.text().split('core budget: holding a')).toHaveLength(2);
+      expect(b.has('b')).toBe(false);
       a.mark('release-a');
+      await until(() => b.has('b'));
+      b.mark('release-b');
       await first.green();
       await second.green();
       await blocker.green();
@@ -345,10 +350,8 @@ for (const jobs of ['1', '2']) {
       const row = db
         .query<{ held_seconds: number }, []>("SELECT held_seconds FROM results WHERE task = 'a'")
         .get();
-      expect(row?.held_seconds).toBeGreaterThanOrEqual(1.35);
-      expect(row?.held_seconds).toBeLessThan(
-        (providerStarted - started + admitted - resumed) / 1000 + 0.3,
-      );
+      expect(row?.held_seconds).toBeGreaterThan(0);
+      expect(row?.held_seconds).toBeLessThan((providerStarted - started) / 1000 + 0.3);
     } finally {
       c.mark('release-c');
       await stop(blocker.child);
@@ -426,45 +429,6 @@ test('invalid capacity rejects an empty selection', () => {
   const f = fixture({});
   expect(f.repo.cli(['run'], { ...f.env, PROOF_CPUS: '0' }).code).toBe(2);
 });
-
-test('a queued PROVEN revised to RUN must acquire a claim even with its serial job slot', async () => {
-  const a = fixture(
-    {
-      first: task(command('first')),
-      revised: { ...task(command('revised')), inputs: ['later'] },
-    },
-    {},
-    { later: 'old' },
-  );
-  const b = fixture({ b: task(command('b')) });
-  const env = share(a, b, '2');
-  seed(a, 'first', [1]);
-  seed(a, 'revised', [2]);
-  seed(b, 'b', [1]);
-  expect(a.repo.cli(['record', 'revised', '--outcome', 'green'], a.env).code).toBe(0);
-  const first = launch(a, env, '--jobs', '1');
-  let second: ReturnType<typeof launch> | undefined;
-  try {
-    await until(() => a.has('first'));
-    second = launch(b, { ...b.env, PROOF_CPUS: '2' });
-    await until(() => b.has('b'));
-    a.repo.write('later', 'changed');
-    a.mark('release-first');
-    await until(() => first.text().includes(hold('revised', '2.0', '1.0', 2)));
-    expect(a.has('revised')).toBe(false);
-    b.mark('release-b');
-    await until(() => a.has('revised'));
-    a.mark('release-revised');
-    expect(await first.green()).toContain("RUN revised: undecidable: dirty input 'later'");
-    await second.green();
-  } finally {
-    a.mark('release-first');
-    a.mark('release-revised');
-    b.mark('release-b');
-    await stop(first.child);
-    if (second) await stop(second.child);
-  }
-}, 20000);
 
 test('a claim-binding failure kills and drains the spawned group before releasing', async () => {
   const f = fixture({ a: task('sleep 60') });

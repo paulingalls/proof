@@ -30,17 +30,25 @@ test('provider number fields accept positive fractions and refuse invalid values
     expect(result.err).toContain(message);
   };
   for (const field of ['cores', 'start-cores', 'memory-gb', 'start-timeout']) {
-    for (const cost of [0, -1, '2', null, true]) {
+    for (const cost of [...(field === 'start-cores' ? [] : [0]), -1, '2', null, true]) {
       declare(f, { device: { start: 'true', [field]: cost } });
-      refused(`${field}: expected a positive finite number`);
+      refused(
+        `${field}: expected a ${field === 'start-cores' ? 'nonnegative' : 'positive'} finite number`,
+      );
     }
     for (const cost of ['.inf', '-.inf', '.nan']) {
       f.repo.commit({
         'proof.yaml': `version: 1\nproject: jobs\nproviders:\n  device:\n    start: 'true'\n    ${field}: ${cost}\ntasks: {}\n`,
       });
-      refused(`${field}: expected a positive finite number`);
+      refused(
+        `${field}: expected a ${field === 'start-cores' ? 'nonnegative' : 'positive'} finite number`,
+      );
     }
   }
+  declare(f, { device: { start: 'true', 'start-cores': 0 } });
+  expect(f.run().code).toBe(0);
+  declare(f, { device: { start: 'true', 'start-cores': 0, 'container-gb': 1 } });
+  refused('start-cores: 0 cannot reserve container-gb');
   declare(f, { device: { start: 'true', unknown: 2 } });
   refused('unknown');
 });
@@ -145,12 +153,80 @@ test('a task retains one startup claim through all starts and shrinks it in plac
   }
 }, 20000);
 
-test('a failed start gives its start-cores back', () => {
-  const f = fixture({ a: task('true', ['device']) });
-  declare(f, { device: { start: 'exit 1', 'start-cores': 1 } });
-  expect(f.run().code).toBe(1);
-  expect(claims(f)).toEqual([]);
-});
+test('a zero start holds nothing while tasks in this run and another run release it', async () => {
+  const f = fixture({
+    a: { ...task(command('a'), ['waiter', 'compute']), lane: 'devices' },
+    b: task('touch scratch/b'),
+  });
+  declare(
+    f,
+    {
+      waiter: {
+        start: `touch scratch/waiting; ${wait('b')}; ${wait('other')}`,
+        'start-cores': 0,
+        'memory-gb': 2,
+        lane: 'devices',
+      },
+      compute: { start: 'touch scratch/compute', 'start-cores': 2 },
+    },
+    { devices: 1 },
+  );
+  const other = fixture({ other: task(command('other')) });
+  share(f, other, '2');
+  const run = launch(f, { ...f.env, PROOF_CPUS: '2' }, '--jobs', '1');
+  let second: ReturnType<typeof launch> | undefined;
+  try {
+    await until(() => f.has('waiting') || run.child.exitCode !== null);
+    expect(f.has('waiting'), run.text()).toBe(true);
+    await until(() => f.rows().some((row) => row.task === 'b' && row.outcome === 'green'));
+    expect(claims(f)).toEqual([]);
+    second = launch(other, { ...other.env, PROOF_CPUS: '2' });
+    await until(() => other.has('other'));
+    expect(claims(f)).toEqual([{ task: 'other', price: 1 }]);
+    f.mark('other');
+    await until(() => f.has('compute') || run.text().includes('holding a'));
+    expect(f.has('compute')).toBe(false);
+    other.mark('release-other');
+    await until(() => f.has('a'));
+    expect(claims(f)).toEqual([{ task: 'a', price: 1 }]);
+    f.mark('release-a');
+    await run.green();
+    await second.green();
+  } finally {
+    for (const id of ['b', 'other', 'release-a']) f.mark(id);
+    other.mark('release-other');
+    await stop(run.child);
+    if (second) await stop(second.child);
+  }
+}, 20000);
+
+test('a failed instance blocks only its dependents and frees its task claim', async () => {
+  const f = fixture({
+    a: task('touch scratch/a', ['device']),
+    b: task('touch scratch/b', ['device']),
+    c: task('touch scratch/c'),
+  });
+  declare(f, {
+    device: { start: `touch scratch/starting; ${wait('ready')}; exit 1`, 'start-cores': 2 },
+  });
+  const run = launch(f, { ...f.env, PROOF_CPUS: '4' }, '--jobs', '2');
+  try {
+    await until(() => f.has('starting') && f.rows().some((row) => row.task === 'c'));
+    expect(claims(f)).toEqual([{ task: 'a', price: 2 }]);
+    f.mark('ready');
+    expect(await run.child.exited).toBe(1);
+    const out = run.text() + (await run.errors);
+    for (const id of ['a', 'b']) {
+      expect(out).toContain(`incomplete ${id}; blocked by provider 'device'`);
+      expect(f.has(id)).toBe(false);
+    }
+    expect(f.has('c')).toBe(true);
+    expect(claims(f)).toEqual([]);
+  } finally {
+    f.mark('ready');
+    await stop(run.child);
+  }
+}, 20000);
 
 test('an interrupt ends a waiting provider start, and an immediate run starts it without waiting', async () => {
   const blocker = fixture({ blocker: task(command('blocker')) });
@@ -348,3 +424,47 @@ test('adding and changing provider cores, start-cores and memory-gb preserves pr
     before.splice(0, before.length, ...plan());
   }
 });
+
+test('a queued PROVEN revised to RUN must acquire a claim even with its serial job slot', async () => {
+  const a = fixture(
+    {
+      first: task(command('first')),
+      revised: { ...task(command('revised'), ['waiter']), inputs: ['later'] },
+    },
+    { waiter: { ...{ start: `touch scratch/zero; ${wait('ready-zero')}`, 'start-cores': 0 } } },
+    { later: 'old' },
+  );
+  const b = fixture({ b: task(command('b')) });
+  const env = share(a, b, '2');
+  seed(a, 'first', [1]);
+  seed(a, 'revised', [2]);
+  seed(b, 'b', [1]);
+  expect(a.repo.cli(['record', 'revised', '--outcome', 'green'], a.env).code).toBe(0);
+  const first = launch(a, env, '--jobs', '1');
+  let second: ReturnType<typeof launch> | undefined;
+  try {
+    await until(() => a.has('first'));
+    second = launch(b, { ...b.env, PROOF_CPUS: '2' });
+    await until(() => b.has('b'));
+    a.repo.write('later', 'changed');
+    a.mark('release-first');
+    await until(() => a.has('zero') || first.text().includes('holding revised'));
+    expect(a.has('zero'), first.text()).toBe(true);
+    expect(claims(a)).toEqual([{ task: 'b', price: 1 }]);
+    a.mark('ready-zero');
+    await until(() => first.text().includes(hold('revised', '2.0', '1.0', 2)));
+    expect(a.has('revised')).toBe(false);
+    b.mark('release-b');
+    await until(() => a.has('revised'));
+    a.mark('release-revised');
+    expect(await first.green()).toContain("RUN revised: undecidable: dirty input 'later'");
+    await second.green();
+  } finally {
+    a.mark('ready-zero');
+    a.mark('release-first');
+    a.mark('release-revised');
+    b.mark('release-b');
+    await stop(first.child);
+    if (second) await stop(second.child);
+  }
+}, 20000);

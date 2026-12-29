@@ -58,6 +58,7 @@ type Active = {
   done: Promise<void>;
   ownsJob: boolean;
   slot?: number;
+  startClaim?: boolean;
   resume?: () => void;
 };
 
@@ -83,14 +84,16 @@ export class Admissions {
     if (!entry) throw new Error(`missing active task at ${index}`);
     return entry;
   }
-  async starting(index: number) {
-    await this.resume(index);
-    if (this.jobs === 1) return;
-    this.entry(index).ownsJob = false;
+  async starting(index: number, claim = true) {
+    const entry = this.entry(index);
+    entry.startClaim = claim;
+    if (claim && !this.budget.owns(entry.id)) await this.resume(index, true);
+    entry.ownsJob = this.jobs === 1 && claim;
     this.notify();
   }
-  async resume(index: number) {
+  async resume(index: number, beforeStart = false) {
     const entry = this.entry(index);
+    if (!beforeStart) entry.startClaim = undefined;
     if (entry.ownsJob && this.budget.owns(entry.id)) return;
     await new Promise<void>((resolve) => {
       entry.resume = resolve;
@@ -101,18 +104,24 @@ export class Admissions {
     cancelled: boolean,
     minimum: (id: string, slot?: number) => number,
     priority?: (id: string) => RunPriority,
+    worker = false,
   ) {
     let held = false;
     for (const [, entry] of [...this.active].sort(([a], [b]) => a - b)) {
       if (!entry.resume) continue;
       if (!cancelled) {
-        if (!entry.ownsJob && this.count() >= this.jobs) continue;
-        if (!this.budget.claim(entry.id, priority?.(entry.id), minimum(entry.id, entry.slot))) {
+        if (!entry.ownsJob && entry.startClaim !== true && this.count() >= this.jobs) continue;
+        if (
+          !this.budget.claim(entry.id, priority?.(entry.id), minimum(entry.id, entry.slot), {
+            worker,
+            solo: entry.lane === 'solo',
+          })
+        ) {
           held = true;
           continue;
         }
       }
-      entry.ownsJob = true;
+      entry.ownsJob = entry.startClaim !== true || this.jobs === 1;
       const resume = entry.resume;
       entry.resume = undefined;
       resume();
