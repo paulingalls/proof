@@ -13,6 +13,11 @@
   These are beat samples, not complete queue history, process attribution or reasons for holds.
 - `stats` drops its current RUN estimate and planning walk; `plan` retains its estimate.
 
+## 0.78.1
+
+- No change in behaviour. The test of log-tail expiry now uses an offered run, and `docs/store.md`
+  says tails expire when jobs are posted.
+
 ## 0.78.0
 
 - Normal and background admission counts the larger of claimed cores and measured host CPU use,

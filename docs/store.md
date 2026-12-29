@@ -400,9 +400,9 @@ tail and gets an explicit posting-host-only message.
 bytes still count). Only its reason and retained worker path are stored as plaintext
 metadata; the waiter names that path and host. Other absent-tail reasons distinguish legacy
 posters, no capture, expiry and exhausted leases with no worker result. Payload creation is
-stamped with `clock_timestamp()`. On every shared-store open, an UPDATE clears envelopes
-older than seven days by database time and their path metadata, retaining the timestamp,
-expiry reason and job row. There is no local copy or background expiry service.
+stamped with `clock_timestamp()`. Whenever jobs are posted, by `post` or an offered run,
+an UPDATE clears envelopes older than seven days by database time and their path metadata,
+retaining the timestamp, expiry reason and job row. There is no local copy or background expiry service.
 
 The registry has nullable `price DOUBLE PRECISION`, `class TEXT`,
 `expected_seconds DOUBLE PRECISION`, `peak_gb DOUBLE PRECISION`,
