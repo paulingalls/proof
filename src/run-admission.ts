@@ -143,11 +143,12 @@ export async function dispatch({
     const excluded = new Set<string>();
     // This run's small tasks would otherwise take each core as it frees, and the start would never
     // see enough at once. A task whose provider is up goes ahead: idle, that provider earns nothing.
-    if (admissions.startsWaiting && !processes.cancelled)
+    const startHeld = pending.find(({ id }) => sharing(id) && budget.heldForStart(id))?.id;
+    if ((admissions.startsWaiting || startHeld) && !processes.cancelled)
       for (const { id } of pending) {
         const needs = view().tasks.get(id)?.needs ?? [];
         const ready = needs.length > 0 && needs.every((name) => providers.up(name));
-        if (!ready && !preview.get(id)?.startsWith('PROVEN ')) excluded.add(id);
+        if (id !== startHeld && !ready && !preview.get(id)?.startsWith('PROVEN ')) excluded.add(id);
       }
     try {
       if (source?.refresh && pending.length && performance.now() - refreshedAt >= 250) {

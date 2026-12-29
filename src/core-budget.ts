@@ -104,6 +104,8 @@ type Waiter = { run: string; owner: number; requested: number };
 const busy = (error: unknown) =>
   error instanceof SQLiteError && error.code?.startsWith('SQLITE_BUSY') === true;
 
+// Let short work pass first, then protect a start before another typical task-length delay.
+const startWaitMs = 10_000;
 export const backgroundPromotionMs = 600_000;
 
 export function jobPriority(job: { class: 'normal' | 'background' | null; posted_at: string }) {
@@ -128,6 +130,7 @@ export class CoreBudget {
   private memories = new Map<string, number>();
   private readonly memoryCapacity = hostMemory();
   private readonly measured = configuredCpus() === undefined;
+  private readonly startOnly = new Set<string>();
   private readonly waitingSince = new Map<string, number>();
   private readonly waited = new Map<string, number>();
   private reportedAt: number | undefined;
@@ -305,6 +308,13 @@ export class CoreBudget {
     return this.waitingSince.has(id) ? null : (this.waited.get(id) ?? 0);
   }
 
+  heldForStart(id: string) {
+    return (
+      this.startOnly.has(id) &&
+      performance.now() - (this.waitingSince.get(id) ?? Infinity) >= startWaitMs
+    );
+  }
+
   claim(id: string, jobClass?: RunPriority, minimum = 0) {
     const priority = jobClass ?? this.priority;
     if (this.owns(id)) return true;
@@ -333,6 +343,7 @@ export class CoreBudget {
       this.waited.set(id, (this.waited.get(id) ?? 0) + (performance.now() - since) / 1000);
       this.waitingSince.delete(id);
     }
+    this.startOnly.delete(id);
     this.claims.add(id);
     this.reportedAt = undefined;
     this.refusal.clear();
@@ -423,6 +434,11 @@ export class CoreBudget {
     priority: RunPriority,
   ) {
     this.refusal.set(priority, reading);
+    const running = this.prices.get(id) ?? 1;
+    if (reading.usage)
+      if (!reading.earlier && price > running && fits(reading.usage, running, this.memoryOf(id)))
+        this.startOnly.add(id);
+      else this.startOnly.delete(id);
     if (!this.waitingSince.has(id)) this.waitingSince.set(id, performance.now());
     const now = Date.now();
     if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
