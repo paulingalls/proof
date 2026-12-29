@@ -192,9 +192,16 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     are unchanged. `cores` never enters keys; R3 still keys selected declaration bytes.
   - **Amendment, Paul, 2026-12-28:** a provider may also declare `start-cores`, claimed with its
     `memory-gb` by each instance only while its start command runs, under the ordinary admission
-    rules. This replaces "its start ... uncounted" above for providers that declare it. A posted
+    rules (the claim itself is replaced by the 2026-12-29 amendment below). This replaces
+    "its start ... uncounted" above for providers that declare it. A posted
     job's price is at least that figure. It never enters keys. Paul: "yes, split start and run for
     phones. may be useful for other things too where there is a big startup cost".
+  - **Amendment, Paul, 2026-12-29:** a task claims everything it needs at once, when it starts: the
+    larger of its own price and the highest `start-cores` among the providers it must start. When the
+    last start ends the claim falls to the task's own price, and it is kept until the task ends. While
+    a task waits, for room or for a start another task is making, it holds nothing. Paul agreed ("yes,
+    I agree with all those recommendations") to the lead's recommendation; the wording here is the
+    lead's, and so are the rules that follow from it, in `docs/commands.md`.
   - **Amendment, Paul, 2026-12-28:** a provider or a task may declare `container-gb`, a positive finite
     number: the peak memory of its containers. Where Docker runs in a VM, a run reserves its containers'
     total before starting the first, within three quarters of Docker's memory, in order of arrival; a

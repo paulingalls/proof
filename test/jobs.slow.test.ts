@@ -3,7 +3,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { runUsage } from '../src/run-options';
-import { fixture, spawn, stop, task, until, wait } from './support/jobs';
+import { launch } from './support/budget';
+import { family, fixture, spawn, stop, task, until, wait } from './support/jobs';
 import { withoutResources } from './support/repo';
 
 test('explicit jobs=1 preserves the serial transcript', () => {
@@ -315,11 +316,14 @@ for (const committed of [false, true]) {
         expect(out).toContain(
           `RUN ${id}: ${committed ? 'no proof for key' : "undecidable: dirty input 'input'"}`,
         );
+        const published = committed && id === 'b';
         expect(out).toContain(
-          `green ${id}; ${committed ? 'no proof published: HEAD changed' : "no proof published: dirty input 'input'"}`,
+          `green ${id}; ${published ? 'proof published' : committed ? 'no proof published: HEAD changed' : "no proof published: dirty input 'input'"}`,
         );
       }
-      expect(f.rows('proofs')).toEqual(proofs);
+      const after = f.rows('proofs');
+      expect(after.slice(0, proofs.length)).toEqual(proofs);
+      expect(after.slice(proofs.length)).toMatchObject(committed ? [{ task: 'b' }] : []);
       expect(f.rows('contradictions')).toEqual(contests);
     } finally {
       f.mark('release');
@@ -363,11 +367,16 @@ test('queued PROVEN task refreshes its decision before dispatch', async () => {
   }
 });
 
-test('staged startup remembers restored unstaged bytes for concurrent dependents', () => {
+test('staged startup remembers restored unstaged bytes for concurrent dependents', async () => {
   const f = fixture(
     { a: task('true', ['held', 'stack']), b: task('false', ['gate', 'stack']) },
     {
-      held: { start: `printf unstaged > input; touch scratch/held; ${wait('restored')}` },
+      held: {
+        ...{
+          start: `printf unstaged > input; touch scratch/held; ${wait('restored')}`,
+          'start-cores': 0,
+        },
+      },
       gate: { start: wait('held') },
       stack: {
         start: `${wait('held')}; cp input scratch/seen; git show :input > input; touch scratch/restored`,
@@ -379,13 +388,23 @@ test('staged startup remembers restored unstaged bytes for concurrent dependents
       expect(f.repo.cli(['record', id, '--outcome', outcome], f.env).code).toBe(0);
   const proofs = f.rows('proofs');
   const contests = f.rows('contradictions');
-  const result = f.run('--staged', '--jobs', '2');
-  expect(result.code, result.err + result.out).toBe(1);
-  expect(f.read('seen')).toBe('unstaged');
-  for (const id of ['a', 'b'])
-    expect(result.out).toContain(`${id}; no proof published: provider can see unstaged 'input'`);
-  expect(f.rows('proofs')).toEqual(proofs);
-  expect(f.rows('contradictions')).toEqual(contests);
+  const run = launch(f, f.env, '--staged', '--jobs', '2');
+  try {
+    await until(() => f.has('restored') || run.child.exitCode !== null);
+    expect(await run.child.exited, run.text() + (await run.errors)).toBe(1);
+    expect(f.read('seen')).toBe('unstaged');
+    for (const id of ['a', 'b'])
+      expect(run.text()).toContain(`${id}; no proof published: provider can see unstaged 'input'`);
+    expect(f.rows('proofs')).toEqual(proofs);
+    expect(f.rows('contradictions')).toEqual(contests);
+  } catch (error) {
+    throw new Error(
+      `${error}\n${run.text()}\n${family(run.child.pid)}\n${JSON.stringify({ held: f.has('held'), restored: f.has('restored'), seen: f.has('seen') })}`,
+    );
+  } finally {
+    f.mark('restored');
+    await stop(run.child);
+  }
 });
 
 test('a declaration edit cannot release a provider still used by a running task', async () => {

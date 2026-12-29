@@ -86,8 +86,7 @@ older client recorded it. Only the unchanged-red refusal reads it.
 
 Executed tasks also store nullable `results.peak_gb DOUBLE PRECISION`, the largest memory their
 processes held at once, and `results.held_seconds DOUBLE PRECISION` in Postgres
-and the local replica: wall time from the first refused core claim to admission, summed
-over reacquisitions after provider waits. Jobs and lanes before the first refusal and
+and the local replica: wall time from the first refused core claim to admission. Jobs and lanes before the first refusal and
 provider starts are excluded. Time after refusal still counts while a cheaper task in
 the same run holds the job slot. Overlapping tasks each count their wait, so sums are
 task time, not elapsed time. Never held is 0; NULL means unmeasured (older clients,

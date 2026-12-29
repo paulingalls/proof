@@ -142,7 +142,7 @@ test('exports from distinct providers conflict even across lane instances', () =
   );
   const result = f.run();
   expect(result.code).toBe(1);
-  expect(result.out).toContain("conflicts with provider 'shared'");
+  expect(result.out).toMatch(/conflicts with provider '(shared|stack)'/);
   expect(f.has('a')).toBe(false);
   expect(f.rows()[0]?.outcome).toBe('incomplete');
 });

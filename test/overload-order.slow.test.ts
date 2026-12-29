@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { command, launch as localLaunch, seed } from './support/budget';
+import { claims, command, launch as localLaunch, seed } from './support/budget';
 import { fixture, stop, task, until, wait } from './support/jobs';
 import { Postgres, waitFor } from './support/postgres';
 import { gated, launch, loaded, setup, task as workTask } from './support/work';
@@ -57,7 +57,7 @@ test('an overloaded worker starts shortest normal jobs before unknown and backgr
 
 test('an overloaded run bypasses a saturated lane for the shortest eligible task', async () => {
   const host = loaded();
-  host.set(0);
+  host.set(0, 0, 3 / 32);
   const f = fixture(
     {
       starter: { ...task(command('starter'), ['stack']), lane: 'io' },
@@ -70,7 +70,7 @@ test('an overloaded run bypasses a saturated lane for the shortest eligible task
     { io: 1 },
   );
   for (const [id, duration] of Object.entries({ starter: 1, blocked: 2, long: 8, short: 3 }))
-    seed(f, id, [1], duration);
+    seed(f, id, [id === 'starter' ? 0.25 : 1], duration);
   Object.assign(f.env, host.env);
   const run = localLaunch(f, f.env, '--jobs', '4');
   try {
@@ -97,7 +97,9 @@ test('an overloaded run bypasses a saturated lane for the shortest eligible task
     f.mark('release-blocked');
     await run.green();
   } catch (error) {
-    throw new Error(`${error}\n${run.text()}`);
+    throw new Error(
+      `${error}\n${run.text()}\n${JSON.stringify(claims(f))}\n${JSON.stringify(Object.fromEntries(['provider', 'starter', 'blocked', 'short', 'long'].map((id) => [id, f.has(id)])))}`,
+    );
   } finally {
     for (const id of [
       'ready',

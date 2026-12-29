@@ -57,13 +57,14 @@ type Active = {
   lane?: string;
   done: Promise<void>;
   ownsJob: boolean;
+  slot?: number;
+  startClaim?: boolean;
   resume?: () => void;
 };
 
 export class Admissions {
   readonly active = new Map<number, Active>();
   private wake = () => {};
-  private readonly starts = new Map<string, { tasks: string[]; resume: () => void }>();
   changed = Promise.resolve();
   constructor(
     readonly jobs: number,
@@ -83,59 +84,58 @@ export class Admissions {
     if (!entry) throw new Error(`missing active task at ${index}`);
     return entry;
   }
-  suspend(index: number) {
-    this.budget.release(this.entry(index).id);
-    if (this.jobs === 1) return;
-    this.entry(index).ownsJob = false;
+  async starting(index: number, claim = true) {
+    const entry = this.entry(index);
+    entry.startClaim = claim;
+    if (!claim) this.budget.releaseSolo();
+    if (claim && !this.budget.owns(entry.id)) await this.resume(index, true);
+    entry.ownsJob = this.jobs === 1 && claim;
     this.notify();
   }
-  async resume(index: number) {
+  async resume(index: number, beforeStart = false) {
     const entry = this.entry(index);
+    if (!beforeStart) entry.startClaim = undefined;
     if (entry.ownsJob && this.budget.owns(entry.id)) return;
     await new Promise<void>((resolve) => {
       entry.resume = resolve;
       this.notify();
     });
   }
-  /** Resolves once `id`, a provider start needed by `tasks`, holds its claim, or on cancellation. */
-  async claimStart(id: string, tasks: string[]) {
-    await new Promise<void>((resume) => {
-      this.starts.set(id, { tasks, resume });
-      this.notify();
-    });
-  }
-  resumeReady(cancelled: boolean, priority?: (id: string) => RunPriority) {
+  resumeReady(
+    cancelled: boolean,
+    minimum: (id: string, slot?: number) => number,
+    priority?: (id: string) => RunPriority,
+    worker = false,
+  ) {
     let held = false;
     for (const [, entry] of [...this.active].sort(([a], [b]) => a - b)) {
       if (!entry.resume) continue;
+      const commandSlot = this.jobs === 1 || entry.startClaim !== true;
       if (!cancelled) {
-        if (!entry.ownsJob && this.count() >= this.jobs) continue;
-        if (!this.budget.claim(entry.id, priority?.(entry.id))) {
+        if (
+          [...this.active.values()].some(
+            (other) =>
+              other !== entry &&
+              (other.ownsJob || this.budget.owns(other.id)) &&
+              (entry.lane === 'solo' || other.lane === 'solo'),
+          )
+        )
+          continue;
+        if (commandSlot && !entry.ownsJob && this.count() >= this.jobs) continue;
+        if (
+          !this.budget.claim(entry.id, priority?.(entry.id), minimum(entry.id, entry.slot), {
+            worker,
+            solo: entry.lane === 'solo',
+          })
+        ) {
+          if (entry.lane === 'solo') this.budget.releaseSolo();
           held = true;
           continue;
         }
       }
-      entry.ownsJob = true;
+      entry.ownsJob = commandSlot;
       const resume = entry.resume;
       entry.resume = undefined;
-      resume();
-    }
-    return held;
-  }
-  get startsWaiting() {
-    return this.starts.size > 0;
-  }
-  resumeStarts(cancelled: boolean, priority?: (id: string) => RunPriority) {
-    let held = false;
-    for (const [id, { tasks, resume }] of this.starts) {
-      const classes = tasks.map((task) => priority?.(task));
-      const urgent = classes.find((jobClass) => jobClass !== 'background');
-      const background = classes.length > 0 && classes.every((value) => value === 'background');
-      if (!cancelled && !this.budget.claim(id, background ? 'background' : urgent)) {
-        held = true;
-        continue;
-      }
-      this.starts.delete(id);
       resume();
     }
     return held;
