@@ -180,7 +180,9 @@ test('dispatch failure ends a task before stopping its provider', async () => {
     {
       p: {
         start: 'true',
-        stop: 'if kill -0 "$(cat scratch/pid)" 2>/dev/null; then echo alive; else echo ended; fi >> scratch/stops',
+        // Abort's SIGKILL ends the process before a stop that does not wait can spawn; the run's
+        // recorded result is what ends the task.
+        stop: `bun -e "import { Database } from 'bun:sqlite'; const db = new Database(process.env.PROOF_STATE_DIR + '/proof.db', { readonly: true }); console.log(db.query(\\"SELECT 1 FROM results WHERE task = 'a'\\").get() ? 'ended' : 'alive')" >> scratch/stops`,
       },
     },
   );
@@ -189,15 +191,16 @@ test('dispatch failure ends a task before stopping its provider', async () => {
     `
     import { existsSync, writeFileSync } from 'node:fs';
     import { CoreBudget } from ${JSON.stringify(new URL('../src/core-budget.ts', import.meta.url).pathname)};
-    const pass = CoreBudget.prototype.pass;
+    const solo = CoreBudget.prototype.solo;
     let fired = false;
-    CoreBudget.prototype.pass = function() {
-      if (!fired && existsSync('scratch/pid')) {
+    // Dispatch's solo write throws once a locked ledger outlasts its retries.
+    CoreBudget.prototype.solo = function(alone) {
+      if (!alone && !fired && existsSync('scratch/pid')) {
         fired = true;
         writeFileSync('scratch/injected', 'yes');
         throw new Error('injected dispatch failure');
       }
-      return pass.call(this);
+      return solo.call(this, alone);
     };
   `,
     ['run', '--jobs', '2'],
