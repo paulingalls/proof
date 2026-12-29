@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.79.5
+
+- Nothing changes for a project using proof. In this repository, a slow test now reruns when a
+  command it runs changes, read from the test's own text; `run` stays listed by hand.
+
 ## 0.79.4
 
 - Takes back 0.79.3's admission rules, so admission is as in 0.79.2. With a provider declaring

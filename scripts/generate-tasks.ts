@@ -23,7 +23,7 @@ const bothPlatforms = ['jobs', 'linux-unreaped', 'orphan', 'task-cores', 'task-m
 // The slow tests that rerun when a source file changes: those that check what it does. Every
 // slow test runs the CLI, which loads all of src, so keying them on what they load reran all of
 // them for any edit. test-fast, lint and typecheck still rerun for every file, and the fresh run
-// executes everything. When a slow test catches what a file's tests here missed, add it.
+// executes everything. Keep only relationships the command calls below cannot show here.
 const represents: Record<string, string> = {
   admission: 'overload-order admission task-cores work-room job-needs',
   'blob-pool': 'sandbox-pool sandbox-memory',
@@ -39,9 +39,9 @@ const represents: Record<string, string> = {
     'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
   declarations: 'container-memory declarations generate lanes providers sets unkeyed',
   dimensions: 'dimensions',
-  doctor: 'doctor workers previous-release work-load',
+  doctor: '',
   flags: 'stats sets',
-  flakes: 'flakes',
+  flakes: '',
   generate: 'generate generate-refusals generated-input',
   'shared-generation': 'shared-generation',
   git: 'staged since run-overhead why offer offer-recovery',
@@ -51,7 +51,7 @@ const represents: Record<string, string> = {
   'held-claims':
     'offer offer-recovery work work-room work-recovery work-setup work-fresh workers previous-release job-logs',
   offer: 'run-on-platform offer offer-recovery offer-fresh',
-  host: 'host-workers host-drain workers previous-release',
+  host: 'previous-release',
   'host-control': 'host-drain',
   imports: 'imports import-types workspaces closure-manifests',
   'job-logs': 'job-logs offer offer-recovery',
@@ -63,12 +63,12 @@ const represents: Record<string, string> = {
   'key-parts': 'version-key closure-manifests why unkeyed dimensions',
   key: 'generated-input version-key imports delivered generate unkeyed',
   lanes: 'lanes lane-providers',
-  lint: 'generate',
+  lint: '',
   logs: 'red-logs artifacts not-delivered provider-logs',
   maestro: 'maestro',
   memory: 'sandbox-memory',
-  plan: 'run-on-platform since contested plan-links sets store-round-trips',
-  post: 'run-on-platform job-needs workers previous-release work-load post job-logs rerun-red work-fresh offer offer-recovery store-round-trips',
+  plan: 'since sets store-round-trips',
+  post: 'run-on-platform job-needs workers previous-release work-load job-logs rerun-red offer offer-recovery store-round-trips',
   postgres: 'postgres doctor replica silent-store silent-worker',
   'process-signal': 'orphan interrupt host-workers',
   'process-table-linux': 'linux linux-unreaped task-memory',
@@ -78,7 +78,7 @@ const represents: Record<string, string> = {
   providers:
     'providers provider-records provider-wait provider-logs provider-env provider-times lane-providers build-wait offer offer-recovery',
   python: 'python-imports',
-  record: 'contested',
+  record: '',
   'run-admission':
     'start-room overload-order work-fit immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-recovery',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
@@ -92,7 +92,7 @@ const represents: Record<string, string> = {
   scan: 'imports import-types',
   scratch: 'provider-records reap sandbox-cleanup',
   sqlite: 'core-budget-lock contested',
-  stats: 'stats generate store-round-trips',
+  stats: 'store-round-trips',
   status: '',
   'store-proof': 'contested replica rerun-red run-on-platform',
   'store-schema':
@@ -104,9 +104,9 @@ const represents: Record<string, string> = {
   'task-options': 'run-on-platform container-memory declarations jobs',
   timing: 'provider-times provider-cores task-cores work-room',
   unkeyed: 'unkeyed super-only delivered',
-  why: 'why why-postgres',
+  why: '',
   'worker-setup': 'work-setup',
-  work: 'run-on-platform work-fit background-runs work-load work work-setup work-recovery work-fresh work-room work-drain workers previous-release job-needs container-memory',
+  work: 'work-fit background-runs work-recovery work-drain job-needs container-memory',
   workspaces: 'workspaces workspace-sandbox',
   'yaml-keys': 'declarations host-workers',
 };
@@ -124,12 +124,19 @@ const tasks: Record<string, unknown> = {};
 for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()) {
   const name = file.slice('test/'.length, -'.slow.test.ts'.length);
   const text = await Bun.file(file).text();
+  const sources = new Set(keyed.get(name) ?? []);
+  for (const call of text.matchAll(/\b(?:cli|spawnCli)\s*\(\s*\[\s*['"]([^'"]+)['"]/g)) {
+    const command = call[1];
+    // Every slow test runs run; deriving it would rerun them all for any edit to src/run.ts.
+    if (command !== 'run' && (await Bun.file(`src/${command}.ts`).exists()))
+      sources.add(`src/${command}.ts`);
+  }
   const split = name === 'work-fit';
   const mac = split || macCases.test(text) || bothPlatforms.includes(name);
   const declaration = {
     run: `scripts/guarded --timeout 600 --max-gb 8 -- bun test --timeout=60000 ${file}`,
     links: ['node_modules'],
-    keyed: keyed.get(name) ?? [],
+    keyed: [...sources],
     inputs: [
       { 'imports-of': file },
       // Tests run the CLI as a child process, which no import shows.
