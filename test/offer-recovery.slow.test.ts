@@ -37,8 +37,11 @@ test('remote takeover ends a zero start still waiting and then stops its provide
     );
     const pid = readFileSync(join(control, 'local-pid'), 'utf8').trim();
     // Never released: a start nobody needs must not hold the run until its turn comes.
-    await waitFor(async () => existsSync(join(control, `stopped-${pid}`)));
-    expect(offered.out()).toContain("provider 'p' start incomplete");
+    await waitFor(
+      async () =>
+        existsSync(join(control, `stopped-${pid}`)) &&
+        offered.out().includes("provider 'p' start incomplete"),
+    );
     writeFileSync(join(control, 'release-task'), '');
     expect((await worker.done).code, worker.out() + worker.err()).toBe(0);
     expect((await offered.done).code, offered.out() + offered.err()).toBe(0);
