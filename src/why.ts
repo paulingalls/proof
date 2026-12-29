@@ -100,62 +100,40 @@ function compareParts(before: Parts, after: Parts, compareEnv: boolean) {
         differences.push(
           `now ${label === 'unkeyed' && current.superOnly.includes(path) ? 'super-only' : label} ${path}`,
         );
-  const oldGenerated = new Map(before.generated);
-  const newGenerated = new Map(after.generated);
-  for (const path of [...new Set([...oldGenerated.keys(), ...newGenerated.keys()])].sort()) {
-    if (!oldGenerated.has(path)) differences.push(`added generated file ${path}`);
-    else if (!newGenerated.has(path)) differences.push(`removed generated file ${path}`);
-    else if (oldGenerated.get(path) !== newGenerated.get(path))
-      differences.push(`changed generated file ${path}`);
+  function differ(
+    label: string,
+    entries: (parts: Parts) => Iterable<readonly [string, unknown]>,
+    name = (id: string) => id,
+    outside = (_parts: Parts, _id: string) => true,
+  ) {
+    const old = new Map(entries(before));
+    const current = new Map(entries(after));
+    for (const id of [...new Set([...old.keys(), ...current.keys()])].sort()) {
+      const [was, is] = [old.get(id), current.get(id)];
+      if (!was && outside(before, id)) differences.push(`added ${label} ${name(id)}`);
+      else if (!is && outside(after, id)) differences.push(`removed ${label} ${name(id)}`);
+      else if (was && is && JSON.stringify(was) !== JSON.stringify(is))
+        differences.push(`changed ${label} ${name(id)}`);
+    }
   }
-  const oldFiles = new Map(before.files.map(([path, mode, hash]) => [path, [mode, hash]]));
-  const newFiles = new Map(after.files.map(([path, mode, hash]) => [path, [mode, hash]]));
-  for (const path of [...new Set([...oldFiles.keys(), ...newFiles.keys()])].sort()) {
-    const old = oldFiles.get(path);
-    const current = newFiles.get(path);
-    if (
-      !old &&
-      ((!before.selection.reason && !before.selection.paths.has(path)) ||
-        !before.tree.files.has(path))
-    )
-      differences.push(`added file ${path}`);
-    else if (
-      !current &&
-      ((!after.selection.reason && !after.selection.paths.has(path)) || !after.tree.files.has(path))
-    )
-      differences.push(`removed file ${path}`);
-    else if (old && current && JSON.stringify(old) !== JSON.stringify(current))
-      differences.push(`changed file ${path}`);
-  }
-  const oldMembers = new Map(
-    before.members.map(([path, mode, member, hash]) => [
-      JSON.stringify([path, member]),
-      [mode, hash],
-    ]),
+  const outside = (parts: Parts, path: string, selected: boolean) =>
+    (!parts.selection.reason && !selected) || !parts.tree.files.has(path);
+  differ('generated file', (parts) => parts.generated);
+  differ(
+    'file',
+    (parts) => parts.files.map(([path, mode, hash]) => [path, [mode, hash]] as const),
+    undefined,
+    (parts, path) => outside(parts, path, parts.selection.paths.has(path)),
   );
-  const newMembers = new Map(
-    after.members.map(([path, mode, member, hash]) => [
-      JSON.stringify([path, member]),
-      [mode, hash],
-    ]),
+  differ(
+    'member',
+    (parts) =>
+      parts.members.map(
+        ([path, mode, member, hash]) => [JSON.stringify([path, member]), [mode, hash]] as const,
+      ),
+    (id) => (JSON.parse(id) as string[]).join(' '),
+    (parts, id) => outside(parts, JSON.parse(id)[0], parts.projections.has(id)),
   );
-  for (const id of [...new Set([...oldMembers.keys(), ...newMembers.keys()])].sort()) {
-    const [path, member] = JSON.parse(id) as [string, string];
-    const old = oldMembers.get(id);
-    const current = newMembers.get(id);
-    if (
-      !old &&
-      ((!before.selection.reason && !before.projections.has(id)) || !before.tree.files.has(path))
-    )
-      differences.push(`added member ${path} ${member}`);
-    else if (
-      !current &&
-      ((!after.selection.reason && !after.projections.has(id)) || !after.tree.files.has(path))
-    )
-      differences.push(`removed member ${path} ${member}`);
-    else if (old && current && JSON.stringify(old) !== JSON.stringify(current))
-      differences.push(`changed member ${path} ${member}`);
-  }
   const oldEnv = new Map(before.env);
   const newEnv = new Map(after.env);
   for (const name of [...new Set([...oldEnv.keys(), ...newEnv.keys()])].sort())
