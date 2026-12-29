@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Postgres, waitFor } from './support/postgres';
-import { directory, gated, launch, setup, task } from './support/work';
+import { directory, gated, launch, loaded, setup, task } from './support/work';
 
 const postgres = new Postgres();
 beforeAll(async () => {
@@ -20,6 +20,7 @@ async function pair(
     background?: boolean;
     aged?: boolean;
     contained?: boolean;
+    measured?: boolean;
   } = {},
 ) {
   const control = directory();
@@ -36,7 +37,7 @@ async function pair(
   ] as const) {
     if (options.unknown && id === 'small') continue;
     await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, peak_gb, host, "commit", dirty, finished_at)
-      VALUES ('work', ${id}, 'history', 'green', 10, 1, ${gb}, 'host', 'commit', 0, ${new Date().toISOString()})`;
+      VALUES ('work', ${id}, 'history', 'green', 10, ${options.measured && id === 'large' ? 20 : 1}, ${gb}, 'host', 'commit', 0, ${new Date().toISOString()})`;
   }
   const older = f.poster.git('rev-parse', 'HEAD');
   expect(
@@ -46,11 +47,14 @@ async function pair(
     await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()}`;
   const newer = f.poster.commit({ input: 'new' });
   expect(f.post('--tasks', 'small').code).toBe(0);
+  const host = options.measured ? loaded(undefined, 4) : undefined;
+  host?.set(0, 0, 0.25);
   const env = {
     ...f.workerEnv,
     PROOF_CPUS: '4',
-    PROOF_MEMORY_GB: '10',
+    PROOF_MEMORY_GB: options.measured ? '100' : '10',
     PROOF_CONTAINER_GB: '8',
+    ...host?.env,
   };
   const has = (id: string) => existsSync(join(control, id));
   const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
@@ -61,7 +65,7 @@ async function pair(
 
 for (const unknown of [false, true]) {
   test(`a busy host chooses the newer fitting commit; unknown memory=${unknown}`, async () => {
-    const f = await pair({ busy: true, unknown });
+    const f = await pair({ busy: true, unknown, measured: unknown });
     const worker = launch(f.worker, ['work', '--once'], f.env);
     await waitFor(async () => f.has('small'));
     expect(f.worker.git('rev-parse', 'HEAD')).toBe(f.newer);

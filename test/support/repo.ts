@@ -122,7 +122,6 @@ export class Repo {
     return {
       ...env,
       PROOF_CPUS: '9007199254740991',
-      PROOF_MAX_LOAD: '1000000',
       PROOF_MEMORY_GB: '1000000',
       ...overrides,
     };

@@ -1,7 +1,5 @@
-import { availableParallelism, cpus, loadavg } from 'node:os';
-import { positiveDecimal } from './config';
+import { cpus } from 'node:os';
 
-const spare = 0.1;
 let samples: { at: number; idle: number; total: number }[] = [];
 
 function sample() {
@@ -24,17 +22,6 @@ export function idleShare() {
   return now.total > first.total ? (now.idle - first.idle) / (now.total - first.total) : 0;
 }
 
-/** Load alone is no measure: a phone simulator adds hundreds of runnable threads for one core of
- * work, so a host over its load still has room while its CPU is idle. */
-export function overload(maximum: number) {
-  const load = loadavg()[0] as number;
-  const count = availableParallelism();
-  if (load / count < maximum) return;
-  const idle = idleShare();
-  if (idle >= spare) return;
-  return `load ${load.toFixed(1)} on ${count} CPUs, ${Math.floor(idle * 100)}% idle; maximum ${maximum} per CPU`;
-}
-
-export function maximumLoad() {
-  return positiveDecimal('PROOF_MAX_LOAD') ?? 1.5;
+export function overload(idle: number) {
+  return idle < 0.1;
 }

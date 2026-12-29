@@ -450,10 +450,27 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   held by load.
   **Amendment, Paul, 2026-12-28 — one load rule:** "every machine should be consistent as to how it
   accepts load, it should not care where the job was requested, and the job requester should not
-  care where the job was accepted". This replaces the two amendments above. The lead (proof-mini) adds: a host is
-  overloaded when its load is over the maximum and under a tenth of its CPU is idle, since
-  simulators raise load without using the CPU. It then starts a task only when no proof task runs
-  there, so nothing waits forever.
+  care where the job was accepted". This replaces the two amendments above.
+  **Amendment, Paul, 2026-12-28 — measured CPU budget:** approved with "yes, card the budget
+  change and start it tonight". This supersedes the load gate in the one-load-rule amendment.
+  Normal and background tasks fit beside the larger of the ledger's claimed cores and measured
+  busy cores (one minus idle share over the existing ten-second window, times host CPU count).
+  An empty ledger admits one task whatever the measurement; immediate tasks still bypass holds
+  and retain claims. Memory, waiter order and classes stay unchanged. Provider `start-cores`
+  and worker job choice use the same fit. There is no five-minute worker bypass.
+  Explicit `PROOF_CPUS` fixes the budget: measurement is disabled and the host is never
+  overloaded. Otherwise overloaded means under a tenth measured idle, owned by the CPU sampler;
+  it controls shortest-eligible ordering and the registered diagnostic. Holds and registration
+  give claimed cores, measured busy cores and CPU count. Load average no longer controls
+  admission; the removed `PROOF_MAX_LOAD` is ignored even when invalid.
+  The supplied nine-hour record on 16 CPUs (30-second samples) showed 12–15.6 busy cores per
+  hour beside 5–11 claimed; under 5% idle in 29–84% of samples, with about seven priced cores.
+  A hand-started native Release build used 12 cores at 0% idle with nothing claimed. Eight
+  workers claimed twelve jobs in sixteen seconds after one idle moment; one job started at
+  load 110 and ended at 832 with two timed-out tests. These are the supplied observations,
+  not new measurements by the builder. Accepted weakness: the larger-of rule under-counts
+  when claimed tasks use less than their price while outside work is heavy; no per-claim
+  CPU sampling is added.
   **Amendment, Paul, 2026-12-28 — immediate local checks:** "commit hooks run all the time,
   we should just let them run locally and be part of the ambient load"; "if we block commits
   we block everything". This is the immediate exception to the one load rule above.
@@ -518,7 +535,7 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   ignoring posted estimates in the 2026-12-27 claiming-per-job amendment above. Choose
   among open eligible jobs: normal before background (background counts as normal after
   ten minutes), then the oldest commit having a job that fits, otherwise the oldest commit.
-  Fit uses the core budget's own pruned snapshot rule, including overload and admitting one
+  Fit uses the core budget's own pruned snapshot rule, including measured busy cores and admitting one
   oversized job on an empty ledger, and the existing container capacity owner. Unknown
   dimensions are unconstrained. Posted needs guide placement; current history and provider
   costs still control admission.

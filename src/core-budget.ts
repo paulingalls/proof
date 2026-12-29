@@ -4,17 +4,21 @@ import { availableParallelism, cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { positiveDecimal, statePath } from './config';
 import type { Provider, Task } from './declarations';
-import { maximumLoad, overload } from './host-load';
+import { idleShare, overload } from './host-load';
 import { groupAlive, processAlive } from './process-table';
 import { cores, memory } from './timing';
 
-export function hostCapacity() {
+function configuredCpus() {
   const value = process.env.PROOF_CPUS;
-  if (value === undefined) return availableParallelism();
+  if (value === undefined) return;
   const capacity = Number(value);
   if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(capacity))
     throw new Error('PROOF_CPUS must be a positive safe integer');
   return capacity;
+}
+
+export function hostCapacity() {
+  return configuredCpus() ?? availableParallelism();
 }
 
 /** Free memory in GB less a reserve. Containers and other programs are in no task's peak, and a Linux
@@ -77,8 +81,7 @@ export type CoreUsage = {
   memory: number;
   memoryCapacity: number;
   free: number;
-  /** Why the host has no room now, whatever the claims say: they miss work that no task owns. */
-  overload?: string;
+  measuredBusy?: number;
 };
 
 const roomInMemory = (usage: CoreUsage, gb: number) =>
@@ -95,8 +98,8 @@ export function taskMemory(peak: number | null, ownContainerGb: number | null) {
 export function fits(usage: CoreUsage, price: number | null, gb: number | null) {
   return (
     usage.count === 0 ||
-    (!usage.overload &&
-      (price === null || usage.claimed + price <= usage.capacity) &&
+    ((price === null ||
+      Math.max(usage.claimed, usage.measuredBusy ?? 0) + price <= usage.capacity) &&
       (gb === null || roomInMemory(usage, gb)))
   );
 }
@@ -138,7 +141,7 @@ export class CoreBudget {
   private prices = new Map<string, number>();
   private memories = new Map<string, number>();
   private readonly memoryCapacity = hostMemory();
-  private readonly maximumLoad = maximumLoad();
+  private readonly measured = configuredCpus() === undefined;
   private readonly waitingSince = new Map<string, number>();
   private readonly waited = new Map<string, number>();
   private reportedAt: number | undefined;
@@ -249,7 +252,17 @@ export class CoreBudget {
   }
 
   placement() {
-    return { ...this.snapshot(), overload: overload(this.maximumLoad) };
+    const measuredBusy = this.busyCores();
+    return { ...this.snapshot(), measuredBusy };
+  }
+
+  private busyCores() {
+    return this.measured ? (1 - idleShare()) * this.capacity : undefined;
+  }
+
+  figures(usage: CoreUsage, onlyFull = false) {
+    if (onlyFull && !overload(1 - (usage.measuredBusy ?? 0) / usage.capacity)) return;
+    return `claimed ${usage.claimed.toFixed(1)} of ${usage.capacity} cores${usage.measuredBusy === undefined ? '' : `; measured busy ${usage.measuredBusy.toFixed(1)} on ${usage.capacity} CPUs`}`;
   }
 
   fits(id: string, usage: CoreUsage) {
@@ -287,7 +300,7 @@ export class CoreBudget {
   }
 
   overloaded() {
-    return this.priority !== 'immediate' && overload(this.maximumLoad) !== undefined;
+    return this.priority !== 'immediate' && overload(1 - (this.busyCores() ?? 0) / this.capacity);
   }
 
   owns(id: string) {
@@ -311,9 +324,9 @@ export class CoreBudget {
       let reading: { usage: CoreUsage; earlier: number; admitted: boolean };
       try {
         // Read before the ledger is locked: it can take a moment.
-        const full = overload(this.maximumLoad);
+        const measuredBusy = this.busyCores();
         reading = this.transact(() =>
-          this.reserve(id, price, full, priority, jobClass !== undefined),
+          this.reserve(id, price, measuredBusy, priority, jobClass !== undefined),
         );
       } catch (error) {
         if (!busy(error)) throw error;
@@ -345,12 +358,12 @@ export class CoreBudget {
   private reserve(
     id: string,
     price: number,
-    full: string | undefined,
+    measuredBusy: number | undefined,
     priority: RunPriority,
     posted: boolean,
   ) {
     const now = Date.now();
-    const usage = { ...this.liveUsage(), overload: full };
+    const usage = { ...this.liveUsage(), measuredBusy };
     const live: Waiter[] = [];
     for (const waiter of this.db
       .query<Waiter, []>('SELECT * FROM waiters ORDER BY sequence')
@@ -419,7 +432,7 @@ export class CoreBudget {
     if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
       const { usage, earlier } = reading;
       const state = usage
-        ? `claimed ${usage.claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}${this.shortage(usage, id)}${usage.overload ? `; ${usage.overload}` : ''}`
+        ? `${this.figures(usage)}${earlier ? `; behind ${earlier} earlier runs` : ''}${this.shortage(usage, id)}`
         : `${this.path} is locked`;
       console.log(
         `core budget: holding ${id}; price ${price.toFixed(1)} cores; ${state}${priority === 'background' ? '; behind normal work' : ''}`,

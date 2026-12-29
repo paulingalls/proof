@@ -6,7 +6,7 @@ import { fixture, stop, task, until } from './support/jobs';
 import { loaded } from './support/work';
 
 test('immediate tasks bypass full cores, overload and memory while retaining claims', async () => {
-  const host = loaded();
+  const host = loaded(undefined, 1);
   host.set(9);
   const a = fixture({ blocker: task(command('blocker')) });
   const b = fixture({ staged: task(command('staged')) });
@@ -29,19 +29,17 @@ test('immediate tasks bypass full cores, overload and memory while retaining cla
   const env = {
     ...a.env,
     ...host.env,
-    PROOF_CPUS: '1',
     PROOF_MEMORY_GB: '1',
-    PROOF_MAX_LOAD: '1.5',
   };
   const blocker = launch(a, env);
   const running: ReturnType<typeof launch>[] = [];
   try {
     await until(() => a.has('blocker'));
-    const staged = launch(b, { ...env, ...b.env }, '--staged');
+    const staged = launch(b, { ...b.env, ...env }, '--staged');
     running.push(staged);
     const explicit = launch(
       c,
-      { ...env, ...c.env },
+      { ...c.env, ...env },
       '--priority',
       'immediate',
       '--tasks',
@@ -54,7 +52,7 @@ test('immediate tasks bypass full cores, overload and memory while retaining cla
       { task: 'explicit', price: 1, memory: 2 },
       { task: 'staged', price: 1, memory: 2 },
     ]);
-    const normal = launch(d, { ...env, ...d.env }, '--staged', '--priority', 'normal');
+    const normal = launch(d, { ...d.env, ...env }, '--staged', '--priority', 'normal');
     running.push(normal);
     await until(() => normal.text().includes('core budget: holding normal'));
     expect(d.has('normal')).toBe(false);
@@ -102,9 +100,9 @@ test('immediate tasks bypass full cores, overload and memory while retaining cla
 test('an all-proven staged run samples no host load and claims nothing', async () => {
   const f = fixture({ proven: task('touch scratch/unexpected') });
   expect(f.repo.cli(['record', 'proven', '--outcome', 'green'], f.env).code).toBe(0);
-  const host = loaded();
+  const host = loaded(undefined, 1);
   host.set(9);
-  const run = launch(f, { ...f.env, ...host.env, PROOF_MAX_LOAD: '1.5' }, '--staged');
+  const run = launch(f, { ...f.env, ...host.env }, '--staged');
   try {
     const out = await run.green();
     expect(out).toContain('PROVEN proven');

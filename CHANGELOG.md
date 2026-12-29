@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Normal and background admission counts the larger of claimed cores and measured host CPU use,
+  including worker placement and provider starts. Empty ledgers still admit one task; immediate
+  runs still bypass holds. Setting `PROOF_CPUS` fixes a ledger-only budget and disables CPU
+  measurement. Load average no longer gates admission; `PROOF_MAX_LOAD` is ignored.
+  Holds and overloaded workers now report claimed cores, measured busy cores and CPU count.
+
 - An offered run whose store connection drops while it posts falls back to local work and exits
   by that work's outcome. Since 0.77.0 it could exit 1 after a green fallback.
 
