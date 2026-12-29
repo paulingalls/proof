@@ -54,7 +54,9 @@ export async function prepareWorker(worker: WorkerSetup | undefined, project: st
     const log = result.capture?.finish(green ? 'green' : 'red');
     // A stop is not a setup failure: the caller reports the signal.
     if (processes.interrupted) return;
-    if (!green || log?.error) throw new Error(`exit ${result.code}${log ? logSuffix(log) : ''}`);
+    const diagnostic = `exit ${result.code}${log ? logSuffix(log) : ''}`;
+    if (log?.error || processes.cancelled) throw new Error(diagnostic);
+    if (!green) return diagnostic;
     temporary = `${record}.${crypto.randomUUID()}.tmp`;
     writeFileSync(temporary, `${worker.identity}\n`, { flag: 'wx', mode: 0o600 });
     renameSync(temporary, record);
