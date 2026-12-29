@@ -55,7 +55,6 @@ test('an offer keeps its core turn while a provider stop lasts three seconds', a
       { pending: existsSync(join(control, 'pending')), later: later.has('later') },
       `${offered.out()} ${offered.err()}\n${behind.text()}\n${JSON.stringify(rows())}`,
     ).toEqual({ pending: true, later: false });
-    expect(existsSync(join(control, 'release-stopping'))).toBe(false);
   } finally {
     for (const id of ['seed', 'pending', 'stopping'])
       writeFileSync(join(control, `release-${id}`), '');

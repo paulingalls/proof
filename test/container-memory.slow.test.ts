@@ -86,6 +86,8 @@ test('a run waits, before its first provider, until another run’s containers h
     ).toEqual({ gb: 8 });
     writeFileSync(join(up, 'release-stop'), '');
     await until(() => !existsSync(up));
+    // Time for a wrong early release to reach the ledger.
+    await Bun.sleep(300);
     expect(
       ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
     ).toEqual({ gb: 8 });
