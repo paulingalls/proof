@@ -588,8 +588,13 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   patterns and empty selections are refused by work and lint with worker context. Setup
   output follows generator logs: retained on failure, deleted on success. Before any attempt,
   remove the previous success record because failure can leave partially changed dependencies.
-  A failing setup returns every claim, records no success or task result, runs no generated
-  declaration/provider/task code and exits 2 naming its retained log; the next start retries.
+  A failing setup leaves the listed jobs unclaimed, records no success or task result and runs
+  no generated declaration/provider/task code; disposition follows the amendment below.
+
+  **Amendment, lead, 2026-12-29:** a setup that fails, unless the worker itself is being
+  stopped, declines that commit's listed jobs in this worker process, names the commit,
+  the exit and the retained log, and the worker goes on; `--once` exits 1. Operational
+  errors still exit 2. A new worker process tries again.
 
 ### The interface
 - **R16. The CLI** follows design §4.6:

@@ -969,8 +969,12 @@ its command, ordered input patterns or selected tracked file paths, modes or byt
 from that checkout's last successful preparation. Plain patterns and `!` negations are allowed;
 projections, named sets, unmatched patterns and empty selections are refused. Keep setup outputs
 ignored so the next checkout stays clean. Success logs are deleted; failures retain combined
-output in a named log, leave jobs open and exit 2. The next start retries setup, even after
-returning to an older identity. Preparation history belongs to the checkout, not shared state.
+output in a named log. Unless the worker itself is stopping, a setup command failure declines
+that commit's listed jobs for this worker process and names the commit, exit code and log.
+The jobs stay open for another worker, and this worker goes on to other commits or waits,
+still registered. The next start retries setup, even after returning to an older identity.
+Newly posted job IDs can retry in the same process; reposting an open job reuses its ID.
+Operational errors still exit 2. Preparation history belongs to the checkout, not shared state.
 Without `worker`, install linked dependencies yourself; no setup runs.
 
 #### Moving a project onto posted jobs
@@ -1068,7 +1072,8 @@ pre-push hook, move it to the landing or merge step first; this repository's
   platform proves the task for every clone. A task whose dimension differs on the worker
   is returned with its key mismatch, not run.
 
-`--once` drains eligible work and exits 0 for green, 1 for other outcomes, or 2 for an
+`--once` drains eligible work and exits 0 for green, 1 for a setup decline or other outcomes,
+or 2 for an
 operational error. An empty queue exits at once, so post before a by-hand run.
 It waits when eligible jobs exist but the host has no room, using the ordinary
 `core budget: holding a; price 1.0 cores; claimed 1.0 of 1 cores` diagnostic.

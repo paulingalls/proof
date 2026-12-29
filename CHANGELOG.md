@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.79.14
+
+- A failed worker setup declines that commit's listed jobs locally and keeps the worker
+  available for other commits. Jobs stay open for another worker; restart to retry declined
+  IDs. The diagnostic names the commit, exit code and retained log; `work --once` exits 1
+  after a setup decline. Restart workers on this release to use the rule.
+
 ## 0.79.13
 
 - A provider restarts only after its previous stop ends. Remote demand changes keep

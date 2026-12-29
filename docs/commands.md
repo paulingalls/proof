@@ -1643,6 +1643,10 @@ found-open jobs. Each completion prints once as
 jobs are green, 1 for any red/incomplete. An empty watched set exits 0 immediately. Every
 minute it prints `waiting: unclaimed <count> [<platforms>]; ...`, grouping by exact stored
 platform list. A both-platform job counts once; claimed and completed jobs are excluded.
+A worker's local setup declines are invisible to the poster: these jobs remain unclaimed
+and `post --wait` keeps waiting. A live matching worker with room contributes no reason;
+a worker without room contributes its usual capacity reason. Read the worker's stderr for
+the setup failure and retained log path.
 Each group names live same-project workers of its kind that support any listed platform
 and are holding off, using the reason chosen on that worker's host. Parentheses contain
 one worker's reason, including its semicolons; semicolons outside parentheses separate groups:
@@ -1836,8 +1840,16 @@ with `inputs: [dependency]` copies tracked dependency bytes before a generator c
 or the worker declaration change; ignore `.prepared/` in Git.
 
 Setup uses generator logging under `logs/<project>/generators/worker-setup` in the state
-directory. Success deletes the log. Failure retains combined stdout/stderr, exits 2 naming
-the log, leaves jobs unclaimed without a result, and runs no generator, provider or task.
+directory. Success deletes the log. A setup command failure retains combined stdout/stderr
+and prints one stderr line naming the commit, exit code and log path. Unless the worker itself
+is stopping, this includes a setup child killed by a signal. The worker declines all listed
+job IDs for that commit in this process and goes on to other commits. Those jobs stay open
+and unclaimed without a result; no generator, provider or task runs for that attempt.
+Declines are local: another worker can take those jobs immediately. An idle worker stays
+registered even when it declined every job. A new worker process retries them. A newly
+posted ID for the same commit is eligible in the same process; reposting an already-open
+identity reuses its ID and does not retry setup. Operational errors, including log errors,
+still exit 2.
 The previous success record is removed before an attempt, because a failed command may have
 partially replaced dependencies. Only successful execution and log finalization publish a
 new record atomically. The next start retries, including when returning to the old identity.
@@ -1876,7 +1888,8 @@ claim can finish the job. A takeover does not count toward the worker's exit sta
 working. Other SQL and transport failures remain operational errors.
 
 `--once` exits after no job it can take remains: 0 when all outcomes are green (including
-an empty queue, only key declines or takeovers), 1 for non-green or unconfirmed outcomes, 2 for
+an empty queue, only key declines or takeovers), 1 for setup declines, non-green or
+unconfirmed outcomes, 2 for
 operational failures. An empty queue exits at once: post before `work --once` for a by-hand
 run. A room-blocked job remains eligible: `--once` waits and retries until
 there is room. Without it, work polls for more jobs. Finished jobs print
