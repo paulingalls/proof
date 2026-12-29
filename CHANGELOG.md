@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.78.0
 
 - Normal and background admission counts the larger of claimed cores and measured host CPU use,
   including worker placement and provider starts. Empty ledgers still admit one task; immediate
