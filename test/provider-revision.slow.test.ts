@@ -57,7 +57,7 @@ for (const [solo, independent] of [
     const a = fixture(
       {
         first: { ...task(command('first')), lane },
-        revised: { ...task(command('revised'), ['waiter', 'compute']), inputs: ['later'], lane },
+        revised: { ...task(command('revised'), ['compute', 'waiter']), inputs: ['later'], lane },
         ...(independent ? { independent: task(command('independent')) } : {}),
       },
       {
@@ -81,7 +81,12 @@ for (const [solo, independent] of [
       await until(() => b.has('b'));
       a.repo.write('later', 'changed');
       a.mark('release-first');
-      await until(() => a.has('zero') || first.text().includes('holding revised'));
+      await until(
+        () =>
+          a.has('zero') ||
+          first.text().includes('holding revised') ||
+          first.child.exitCode !== null,
+      );
       expect(a.has('zero'), first.text()).toBe(true);
       if (independent) await until(() => a.has('independent'));
       expect(claims(a)).toEqual([
@@ -125,10 +130,13 @@ test('a revised PROVEN waits for a start another task is making without cores or
       starter: task(command('starter'), ['p']),
       first: task(command('first')),
       other: task(command('other')),
-      revised: { ...task(command('revised'), ['p']), inputs: ['later'] },
+      revised: { ...task(command('revised'), ['own', 'p']), inputs: ['later'] },
       next: task(command('next')),
     },
-    { p: { start: `touch scratch/start-p; ${wait('ready-p')}`, 'start-cores': 3 } as never },
+    {
+      own: { start: 'touch scratch/own' },
+      p: { start: `touch scratch/start-p; ${wait('ready-p')}`, 'start-cores': 3 } as never,
+    },
     { later: 'old' },
   );
   const env = { ...a.env, PROOF_CPUS: '12' };
@@ -147,7 +155,9 @@ test('a revised PROVEN waits for a start another task is making without cores or
     a.repo.write('later', 'changed');
     a.mark('release-first');
     await until(() => run.text().includes('RUN revised: undecidable'));
-    await until(() => a.has('next'));
+    await until(() => a.has('next') || a.has('own') || run.child.exitCode !== null);
+    expect(a.has('next'), run.text()).toBe(true);
+    expect(a.has('own'), run.text()).toBe(false);
     expect(claims(a)).toEqual([
       { task: 'next', price: 1 },
       { task: 'other', price: 1 },
