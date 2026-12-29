@@ -36,6 +36,9 @@ export async function initializeJobs(query: Query) {
   await query(
     'CREATE UNIQUE INDEX IF NOT EXISTS jobs_open_key ON jobs (project, key) WHERE outcome IS NULL',
   );
+  await query(
+    "CREATE INDEX IF NOT EXISTS jobs_background_starts ON jobs (project, claimed_at) WHERE class = 'background' AND claimed_at IS NOT NULL",
+  );
 }
 
 export async function expireHistory(query: Query) {

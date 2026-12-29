@@ -899,8 +899,11 @@ Then, in the worker checkout, drain posted work:
 proof work --once
 ```
 
-Workers use each job's posted class on the accepting host. A background job yields to normal
-work there and ranks as normal ten minutes after posting. Older jobs run as normal with
+Workers use each job's posted class on the accepting host. Background jobs yield to normal
+work. Only the oldest eligible background job ranks as normal after ten minutes since the
+later of its posting and the project's last retained background start, including completed
+jobs. Its next available turn resets that wait for its siblings; background jobs still start
+as fast as room allows without normal contention. Older null-class jobs run as normal with
 unknown needs. To post background work, then drain it in the worker checkout:
 
 ```sh
@@ -908,8 +911,9 @@ proof post --priority background
 proof work --once
 ```
 
-Workers never wait in the container line: a job that does not fit stays open for other hosts.
-The ten-minute container promotion applies to waiting local runs.
+A worker waits in the container line only for the aged job, ranking as normal, that it keeps
+its host for. Any other job that does not fit stays open for other hosts. A local background run's own ten-minute waiter
+promotion is independent of posted-job starts.
 
 A running worker registers its host, project, platform, capacity (`PROOF_CPUS`), installed
 proof version and sampled host-wide claimed cores, even when idle. `proof doctor` lists this
@@ -933,12 +937,14 @@ Workers sharing a host, project and kind share one row; stopping one removes tha
 until a survivor's next tick. Ordinary and fresh registrations remain independent. Use the same
 state directory for local runs and workers to share host accounting.
 
-The worker chooses among this host's open jobs: normal before background (background
-counts as normal after ten minutes), then the oldest commit with a fitting job, otherwise
-the oldest commit. Posted needs guide placement through the host budget and container
+The worker chooses among this host's open jobs: jobs ranking as normal, including the one
+background job qualifying for promotion above, precede the remaining background jobs. Within
+that class it chooses the oldest commit with a fitting job, otherwise the oldest commit. Posted needs guide placement through the host budget and container
 capacity; each unknown dimension is unconstrained. An empty core ledger admits one oversized
-job. A job older than ten minutes takes precedence over fit, and that worker starts nothing
-newer until it has started the old job or finds it taken.
+job. Only a job ranking as normal and older than ten minutes takes precedence over fit.
+That worker starts nothing newer until the old job starts, is taken, or loses its normal
+ranking after another background start. This reserves the next turn with room, not a
+wall-clock start deadline; several hosts may each start a background job at the same time.
 
 After checkout and preparation, ordinary run admission uses current history and provider
 costs. An idle worker with no fitting listed job checks for another commit every quarter

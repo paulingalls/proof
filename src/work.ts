@@ -133,14 +133,18 @@ export async function work(args: string[]) {
     let nextChoice: ReturnType<typeof chooseJobs> | undefined;
     while (!interrupted && !draining) {
       claims.check();
-      const choice =
-        nextChoice ??
-        chooseJobs(
-          await jobs.list(project, process.platform, declined, kind),
+      if (!nextChoice) {
+        const listing = await jobs.list(project, process.platform, declined, kind);
+        nextChoice = chooseJobs(
+          listing.jobs,
+          jobPriority(listing),
           budget.placement(),
           containerSnapshot,
         );
+      }
+      const choice = nextChoice;
       nextChoice = undefined;
+      let priority = choice.priority;
       const candidates = choice.jobs;
       if (interrupted || draining) break;
       if (!candidates.length) {
@@ -211,8 +215,13 @@ export async function work(args: string[]) {
           exclusive: () => runnable.find((job) => job.id === intent)?.task,
           refresh: async (ids, reconsider) => {
             try {
-              const open = await jobs.list(project, process.platform, declined, kind);
+              const listing = await jobs.list(project, process.platform, declined, kind);
+              priority = jobPriority(listing);
+              const open = listing.jobs;
               const live = new Map(open.map((job) => [job.id, job]));
+              const retained = intent && live.get(intent);
+              const demoted = retained && priority(retained) !== 'normal' ? intent : undefined;
+              if (demoted) live.delete(demoted);
               for (const id of ids) {
                 const job = byTask.get(id);
                 const current = job && live.get(job.id);
@@ -221,7 +230,12 @@ export async function work(args: string[]) {
               if (intent && !live.has(intent)) intent = undefined;
               let yielded = false;
               if (reconsider && !intent && !interrupted && !draining) {
-                const selected = chooseJobs(open, placementBudget.placement(), containerSnapshot);
+                const selected = chooseJobs(
+                  open,
+                  priority,
+                  placementBudget.placement(),
+                  containerSnapshot,
+                );
                 if (
                   selected.jobs.length &&
                   (selected.jobs[0]?.commit !== commit ||
@@ -246,7 +260,7 @@ export async function work(args: string[]) {
           priority: (id) => {
             const job = byTask.get(id);
             if (!job) throw new Error(`missing candidate '${id}'`);
-            return jobPriority(job);
+            return priority(job);
           },
           draining: () => draining,
           claim: async (id) => {
