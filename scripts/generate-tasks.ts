@@ -18,6 +18,7 @@ const reads: Record<string, string[]> = {
   'work-setup': [clock],
   'work-recovery': [clock],
   'worker-books': [clock],
+  'silent-worker': [clock],
 };
 
 // A green on Linux counts on the Macs too, so these stay on a Mac: files with cases that
@@ -67,7 +68,7 @@ const represents: Record<string, string> = {
   'job-needs': 'job-needs offer offer-fresh',
   'jobs-schema':
     'background-runs job-needs workers previous-release work post offer stats store-round-trips job-logs',
-  jobs: 'worker-books stats run-on-platform work-fit background-runs job-needs workers previous-release work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips job-logs',
+  jobs: 'silent-worker worker-books stats run-on-platform work-fit background-runs job-needs workers previous-release work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips job-logs',
   'key-parts': 'version-key closure-manifests why unkeyed dimensions',
   key: 'generated-input version-key imports delivered generate unkeyed',
   lanes: 'lanes lane-providers',
