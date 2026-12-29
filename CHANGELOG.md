@@ -6,6 +6,10 @@
   proven: locally when it matches, otherwise through ordinary workers with no local fallback.
   `post --on` always posts. Fresh and older workers leave targeted jobs alone; results remain
   ordinary proofs reusable on every platform. Normal and background priorities are supported.
+- A red's refusal and a contested proof name the platform the red ran on beside its host:
+  `no input changed since red at <commit> on <host> (linux) <time>` and `contested: red at <commit>
+  on <host> (linux) after green`. A red stored without a platform prints the host alone. A script
+  that reads the host out of either line must allow for the added word.
 - Stored generated declarations carry a checksum, on the host and in the shared store. A damaged
   entry is refused and named; before, it could be read as different declarations.
 

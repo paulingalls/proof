@@ -87,6 +87,7 @@ for (const [red, proven] of [
     const reported = !red ? 'PROVEN a' : proven ? 'contested: red' : 'REFUSED a: no input changed';
     const planned = independent.cli(['plan'], { ...f.env, PROOF_STATE_DIR: directory() });
     expect(planned.out).toContain(reported);
+    if (red) expect(planned.out).toContain(`on ${hostname()} (${here}) `);
     const foreignPlan = launch(
       independent,
       ['plan'],

@@ -89,7 +89,7 @@ const represents: Record<string, string> = {
   sqlite: 'core-budget-lock contested',
   stats: 'stats store-round-trips',
   status: '',
-  'store-proof': 'contested replica',
+  'store-proof': 'contested replica rerun-red run-on-platform',
   'store-schema':
     'replica rerun-red stats why why-postgres store-round-trips postgres doctor job-needs',
   store: 'contested replica fresh-run stats store-list offer offer-recovery flakes why',

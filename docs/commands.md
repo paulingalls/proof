@@ -43,8 +43,13 @@ When no proof remains and the newest clean green/red result at the current key i
 `plan`, `status` and `run` print:
 
 ```text
-REFUSED check: no input changed since red at <commit> on <host> <time>
+REFUSED check: no input changed since red at <commit> on <host> (<platform>) <time>
 ```
+
+`(<platform>)` is `darwin` or `linux`, where the red ran; a contested proof names it the same way
+(`contested: red at <commit> on <host> (<platform>) after green`). To run the task there again,
+use `proof run --on <platform> --tasks <id>`. A red stored before platforms were recorded has none
+and prints the host alone.
 
 A red counts only if it ran on this host's platform or on one the task's `platforms` list here, so
 a red from trying a task on Linux does not refuse it in a checkout that keeps it on a Mac. Reds
