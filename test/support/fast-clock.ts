@@ -1,5 +1,5 @@
 // Preloaded into a spawned CLI whose test would otherwise wait out a real timer.
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 
 // Shortens one exact interval: if the product changes it, nothing matches and the test times out.
 const from = Number(process.env.FAST_CLOCK_MS);
@@ -13,6 +13,8 @@ if (steps) {
   const count = () => readFileSync(steps, 'utf8').split('\n').length;
   globalThis.setTimeout = ((run: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
     if (ms !== timeoutFrom) return timeout(run, ms, ...args);
+    // A test that reads this sees the product chose the delay, not an unmatched real timer.
+    appendFileSync(`${steps}.armed`, `${ms}\n`);
     const initial = count();
     const timer = interval(() => {
       if (count() <= initial) return;

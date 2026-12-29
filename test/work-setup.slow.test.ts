@@ -435,6 +435,7 @@ YAML
       expect(doctor.code, doctor.err).toBe(0);
       expect(doctor.out).toContain('project setup');
       expect(doctor.out).toContain('live; last seen');
+      expect(bytes(f.source, '.git/steps.armed')).toBe('600000\n');
       appendFileSync(steps, '\n');
       await waitFor(async () => (err.match(/declined commit/g) ?? []).length === 2);
       await idle();
@@ -458,6 +459,7 @@ YAML
           'setup-err',
         );
       }
+      expect(bytes(f.source, '.git/steps.armed')).toBe('600000\n'.repeat(2));
       rmSync(flag);
       appendFileSync(steps, '\n');
       await waitFor(async () => {
