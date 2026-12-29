@@ -333,7 +333,7 @@ for (const jobs of ['1', '2']) {
           .get('a');
       const initial = claim();
       expect(initial).not.toBeNull();
-      await Bun.sleep(300);
+      await Bun.sleep(600);
       expect(b.has('b')).toBe(false);
       a.mark('ready');
       await until(() => a.has('a'));

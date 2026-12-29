@@ -87,6 +87,7 @@ export class Admissions {
   async starting(index: number, claim = true) {
     const entry = this.entry(index);
     entry.startClaim = claim;
+    if (!claim) this.budget.releaseSolo();
     if (claim && !this.budget.owns(entry.id)) await this.resume(index, true);
     entry.ownsJob = this.jobs === 1 && claim;
     this.notify();
@@ -109,19 +110,30 @@ export class Admissions {
     let held = false;
     for (const [, entry] of [...this.active].sort(([a], [b]) => a - b)) {
       if (!entry.resume) continue;
+      const commandSlot = this.jobs === 1 || entry.startClaim !== true;
       if (!cancelled) {
-        if (!entry.ownsJob && entry.startClaim !== true && this.count() >= this.jobs) continue;
+        if (
+          [...this.active.values()].some(
+            (other) =>
+              other !== entry &&
+              (other.ownsJob || this.budget.owns(other.id)) &&
+              (entry.lane === 'solo' || other.lane === 'solo'),
+          )
+        )
+          continue;
+        if (commandSlot && !entry.ownsJob && this.count() >= this.jobs) continue;
         if (
           !this.budget.claim(entry.id, priority?.(entry.id), minimum(entry.id, entry.slot), {
             worker,
             solo: entry.lane === 'solo',
           })
         ) {
+          if (entry.lane === 'solo') this.budget.releaseSolo();
           held = true;
           continue;
         }
       }
-      entry.ownsJob = entry.startClaim !== true || this.jobs === 1;
+      entry.ownsJob = commandSlot;
       const resume = entry.resume;
       entry.resume = undefined;
       resume();

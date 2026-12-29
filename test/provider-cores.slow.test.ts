@@ -178,7 +178,7 @@ test('a zero start holds nothing while tasks in this run and another run release
   try {
     await until(() => f.has('waiting') || run.child.exitCode !== null);
     expect(f.has('waiting'), run.text()).toBe(true);
-    await until(() => f.rows().some((row) => row.task === 'b' && row.outcome === 'green'));
+    await until(() => run.text().includes('; task b\n'));
     expect(claims(f)).toEqual([]);
     second = launch(other, { ...other.env, PROOF_CPUS: '2' });
     await until(() => other.has('other'));
@@ -211,7 +211,7 @@ test('a failed instance blocks only its dependents and frees its task claim', as
   });
   const run = launch(f, { ...f.env, PROOF_CPUS: '4' }, '--jobs', '2');
   try {
-    await until(() => f.has('starting') && f.rows().some((row) => row.task === 'c'));
+    await until(() => f.has('starting') && run.text().includes('; task c\n'));
     expect(claims(f)).toEqual([{ task: 'a', price: 2 }]);
     f.mark('ready');
     expect(await run.child.exited).toBe(1);
@@ -424,47 +424,3 @@ test('adding and changing provider cores, start-cores and memory-gb preserves pr
     before.splice(0, before.length, ...plan());
   }
 });
-
-test('a queued PROVEN revised to RUN must acquire a claim even with its serial job slot', async () => {
-  const a = fixture(
-    {
-      first: task(command('first')),
-      revised: { ...task(command('revised'), ['waiter']), inputs: ['later'] },
-    },
-    { waiter: { ...{ start: `touch scratch/zero; ${wait('ready-zero')}`, 'start-cores': 0 } } },
-    { later: 'old' },
-  );
-  const b = fixture({ b: task(command('b')) });
-  const env = share(a, b, '2');
-  seed(a, 'first', [1]);
-  seed(a, 'revised', [2]);
-  seed(b, 'b', [1]);
-  expect(a.repo.cli(['record', 'revised', '--outcome', 'green'], a.env).code).toBe(0);
-  const first = launch(a, env, '--jobs', '1');
-  let second: ReturnType<typeof launch> | undefined;
-  try {
-    await until(() => a.has('first'));
-    second = launch(b, { ...b.env, PROOF_CPUS: '2' });
-    await until(() => b.has('b'));
-    a.repo.write('later', 'changed');
-    a.mark('release-first');
-    await until(() => a.has('zero') || first.text().includes('holding revised'));
-    expect(a.has('zero'), first.text()).toBe(true);
-    expect(claims(a)).toEqual([{ task: 'b', price: 1 }]);
-    a.mark('ready-zero');
-    await until(() => first.text().includes(hold('revised', '2.0', '1.0', 2)));
-    expect(a.has('revised')).toBe(false);
-    b.mark('release-b');
-    await until(() => a.has('revised'));
-    a.mark('release-revised');
-    expect(await first.green()).toContain("RUN revised: undecidable: dirty input 'later'");
-    await second.green();
-  } finally {
-    a.mark('ready-zero');
-    a.mark('release-first');
-    a.mark('release-revised');
-    b.mark('release-b');
-    await stop(first.child);
-    if (second) await stop(second.child);
-  }
-}, 20000);

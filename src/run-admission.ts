@@ -210,33 +210,25 @@ export async function dispatch({
             ),
         );
         const normal = eligible.filter(({ id }) => source?.priority?.(id) !== 'background');
+        const occupied = [...active.values()].filter(
+          (entry) => entry.startClaim !== false || entry.lane !== 'solo',
+        );
         const choose = (candidates: Candidate[]) =>
-          admission(
-            candidates,
-            [...active.values()].filter(
-              (entry) => entry.startClaim !== false || entry.lane !== 'solo',
-            ),
-            jobs,
-            lanes,
-            prices,
-            longest,
-            excluded,
-            overloaded,
-          );
+          admission(candidates, occupied, jobs, lanes, prices, longest, excluded, overloaded);
         const preferred = choose(normal);
-        const candidate = preferred < 0 ? eligible[choose(eligible)] : normal[preferred];
-        if (!candidate) break;
-        const next = pending.indexOf(candidate);
-        const needs = view().tasks.get(candidate.id)?.needs ?? [];
-        const allocation = zero.get(candidate.id) ?? lanes.allocate(candidate.lane);
+        const entry = preferred < 0 ? eligible[choose(eligible)] : normal[preferred];
+        if (!entry) break;
+        const next = pending.indexOf(entry);
+        const needs = view().tasks.get(entry.id)?.needs ?? [];
+        const allocation = zero.get(entry.id) ?? lanes.allocate(entry.lane);
         let dispatched = false;
         try {
-          if (allocation.exhausted && candidate.lane && !lanes.exhausted(candidate.lane)) {
-            excluded.add(candidate.id);
+          if (allocation.exhausted && entry.lane && !lanes.exhausted(entry.lane)) {
+            excluded.add(entry.id);
             continue;
           }
-          const minimum = startRoom(candidate.id, allocation);
-          const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
+          const minimum = startRoom(entry.id, allocation);
+          const proven = preview.get(entry.id)?.startsWith('PROVEN ');
           if (
             !proven &&
             !processes.cancelled &&
@@ -251,7 +243,7 @@ export async function dispatch({
                   )),
             )
           ) {
-            excluded.add(candidate.id);
+            excluded.add(entry.id);
             continue;
           }
           const waiting =
@@ -264,8 +256,8 @@ export async function dispatch({
                 !providers.attemptedInstance(name, allocation.slot),
             );
           if (waiting) {
-            if (candidate.lane === 'solo') budget.releaseSolo();
-            zero.set(candidate.id, allocation);
+            if (entry.lane === 'solo') budget.releaseSolo();
+            zero.set(entry.id, allocation);
             const provider = view().providers.get(waiting);
             if (!provider) throw new Error(`unknown provider '${waiting}'`);
             const start = startProvider(waiting, provider, allocation.slot)
@@ -275,30 +267,30 @@ export async function dispatch({
                 notify();
               });
             starts.add(start);
-            excluded.add(candidate.id);
+            excluded.add(entry.id);
             continue;
           }
           if (!proven && !processes.cancelled) {
-            const room = budget.claim(candidate.id, source?.priority?.(candidate.id), minimum, {
+            const room = budget.claim(entry.id, source?.priority?.(entry.id), minimum, {
               worker: source?.worker,
-              solo: candidate.lane === 'solo',
+              solo: entry.lane === 'solo',
             });
             const memoryRefused =
               room &&
               !containers.admit(
-                candidate.id,
+                entry.id,
                 {
                   waiting: pending
                     .map(({ id }) => id)
                     .filter((id) => preview.get(id)?.startsWith('RUN ')),
                   active: [...active.values()].map(({ id }) => id),
                 },
-                source?.priority?.(candidate.id),
-                exclusive === candidate.id,
+                source?.priority?.(entry.id),
+                exclusive === entry.id,
               );
             if (!room || memoryRefused) {
               gated = true;
-              excluded.add(candidate.id);
+              excluded.add(entry.id);
               // Memory kept for jobs that cannot start would hold up the run they wait for.
               if (source?.worker && !active.size && containers.holding && memoryRefused) {
                 for (const { id } of pending.splice(0)) dropped(id);
@@ -307,7 +299,6 @@ export async function dispatch({
               continue;
             }
           }
-          const entry = candidate;
           let rerunReason: string | undefined;
           if (source && !processes.cancelled) {
             const claim = await source.claim(entry.id);
@@ -330,7 +321,7 @@ export async function dispatch({
             if (claim.state === 'claimed') rerunReason = claim.rerunReason;
           }
           pending.splice(next, 1);
-          zero.delete(candidate.id);
+          zero.delete(entry.id);
           if (!proven) containers.started(entry.id);
           if (
             !proven &&
@@ -344,12 +335,12 @@ export async function dispatch({
             );
             shortestReported = true;
           }
-          const done = execute(entry.index, entry.id, entry.lane, rerunReason, allocation).finally(
-            () => {
+          const done = Promise.resolve()
+            .then(() => execute(entry.index, entry.id, entry.lane, rerunReason, allocation))
+            .finally(() => {
               active.delete(entry.index);
               notify();
-            },
-          );
+            });
           active.set(entry.index, {
             id: entry.id,
             lane: entry.lane,
@@ -360,11 +351,10 @@ export async function dispatch({
           dispatched = true;
         } finally {
           if (!dispatched) {
-            budget.release(candidate.id);
+            budget.release(entry.id);
             if (!active.size) budget.releaseSolo();
           }
-          if (!dispatched && !zero.has(candidate.id))
-            lanes.release(candidate.lane, allocation.slot);
+          if (!dispatched && !zero.has(entry.id)) lanes.release(entry.lane, allocation.slot);
         }
       }
     } catch (error) {
