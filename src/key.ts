@@ -78,14 +78,13 @@ export function select(
   const whole = new Set<string>();
   const traces: { label: string; paths: Set<string> }[] = [];
   const absent = new Set<string>();
-  const walk = () => [false, true].map((types) => walker(view, types, manifests, whole));
-  let walkers = walk();
+  const walkers = [false, true].map((types) => walker(view, types, manifests, whole));
   const removed = new Map<string, { negation: string; trace: string }>();
   let reason: string | undefined;
   for (const pattern of task.inputs) {
     if (typeof pattern !== 'string') {
       if ('imports-of' in pattern) {
-        const follow = walkers[pattern.types ? 1 : 0] as (typeof walkers)[number];
+        const { follow } = walkers[pattern.types ? 1 : 0] as (typeof walkers)[number];
         const found = follow(pattern['imports-of'], pattern['python-path']);
         traces.push({ label: `imports-of '${pattern['imports-of']}'`, paths: found.paths });
         for (const path of found.paths) {
@@ -119,7 +118,6 @@ export function select(
     const positive = negative ? pattern.slice(1) : pattern;
     const glob = new Bun.Glob(positive);
     let matched = false;
-    let removal = false;
     for (const path of [
       ...matching(tree, positive),
       // A tree path that matches is already in matching's list; an import may name one outside it.
@@ -132,7 +130,8 @@ export function select(
       matched = true;
       if (negative) {
         if (paths.delete(path)) {
-          removal = true;
+          // A later entry may reach it again, but only by walking anew what led here.
+          for (const { reached } of walkers) if (reached.has(path)) reached.clear();
           const trace = traces.find((trace) => trace.paths.has(path));
           if (trace) removed.set(path, { negation: pattern, trace: trace.label });
         }
@@ -142,8 +141,6 @@ export function select(
         if (path.endsWith('package.json')) whole.add(path);
       }
     }
-    // What a negation removed, a later entry may reach again.
-    if (removal) walkers = walk();
     if (!matched) {
       const absence = !negative && literalDirectory(pattern) === pattern ? 'missing' : 'unmatched';
       reason ??= `${absence} input '${pattern}'`;
