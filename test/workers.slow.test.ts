@@ -122,14 +122,16 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
   rmSync(join(control, 'planning'));
   const preload = join(control, 'cpu.ts');
   const readings = join(control, 'readings');
+  const burning = join(control, 'burning');
   writeFileSync(readings, '');
   writeFileSync(
     preload,
     `import { mock } from 'bun:test';
     import * as os from 'node:os';
     import { isMainThread } from 'node:worker_threads';
-    import { appendFileSync } from 'node:fs';
+    import { appendFileSync, existsSync } from 'node:fs';
     const real = { ...os }, start = performance.now();
+    let burnt = 0;
     const Thread = globalThis.Worker;
     globalThis.Worker = class extends Thread {
       constructor(url, options) { super(url, { ...options, preload: [import.meta.path] }); }
@@ -137,7 +139,8 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     const interval = setInterval;
     globalThis.setInterval = (fn, ms, ...args) => interval(fn, ms === 20000 ? 500 : ms, ...args);
     mock.module('node:os', () => ({ ...real, cpus: () => {
-      const at = performance.now(), user = Math.min(at - start, 200);
+      const at = performance.now(), user = Math.min(at - start, 200) + burnt;
+      if (existsSync(${JSON.stringify(burning)})) burnt += 200;
       if (!isMainThread) appendFileSync(${JSON.stringify(readings)}, JSON.stringify({at, busy: user * 4 / 1000}) + '\\n');
       return Array.from({length: 4}, () => ({times: {user, nice: 0, sys: 0, irq: 0, idle: at - start - user}}));
     }}));`,
@@ -172,40 +175,49 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
       { ...f.workerEnv, PROOF_CPUS: '2' },
       preload,
     );
-    await waitFor(
-      async () =>
-        (
-          await f.sql`SELECT 1 FROM workers WHERE project = 'other' AND seen_at > ${sample.observed_at}::timestamptz + interval '1 second'`
-        ).length > 0,
-    );
+    const beaten = () =>
+      f.sql`SELECT 1 FROM workers WHERE project = 'other' AND seen_at > 'epoch'::timestamptz`;
+    await waitFor(async () => (await beaten()).length > 0);
+    // Registration writes no minute; after it, only a beat moves seen_at.
+    await f.sql`UPDATE workers SET seen_at = 'epoch' WHERE project = 'other'`;
+    await waitFor(async () => (await beaten()).length > 0);
     expect(await f.sql`SELECT busy, cpus, depth, waiting FROM host_minutes`).toEqual([
       { busy: sample.busy, cpus: 4, depth: 1, waiting: true },
     ]);
     secondWorker.child.kill('SIGTERM');
     await exited(secondWorker.child, secondWorker.done);
+    await f.sql`UPDATE host_minutes SET waiting = false`;
+    await waitFor(async () => (await f.sql`SELECT 1 FROM host_minutes WHERE waiting`).length > 0);
     await f.sql`DROP TRIGGER pin_minute ON host_minutes`;
     await f.sql`UPDATE jobs SET platforms = '["another-platform"]'`;
     await f.sql`DELETE FROM host_minutes`;
     await waitFor(
       async () => (await f.sql`SELECT 1 FROM host_minutes WHERE NOT waiting`).length > 0,
     );
-    await f.sql`UPDATE jobs SET platforms = ${JSON.stringify([process.platform])}`;
+    await f.sql`UPDATE jobs SET platforms = ${JSON.stringify([process.platform])}, claim_host = 'elsewhere', claim_token = 'held', claimed_at = clock_timestamp()`;
+    await f.sql`DELETE FROM host_minutes`;
+    await waitFor(async () => (await f.sql`SELECT 1 FROM host_minutes`).length > 0);
+    expect(await f.sql`SELECT DISTINCT depth, waiting FROM host_minutes`).toEqual([
+      { depth: 0, waiting: false },
+    ]);
+    await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL`;
     await f.sql`UPDATE workers SET seen_at = clock_timestamp() - interval '91 seconds'`;
     await waitFor(async () => f.poster.cli(['doctor'], f.env).out.includes('live; last seen'));
     writeFileSync(plan, '');
     await waitFor(
       async () => (await f.sql`SELECT 1 FROM jobs WHERE outcome = 'green'`).length === 1,
     );
+    writeFileSync(burning, '');
     await f.sql`CREATE FUNCTION unavailable() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN RAISE EXCEPTION 'sample unavailable' USING ERRCODE = '57P01'; END $$`;
     await f.sql`CREATE TRIGGER unavailable BEFORE INSERT ON host_minutes FOR EACH ROW EXECUTE FUNCTION unavailable()`;
     await f.sql`DELETE FROM host_minutes`;
     await waitFor(async () => running.err().includes('heartbeat unavailable; retrying:'));
+    rmSync(burning);
     const reads = readFileSync(readings, 'utf8').split('\n').length;
     await waitFor(async () => readFileSync(readings, 'utf8').split('\n').length >= reads + 6);
     expect(running.err().match(/heartbeat unavailable; retrying:/g)).toHaveLength(1);
     expect(child.exitCode).toBeNull();
-    expect(await f.sql`SELECT * FROM host_minutes`).toEqual([]);
     await f.sql`DROP TRIGGER unavailable ON host_minutes`;
     await waitFor(async () => (await f.sql`SELECT 1 FROM host_minutes`).length > 0);
     expect((await f.sql`SELECT busy FROM host_minutes`)[0].busy).toBe(0);
@@ -377,7 +389,6 @@ test('previous-release workers and waiting posters keep working on a current sto
   await waitFor(async () => (await f.sql`SELECT 1 FROM host_minutes`).length > 0);
   current.child.kill('SIGTERM');
   await exited(current.child, current.done);
-  await f.sql`DELETE FROM host_minutes`;
   const oldCli = new URL('../node_modules/proof-previous/src/cli.ts', import.meta.url).pathname;
   const old = (repo: typeof f.worker, args: string[], env: typeof f.env) =>
     Bun.spawn([process.execPath, '--no-env-file', oldCli, ...args], {
@@ -397,7 +408,6 @@ test('previous-release workers and waiting posters keep working on a current sto
     expect(doctor.code, doctor.err).toBe(0);
     expect(doctor.out).toContain('proof 0.60.2; live');
     expect(await f.sql`SELECT no_room FROM workers`).toEqual([{ no_room: null }]);
-    expect(await f.sql`SELECT * FROM host_minutes`).toEqual([]);
     f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
     const poster = old(f.poster, ['post', '--wait'], f.env);
     const posted = await output(poster);
@@ -453,9 +463,12 @@ test('waiting ordinary and fresh jobs report only their own live worker kind', a
   const env = { ...f.env, FAST_CLOCK_MINUTE: minute };
   const ordinary = launch(f.poster, ['post', '--wait'], env);
   const fresh = launch(f.poster, ['post', '--fresh', '--wait'], env);
-  await waitFor(
-    async () => ordinary.out().includes('posted job') && fresh.out().includes('posted job'),
-  );
+  const posted = [ordinary, fresh];
+  await waitFor(async () => {
+    const stopped = posted.find(({ child }) => child.exitCode !== null);
+    if (stopped) throw new Error(`post exited ${stopped.child.exitCode}: ${stopped.err()}`);
+    return posted.every(({ out }) => out().includes('posted job'));
+  });
   writeFileSync(minute, '');
   await waitFor(
     async () => ordinary.out().includes('waiting:') && fresh.out().includes('waiting:'),

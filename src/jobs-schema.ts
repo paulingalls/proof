@@ -14,7 +14,7 @@ export async function initializeJobs(query: Query) {
   await query(`CREATE TABLE IF NOT EXISTS host_minutes (
     host TEXT NOT NULL, minute TIMESTAMPTZ NOT NULL, busy DOUBLE PRECISION NOT NULL,
     cpus INTEGER NOT NULL, depth INTEGER NOT NULL, waiting BOOLEAN NOT NULL,
-    observed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY (host, minute)
+    observed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY (minute, host)
   )`);
   await query(`CREATE TABLE IF NOT EXISTS jobs (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
