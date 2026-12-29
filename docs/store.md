@@ -405,9 +405,10 @@ retaining the timestamp, expiry reason and job row. There is no local copy or ba
 The registry has nullable `price DOUBLE PRECISION`, `class TEXT`,
 `expected_seconds DOUBLE PRECISION`, `peak_gb DOUBLE PRECISION`,
 `task_container_gb DOUBLE PRECISION` and `container_gb DOUBLE PRECISION`; nothing is backfilled.
-Post and offer compute needs once from committed declarations and all-time shared history:
+Post and offer compute needs once from committed declarations and shared history:
 price is the ordinary core-budget price including needed providers; expected seconds is the
-median of timed greens; peak GB is the recent measured process peak alone; task container GB is
+median of the last ten timed greens by finish time (all when fewer), across keys and hosts,
+including dirty results; peak GB is the recent measured process peak alone; task container GB is
 the task's own `container-gb`; container GB is the task's own plus one instance of each needed
 provider's declaration. Missing measurements or declarations remain NULL. The accepting host
 judges a job by what it would claim for it: the peak, plus the task's own containers only on

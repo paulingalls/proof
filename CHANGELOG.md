@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.79.8
+
+- Task durations use the median of the last ten timed greens by finish time, or all when fewer,
+  so stats, skip savings, plan estimates, admission and posted jobs follow changed tasks.
+  `stats --since` still leaves this duration window unchanged.
+
 ## 0.79.7
 
 - An idle worker gives back retained provider container memory when its selected job cannot
