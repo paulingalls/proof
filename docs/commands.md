@@ -286,7 +286,7 @@ claims keep their separate process-liveness rules below. Ordering holds among v0
 runs only; v0.45.0 runs ignore the queue.
 
 A task starts when no earlier run is waiting and its price fits beside the larger of
-claimed cores and measured busy cores, within capacity. A task larger than capacity starts when there are no claims and no earlier
+claimed cores and (measured busy cores plus claims younger than ten seconds), within capacity. A task larger than capacity starts when there are no claims and no earlier
 waiters, and runs alone.
 Jobs and lanes remain upper bounds. PROVEN tasks claim nothing.
 A provider's `start-cores` claims CPU while it starts, through the same admission rule;
@@ -299,7 +299,11 @@ in the task's detached group has exited.
 
 Measured busy cores are `(1 - idle share) × CPU count`, sampled over the existing rolling
 ten-second window (a quarter second on the first reading or after a gap). Claims cover work
-that has not started yet; measured use includes work outside proof. Taking the larger can
+that has not started yet; measured use includes work outside proof. Claims younger than that
+window are added to measured busy cores before comparing with total claims, covering bursts
+before their CPU use appears. Double counting for those ten seconds is accepted. Older binaries
+write claims without a time; those read as old until the workers upgrade. A task that takes
+more than ten seconds to begin using CPU outlives its stamp. Taking the larger can
 under-count when claimed tasks use less than their price while outside work is heavy.
 No per-claim CPU attribution is attempted.
 An empty ledger admits one task whatever the measurement. Immediate tasks bypass admission

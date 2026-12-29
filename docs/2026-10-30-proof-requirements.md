@@ -454,7 +454,12 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   **Amendment, Paul, 2026-12-28 — measured CPU budget:** approved with "yes, card the budget
   change and start it tonight". This supersedes the load gate in the one-load-rule amendment.
   Normal and background tasks fit beside the larger of the ledger's claimed cores and measured
-  busy cores (one minus idle share over the existing ten-second window, times host CPU count).
+  busy cores (one minus idle share over the existing ten-second window, times host CPU count)
+  plus the cores of claims younger than that window. This covers the recorded burst before
+  new tasks appear in the measurement; ten seconds of double counting is accepted. Claim
+  times default to zero for older binaries, so the burst remains among older workers until
+  they upgrade. Tasks taking more than ten seconds to begin using CPU outlive their stamps;
+  the window is not widened without a measurement.
   An empty ledger admits one task whatever the measurement; immediate tasks still bypass holds
   and retain claims. Memory, waiter order and classes stay unchanged. Provider `start-cores`
   and worker job choice use the same fit. There is no five-minute worker bypass.

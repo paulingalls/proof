@@ -1,10 +1,10 @@
 import { Database, SQLiteError } from 'bun:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { availableParallelism, cpus, totalmem } from 'node:os';
+import { availableParallelism, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { positiveDecimal, statePath } from './config';
 import type { Provider, Task } from './declarations';
-import { idleShare, overload } from './host-load';
+import { cpuWindowMs, idleShare, overload } from './host-load';
 import { groupAlive, processAlive } from './process-table';
 import { cores, memory } from './timing';
 
@@ -32,13 +32,6 @@ function freeMemory() {
   };
   const meminfo = readFileSync('/proc/meminfo', 'utf8');
   return (kilobytes('MemAvailable') - kilobytes('MemTotal') / 16) / 2 ** 20;
-}
-
-/** CPU seconds this host has spent on any work since it booted. */
-export function hostBusySeconds() {
-  let busy = 0;
-  for (const { times } of cpus()) busy += times.user + times.nice + times.sys + times.irq;
-  return busy / 1000;
 }
 
 /** The rest is for the system and for containers, whose memory no task's peak includes. */
@@ -82,6 +75,7 @@ export type CoreUsage = {
   memoryCapacity: number;
   free: number;
   measuredBusy?: number;
+  youngClaimed: number;
 };
 
 const roomInMemory = (usage: CoreUsage, gb: number) =>
@@ -99,7 +93,12 @@ export function fits(usage: CoreUsage, price: number | null, gb: number | null) 
   return (
     usage.count === 0 ||
     ((price === null ||
-      Math.max(usage.claimed, usage.measuredBusy ?? 0) + price <= usage.capacity) &&
+      Math.max(
+        usage.claimed,
+        usage.measuredBusy === undefined ? 0 : usage.measuredBusy + usage.youngClaimed,
+      ) +
+        price <=
+        usage.capacity) &&
       (gb === null || roomInMemory(usage, gb)))
   );
 }
@@ -111,6 +110,7 @@ type Claim = {
   pgid: number | null;
   price: number;
   memory: number;
+  claimed_at: number;
 };
 
 type Waiter = { run: string; owner: number; requested: number };
@@ -172,13 +172,18 @@ export class CoreBudget {
         );
         CREATE TABLE IF NOT EXISTS solos (run TEXT PRIMARY KEY, owner INTEGER NOT NULL)`),
       );
-      const known = this.db
-        .query("SELECT 1 FROM pragma_table_info('claims') WHERE name = 'memory'")
-        .get();
-      if (!known)
-        this.write('adding memory', () =>
-          this.db.exec('ALTER TABLE claims ADD COLUMN memory REAL NOT NULL DEFAULT 0'),
-        );
+      this.write('adding claim columns', () => {
+        for (const [name, type] of [
+          ['memory', 'REAL'],
+          ['claimed_at', 'INTEGER'],
+        ] as const) {
+          const known = this.db
+            .query("SELECT 1 FROM pragma_table_info('claims') WHERE name = ?")
+            .get(name);
+          if (!known)
+            this.db.exec(`ALTER TABLE claims ADD COLUMN ${name} ${type} NOT NULL DEFAULT 0`);
+        }
+      });
     } catch (error) {
       this.db.close();
       throw error;
@@ -209,17 +214,20 @@ export class CoreBudget {
     let count = 0;
     let claimed = 0;
     let memory = 0;
+    let youngClaimed = 0;
+    const now = Date.now();
     for (const claim of this.db.query<Claim, []>('SELECT * FROM claims').all()) {
       if (!processAlive(claim.owner) && (claim.pgid === null || !groupAlive(claim.pgid))) {
         this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(claim.run, claim.task);
       } else {
         count++;
         claimed += claim.price;
+        if (now - claim.claimed_at < cpuWindowMs) youngClaimed += claim.price;
         memory += claim.memory;
       }
     }
     const { capacity, memoryCapacity } = this;
-    return { count, claimed, capacity, memory, memoryCapacity, free: freeMemory() };
+    return { count, claimed, youngClaimed, capacity, memory, memoryCapacity, free: freeMemory() };
   }
 
   private transact<T>(work: () => T) {
@@ -351,8 +359,10 @@ export class CoreBudget {
 
   private insertClaim(id: string, price: number) {
     this.db
-      .query('INSERT INTO claims (run, task, owner, price, memory) VALUES (?, ?, ?, ?, ?)')
-      .run(this.run, id, process.pid, price, this.memoryOf(id));
+      .query(
+        'INSERT INTO claims (run, task, owner, price, memory, claimed_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(this.run, id, process.pid, price, this.memoryOf(id), Date.now());
   }
 
   private reserve(

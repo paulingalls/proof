@@ -1,5 +1,7 @@
 import { cpus } from 'node:os';
 
+export const cpuWindowMs = 10_000;
+
 let samples: { at: number; idle: number; total: number }[] = [];
 
 function sample() {
@@ -12,7 +14,7 @@ function sample() {
 }
 
 export function idleShare() {
-  samples = samples.filter(({ at }) => performance.now() - at < 10_000);
+  samples = samples.filter(({ at }) => performance.now() - at < cpuWindowMs);
   if (!samples.length) samples.push(sample());
   const first = samples[0] as (typeof samples)[number];
   const short = 250 - (performance.now() - first.at);
@@ -24,4 +26,11 @@ export function idleShare() {
 
 export function overload(idle: number) {
   return idle < 0.1;
+}
+
+/** CPU seconds this host has spent on any work since it booted. */
+export function hostBusySeconds() {
+  let busy = 0;
+  for (const { times } of cpus()) busy += times.user + times.nice + times.sys + times.irq;
+  return busy / 1000;
 }

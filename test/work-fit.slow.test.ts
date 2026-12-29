@@ -48,7 +48,7 @@ async function pair(
   const newer = f.poster.commit({ input: 'new' });
   expect(f.post('--tasks', 'small').code).toBe(0);
   const host = options.measured ? loaded(undefined, 4) : undefined;
-  host?.set(0, 0, 0.25);
+  host?.set(0, 0, 0.3);
   const env = {
     ...f.workerEnv,
     PROOF_CPUS: '4',

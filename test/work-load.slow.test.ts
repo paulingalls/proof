@@ -99,13 +99,12 @@ test('young claims cover a four-process burst before CPU measurement catches up'
   const started = () => ids.filter((id) => existsSync(join(host.control, id))).length;
   await waitFor(
     async () =>
-      runs.filter((run) => run.out().includes('core budget: holding')).length === 2 ||
+      (started() === 2 &&
+        runs.filter((run) => run.out().includes('core budget: holding')).length === 2) ||
       started() === 4,
   );
   expect(started()).toBe(2);
   host.set(0, 11, 0.375);
-  await waitFor(async () => started() === 3);
-  host.set(0, 22, 0.375);
   await waitFor(async () => started() === 4);
   writeFileSync(join(host.control, 'release-all'), '');
   for (const run of runs) expect((await run.done).code).toBe(0);

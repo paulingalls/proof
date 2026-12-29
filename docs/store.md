@@ -520,7 +520,7 @@ null means no overloaded-host diagnostic. The heartbeat's CoreBudget measures CP
 under 10% idle publishes claimed cores, measured busy cores and CPU count. A refresh clears
 the reason when idle recovers. Explicit `PROOF_CPUS` disables measurement and this reason.
 The initial row has no reason until the first heartbeat. The text is diagnostic: placement
-and reservation use the shared max-of-claimed-and-measured fit rule, not the registered text.
+and reservation use the shared max-of-claimed-and-(measured-plus-young-claims) fit rule, not the registered text.
 Work upserts immediately and on the existing 20-second renewal tick, including while idle.
 Capacity and claimed cores come from the host's pruned CoreBudget snapshot. The version comes
 from the installed proof package, not the consumer checkout. `seen_at` uses `clock_timestamp()`;

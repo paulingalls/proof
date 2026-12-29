@@ -7,6 +7,8 @@
   runs still bypass holds. Setting `PROOF_CPUS` fixes a ledger-only budget and disables CPU
   measurement. Load average no longer gates admission; `PROOF_MAX_LOAD` is ignored.
   Holds and overloaded workers now report claimed cores, measured busy cores and CPU count.
+  Claims younger than ten seconds are added to measured use to cover startup bursts. Claims
+  from older binaries read as old, so the burst remains among older workers until they upgrade.
 
 ## 0.77.1
 
