@@ -14,15 +14,13 @@ export function filePatterns(value: unknown, context: string): string[] {
 }
 
 export function resolveUnkeyed(
-  value: unknown,
-  superOnly: unknown,
+  patterns: string[],
+  superPatterns: string[],
   tasks: Map<string, Task>,
   tree: RefTree,
   working: boolean,
 ) {
   const context = `ref '${tree.ref}' proof.yaml`;
-  const patterns = filePatterns(value, `${context} unkeyed`);
-  const superPatterns = filePatterns(superOnly, `${context} super-only`);
   const entries = [
     ...patterns,
     ...superPatterns,

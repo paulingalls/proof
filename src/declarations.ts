@@ -203,8 +203,8 @@ export function declarations(tree: RefTree, working = false) {
   const tasks = new Map<string, Task>();
   const contexts = new Map<string, string>();
   const requested = new Map<string, string[]>();
-  const unkeyed: unknown[] = [];
-  const superOnly: unknown[] = [];
+  const unkeyed: string[] = [];
+  const superOnly: string[] = [];
   const delivered: string[] = [];
   const exemptions = new Map<string, { reason: string; context: string }>();
   // A generated file repeats each path in hundreds of tasks, and YAML makes every one a new string.
