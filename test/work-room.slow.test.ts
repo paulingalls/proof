@@ -137,7 +137,7 @@ test('once waits for host room, reports it once, and claims after an ordinary ru
   }
 });
 
-test('an empty ledger takes one oversized job and leaves the next open', async () => {
+test('an idle host below start-cores claims one job; the next waits for that provider start', async () => {
   const control = directory();
   const f = await setup(
     postgres,

@@ -259,8 +259,8 @@ export class CoreBudget {
     return `claimed ${usage.claimed.toFixed(1)} of ${usage.capacity} cores${usage.measuredBusy === undefined ? '' : `; measured busy ${usage.measuredBusy.toFixed(1)} on ${usage.capacity} CPUs${usage.youngClaimed ? `; young claims ${usage.youngClaimed.toFixed(1)}` : ''}`}`;
   }
 
-  fits(id: string, usage: CoreUsage) {
-    return fits(usage, this.prices.get(id) ?? 1, this.memoryOf(id));
+  fits(id: string, usage: CoreUsage, minimum = 0) {
+    return fits(usage, Math.max(this.prices.get(id) ?? 1, minimum), this.memoryOf(id));
   }
 
   pass() {

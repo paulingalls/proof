@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Postgres, waitFor } from './support/postgres';
-import { directory, gated, launch, setup, task } from './support/work';
+import { directory, gated, launch, loaded, setup, task } from './support/work';
 
 const postgres = new Postgres();
 beforeAll(async () => {
@@ -12,7 +12,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await postgres.close();
 });
-async function fixture(offer: boolean, warm: boolean, lane?: string) {
+async function fixture(offer: boolean, warm: boolean, lane?: string, extra = {}) {
   const control = directory();
   const has = (id: string) => existsSync(join(control, id));
   const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
@@ -20,9 +20,9 @@ async function fixture(offer: boolean, warm: boolean, lane?: string) {
     postgres,
     {
       ...(warm ? { warm: task(gated(control, 'warm'), { needs: ['p'], lane: 'lane' }) } : {}),
-      a: task(gated(control, 'a'), { needs: ['p'], lane: 'lane' }),
+      a: task(gated(control, 'a'), { needs: ['p'], lane: 'lane', ...extra }),
       ...(warm ? { b: task(gated(control, 'b'), { needs: ['p'], lane: 'lane' }) } : {}),
-      sibling: task(`touch '${control}/sibling'`),
+      ...(warm ? {} : { sibling: task(`echo hit >> '${control}/sibling'`) }),
       local: task(gated(control, 'local'), { platforms: undefined }),
     },
     {
@@ -43,7 +43,7 @@ async function fixture(offer: boolean, warm: boolean, lane?: string) {
   const env = { ...f.workerEnv, PROOF_CPUS: warm ? '3' : '4' };
   if (!offer) expect(f.post().code).toBe(0);
   const runs: ReturnType<typeof launch>[] = [];
-  const start = (offered = offer, other = false) => {
+  const start = (offered = offer, other = false, more = {}) => {
     const run = launch(
       offered ? f.poster : f.worker,
       offered
@@ -53,10 +53,10 @@ async function fixture(offer: boolean, warm: boolean, lane?: string) {
             '--jobs',
             '4',
             '--tasks',
-            ...(warm ? ['warm', 'a', 'b', 'sibling'] : ['a', 'sibling']),
+            ...(warm ? ['warm', 'a', 'b'] : ['a', 'sibling']),
           ]
         : ['work', '--once'],
-      other ? { ...env, PROOF_STATE_DIR: directory() } : env,
+      { ...env, ...(other ? { PROOF_STATE_DIR: directory() } : {}), ...more },
     );
     runs.push(run);
     return run;
@@ -119,25 +119,31 @@ for (const lane of [undefined, 'lane']) {
     const worker = f.start();
     await f.wait(async () => f.has('p'));
     const blocker = f.blocker();
-    await f.wait(async () => blocker.out().includes('holding local'));
+    await f.wait(
+      async () =>
+        blocker.out().includes('holding local') && (!lane || worker.out().includes('holding a')),
+    );
+    // While slot 0 starts, `a` is refused at any price: only a later refusal shows the slot rule.
+    let seen = worker.out().length;
     f.release('p');
     await f.wait(
       async () =>
         f.has('local') &&
         f.has('warm') &&
-        (worker.out().includes('holding a') ||
+        (/holding a; price 3\.0 cores; claimed [012]\./.test(worker.out().slice(seen)) ||
           (await f.rows()).some((r) => r.task === 'a' && r.claim_token !== null)),
     );
     if (lane) {
       expect((await f.rows()).find((r) => r.task === 'a')?.claim_token).toBeNull();
       expect(readFileSync(join(f.control, 'p'), 'utf8')).toBe('hit\n');
     }
+    seen = worker.out().length;
     if (lane) f.release('warm');
     await f.wait(
       async () =>
         f.has('a') &&
         (!lane ||
-          worker.out().includes('holding b') ||
+          worker.out().slice(seen).includes('holding b') ||
           (await f.rows()).some((r) => r.task === 'b' && r.claim_token !== null)),
     );
     expect((await f.rows()).find((r) => r.task === 'b')?.claim_token).toBeNull();
@@ -151,3 +157,36 @@ for (const lane of [undefined, 'lane']) {
     expect((await blocker.done).code).toBe(0);
   });
 }
+test('an overloaded host asks for start room before it reserves container memory', async () => {
+  const f = await fixture(false, false, undefined, { 'container-gb': 1 });
+  const load = loaded(undefined, 4);
+  load.set(9);
+  const blocker = f.blocker();
+  await f.wait(async () => f.has('local'));
+  const worker = f.start(false, false, { ...load.env, PROOF_CONTAINER_GB: '10' });
+  await f.wait(async () => worker.out().includes('holding a'));
+  expect(worker.out()).toContain('holding a; price 3.0 cores');
+  load.set(0, 0, 1);
+  f.release('local');
+  await f.wait(async () => f.has('a'));
+  f.release('a');
+  expect((await worker.done).code).toBe(0);
+  expect((await blocker.done).code).toBe(0);
+});
+test('a worker held only by start room takes another commit that fits', async () => {
+  const f = await fixture(false, false);
+  const blocker = f.blocker();
+  await f.wait(async () => f.has('local'));
+  const worker = f.start();
+  await f.wait(async () => f.has('sibling') && worker.out().includes('holding a'));
+  f.poster.commit({ input: 'new' });
+  expect(f.post('--tasks', 'sibling').code).toBe(0);
+  await f.wait(async () => readFileSync(join(f.control, 'sibling'), 'utf8') === 'hit\nhit\n');
+  expect((await f.rows()).find((r) => r.task === 'a')?.claim_token).toBeNull();
+  expect(f.has('p')).toBe(false);
+  f.release('local');
+  await f.wait(async () => f.has('a'));
+  f.release('a');
+  expect((await worker.done).code).toBe(0);
+  expect((await blocker.done).code).toBe(0);
+});

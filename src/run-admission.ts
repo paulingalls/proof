@@ -86,6 +86,16 @@ export async function dispatch({
 }) {
   const { active, jobs, notify } = admissions;
   const jobCount = () => admissions.count();
+  const sharing = (id: string) => source?.worker || source?.posted?.(id);
+  /** The start room a shared job needs before it is claimed: held, no other host could take it. */
+  const startRoom = (id: string, { slot, exhausted }: ReturnType<Lanes['allocate']>) => {
+    if (!sharing(id) || exhausted) return 0;
+    const needs = view().tasks.get(id)?.needs ?? [];
+    return startPrice(
+      needs.filter((name) => !providers.attemptedInstance(name, slot)),
+      view().providers,
+    );
+  };
   let starting: Promise<void> | undefined;
   const watched = new Map<string, Candidate>();
   let soloReportedAt = -Infinity;
@@ -146,7 +156,11 @@ export async function dispatch({
         if (idle && !source.exclusive?.()) {
           const usage = budget.placement();
           const containerRoom = containers.fitting(pending.map(({ id }) => id));
-          reconsider = !pending.some(({ id }) => budget.fits(id, usage) && containerRoom.has(id));
+          reconsider = !pending.some(({ id, lane }) => {
+            const allocation = lanes.allocate(lane);
+            lanes.release(lane, allocation.slot);
+            return budget.fits(id, usage, startRoom(id, allocation)) && containerRoom.has(id);
+          });
         }
         const current = await source.refresh(
           pending.map(({ id }) => id),
@@ -205,18 +219,12 @@ export async function dispatch({
             : pending.indexOf(normal[preferred] as Candidate);
         if (next < 0) break;
         const candidate = pending[next] as (typeof pending)[number];
-        const shared = source?.worker || source?.posted?.(candidate.id);
+        const shared = sharing(candidate.id);
         const needs = view().tasks.get(candidate.id)?.needs ?? [];
         const allocation = lanes.allocate(candidate.lane);
         let dispatched = false;
         try {
-          const minimum =
-            shared && !allocation.exhausted
-              ? startPrice(
-                  needs.filter((name) => !providers.attemptedInstance(name, allocation.slot)),
-                  view().providers,
-                )
-              : 0;
+          const minimum = startRoom(candidate.id, allocation);
           const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
           if (!proven && !processes.cancelled) {
             const soloElsewhere = source?.worker === true && budget.soloElsewhere();
