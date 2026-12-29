@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `proof host` refuses to start while another host on the machine answers. A second one used to
+  take the control file and remove it on exit, leaving the first unreachable by `--drain`,
+  `--stop` and `--start`.
 - A `proof.yaml` that still declares `carry` on a task is now refused as an unknown field, naming
   the task and the field; 0.72.0 accepted and ignored it. Take the field out.
 

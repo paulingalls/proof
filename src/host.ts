@@ -2,7 +2,7 @@ import { accessSync, constants, readFileSync, realpathSync, statSync } from 'nod
 import { isAbsolute, join } from 'node:path';
 import pkg from '../package.json';
 import { configPath } from './config';
-import { ask, type HostAction, listen } from './host-control';
+import { ask, type HostAction, listen, refuseSecondHost } from './host-control';
 import { refuseDuplicateKeys } from './yaml-keys';
 
 export const hostUsage = 'usage: proof host [--drain | --stop | --start [<worker>...]]';
@@ -168,6 +168,7 @@ export async function host(args: string[]) {
     return 0;
   }
   const entries = workers();
+  await refuseSecondHost();
   let interrupted = 0;
   let leaving = false;
   const live = new Set<ReturnType<typeof Bun.spawn>>();

@@ -25,6 +25,7 @@ export function listen(act: (action: HostAction, names: string[]) => Promise<str
     idleTimeout: 0,
     async fetch(request) {
       if (request.headers.get('authorization') !== token) return new Response('', { status: 403 });
+      if (request.method === 'GET') return new Response('');
       const { action, names } = (await request.json()) as { action: HostAction; names: string[] };
       try {
         return new Response(await act(action, names));
@@ -41,6 +42,20 @@ export function listen(act: (action: HostAction, names: string[]) => Promise<str
     if (address()?.token === token) rmSync(file(), { force: true });
     await server.stop();
   };
+}
+
+/** A second host would take the control file, and remove it when it stops. */
+export async function refuseSecondHost() {
+  const host = address();
+  const answer =
+    host &&
+    (await fetch(`http://127.0.0.1:${host.port}`, {
+      headers: { authorization: host.token },
+    }).catch(() => undefined));
+  if (answer?.ok)
+    throw new Error(
+      `a proof host is already running here (${file()}); use proof host --drain, --stop or --start`,
+    );
 }
 
 export async function ask(action: HostAction, names: string[]) {
