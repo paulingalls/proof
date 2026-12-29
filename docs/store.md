@@ -86,8 +86,7 @@ older client recorded it. Only the unchanged-red refusal reads it.
 
 Executed tasks also store nullable `results.peak_gb DOUBLE PRECISION`, the largest memory their
 processes held at once, and `results.held_seconds DOUBLE PRECISION` in Postgres
-and the local replica: wall time from the first refused core claim to admission, summed
-over reacquisitions after provider waits. Jobs and lanes before the first refusal and
+and the local replica: wall time from the first refused core claim to admission. Jobs and lanes before the first refusal and
 provider starts are excluded. Time after refusal still counts while a cheaper task in
 the same run holds the job slot. Overlapping tasks each count their wait, so sums are
 task time, not elapsed time. Never held is 0; NULL means unmeasured (older clients,
@@ -411,8 +410,9 @@ median of the last ten timed greens by finish time (all when fewer), across keys
 including dirty results; peak GB is the recent measured process peak alone; task container GB is
 the task's own `container-gb`; container GB is the task's own plus one instance of each needed
 provider's declaration. Missing measurements or declarations remain NULL. The accepting host
-judges a job by what it would claim for it: the peak, plus the task's own containers only on
-Linux, where they take the host's memory. A worker older than `task_container_gb` reads the peak
+judges a job by the peak against process memory and `container_gb` against the container ledger
+on every platform. `task_container_gb` is still written for workers older than this release, which
+add it to process memory on Linux. A worker older than `task_container_gb` reads the peak
 alone, and a job posted before it carries its own containers inside `peak_gb`. Providers without a container declaration
 add no reservation. Class accepts `normal` or `background`; current post and offer always supply it, defaulting
 to normal. A normal repost promotes only an unclaimed background row in one guarded update;

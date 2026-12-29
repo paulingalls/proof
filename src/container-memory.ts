@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
+import { totalmem } from 'node:os';
 import { join } from 'node:path';
 import { positiveDecimal, statePath } from './config';
 import { backgroundPromotionMs, type RunPriority } from './core-budget';
@@ -18,11 +19,10 @@ type Row = {
 
 type BackgroundRow = Omit<Row, 'held'> & { asked: number };
 
-/** On Linux containers use the host's own memory, which the core budget already watches. */
 export function containerLimit() {
   const set = positiveDecimal('PROOF_CONTAINER_GB');
   if (set !== undefined) return set;
-  if (process.platform === 'linux') return Number.POSITIVE_INFINITY;
+  if (process.platform === 'linux') return (totalmem() / 2 ** 30) * (3 / 8);
   const result = Bun.spawnSync(['docker', 'info', '--format', '{{.MemTotal}}'], {
     timeout: 10_000,
     stderr: 'pipe',
@@ -86,7 +86,6 @@ export function containerSnapshot(exclude?: string): ContainerSnapshot | undefin
     unavailableUntil = performance.now() + 60_000;
     return undefined;
   }
-  if (limit === Number.POSITIVE_INFINITY) return { limit, used: 0 };
   if (!existsSync(join(statePath(), 'container-memory.db'))) return { limit, used: 0 };
   using db = openLedger();
   return db
@@ -198,7 +197,6 @@ export class ContainerMemory {
         return false;
       }
     }
-    if (this.limit === Number.POSITIVE_INFINITY) return true;
     const before = { providers: new Map(this.providers), largest: this.largest };
     if (this.worker) this.include([...others.active, id]);
     else if (!this.reserved) this.include([...others.waiting, ...others.active, id]);

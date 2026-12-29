@@ -7,6 +7,9 @@ if (!out) throw new Error('PROOF_DECLARATIONS is unset: run through proof');
 // Files a test reads without importing them.
 const clock = 'test/support/fast-clock.ts';
 const reads: Record<string, string[]> = {
+  'provider-limits': [clock],
+  'provider-records': [clock],
+  timeout: [clock],
   doctor: ['docs/store.md'],
   post: [clock],
   workers: [clock],
@@ -26,7 +29,8 @@ const bothPlatforms = ['jobs', 'linux-unreaped', 'orphan', 'task-cores', 'task-m
 // them for any edit. test-fast, lint and typecheck still rerun for every file, and the fresh run
 // executes everything. Keep only relationships the command calls below cannot show here.
 const represents: Record<string, string> = {
-  admission: 'overload-order admission task-cores work-room job-needs',
+  admission:
+    'overload-order admission task-cores work-room job-needs provider-wait provider-cores host-core-budget build-wait start-room previous-release jobs provider-revision',
   'blob-pool': 'sandbox-pool sandbox-memory',
   check: 'declarations',
   cli: 'sets jobs',
@@ -35,10 +39,11 @@ const represents: Record<string, string> = {
   'host-load': 'work-load workers previous-release',
   'host-usage': 'workers previous-release stats',
   'core-budget':
-    'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
+    'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs provider-wait build-wait previous-release work-load jobs provider-revision',
   'host-room':
     'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
-  declarations: 'container-memory declarations generate lanes providers sets unkeyed',
+  declarations:
+    'provider-limits provider-cores container-memory declarations generate lanes providers sets unkeyed jobs provider-revision',
   dimensions: 'dimensions',
   doctor: '',
   flags: 'stats sets',
@@ -72,23 +77,23 @@ const represents: Record<string, string> = {
   post: 'run-on-platform job-needs workers previous-release work-load job-logs rerun-red offer offer-recovery store-round-trips',
   postgres: 'postgres doctor replica silent-store silent-worker',
   'process-signal': 'orphan interrupt host-workers',
-  'process-table-linux': 'linux linux-unreaped task-memory',
+  'process-table-linux': 'linux-unreaped task-memory',
   'process-table': 'task-memory orphan reap',
   'provider-inputs': 'providers build-wait',
   'provider-records': 'provider-records',
   providers:
-    'providers provider-records provider-wait provider-logs provider-env provider-times lane-providers build-wait offer offer-recovery',
+    'provider-limits providers provider-records provider-wait provider-logs provider-env provider-times lane-providers build-wait offer offer-recovery provider-cores host-core-budget start-room previous-release jobs provider-revision',
   python: 'python-imports',
   record: '',
   'run-admission':
-    'start-room overload-order work-fit immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-recovery',
+    'start-room overload-order work-fit immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-recovery host-core-budget build-wait previous-release jobs provider-revision',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options':
     'run-on-platform background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
-  'run-process': 'interrupt jobs-interrupt orphan reap task-memory timeout',
+  'run-process': 'provider-limits interrupt jobs-interrupt orphan reap task-memory timeout',
   'run-task':
-    'start-room run-on-platform contested delivered job-logs rerun-red fresh-run provider-wait strict-inputs offer offer-recovery',
-  run: 'provider-wait offer-stop start-room run-on-platform job-needs work-room background-runs immediate-runs contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips',
+    'start-room run-on-platform contested delivered job-logs rerun-red fresh-run provider-wait strict-inputs offer offer-recovery provider-cores host-core-budget build-wait previous-release jobs provider-revision',
+  run: 'provider-limits provider-wait offer-stop start-room run-on-platform job-needs work-room background-runs immediate-runs contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips provider-cores build-wait previous-release provider-revision',
   sandbox: 'sandbox sandbox-cleanup sandbox-pool workspace-sandbox symlinked-links delivered',
   scan: 'imports import-types',
   scratch: 'provider-records reap sandbox-cleanup',
@@ -100,7 +105,7 @@ const represents: Record<string, string> = {
     'replica rerun-red stats why why-postgres store-round-trips postgres doctor job-needs workers previous-release',
   store: 'contested replica fresh-run stats store-list offer offer-recovery flakes why',
   'task-prices':
-    'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs offer offer-fresh',
+    'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs offer offer-fresh provider-wait build-wait previous-release jobs provider-revision',
   'task-memory': 'task-memory',
   'task-options': 'run-on-platform container-memory declarations jobs',
   timing: 'provider-times provider-cores task-cores work-room',
@@ -124,6 +129,8 @@ for (const file of new Bun.Glob('src/**').scanSync('.')) {
 const tasks: Record<string, unknown> = {};
 for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()) {
   const name = file.slice('test/'.length, -'.slow.test.ts'.length);
+  // Local runs do not enforce platforms; test-linux owns this suite's execution.
+  if (name === 'linux') continue;
   const text = await Bun.file(file).text();
   const sources = new Set(keyed.get(name) ?? []);
   for (const call of text.matchAll(/\b(?:cli|spawnCli)\s*\(\s*\[\s*['"]([^'"]+)['"]/g)) {

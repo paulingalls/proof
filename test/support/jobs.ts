@@ -144,9 +144,13 @@ export function preloaded(f: ReturnType<typeof fixture>, source: string, args = 
     ],
     { cwd: f.repo.path, env: f.repo.cliEnv(f.env), stdout: 'pipe', stderr: 'pipe' },
   );
-  const output = Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ]);
-  return { child, output };
+  const texts = ['', ''];
+  const collect = async (stream: ReadableStream<Uint8Array>, index: number) => {
+    const decoder = new TextDecoder();
+    for await (const chunk of stream) texts[index] += decoder.decode(chunk, { stream: true });
+    texts[index] += decoder.decode();
+    return texts[index] ?? '';
+  };
+  const output = Promise.all([collect(child.stdout, 0), collect(child.stderr, 1)]);
+  return { child, output, text: () => texts.join('\n') };
 }

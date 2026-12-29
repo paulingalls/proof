@@ -9,8 +9,9 @@ export type JobNeeds = {
   price?: number;
   class?: 'normal' | 'background';
   expected_seconds?: number | null;
-  /** The measured peak and its providers' `memory-gb`: each accepting host adds the task's containers. */
+  /** The measured peak and its providers' `memory-gb`. */
   peak_gb?: number | null;
+  /** Kept for older workers, which add this to process memory on Linux. */
   task_container_gb?: number | null;
   container_gb?: number | null;
 };

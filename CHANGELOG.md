@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.80.0
+
+- A task that must start a provider now claims once, before the start: the larger of its own cores
+  and the highest `start-cores` among the providers it must start. When the last start ends the
+  claim falls to the task's own cores. It no longer gives its cores back and queues again.
+  While a task waits, for room or for a start another task is making, it holds nothing.
+- `start-cores: 0` is new, for a start that only waits, such as one that takes a turn on a phone.
+  Proof starts it before the task claims anything. It cannot be combined with `container-gb`.
+  **Add it to any provider whose start waits for another run**: without it, that wait now holds
+  the task's cores.
+- A provider's start is killed after 45 minutes, and its stop after five. `start-timeout: <seconds>`
+  on the provider changes the start's limit. Time a start spends waiting inside its command counts.
+- A start that no task here needs any more, because another host took the job, is ended at once and
+  its provider stopped. Before, its stop could run first and leave behind what the start then took.
+- A task's `timeout` and `max-gb` still apply after the run is interrupted.
+- On Linux, declared containers are now reserved in the container ledger, as on a Mac, within three
+  eighths of the host's memory (6 GB on 16). `PROOF_CONTAINER_GB` still overrides it. A task's own
+  `container-gb` no longer adds to its process memory there.
+- Older versions refuse a `proof.yaml` that uses `start-cores: 0` or `start-timeout`: move every
+  clone and worker of a project to 0.80.0 before adding them.
+- On a Linux host, versions before 0.80.0 do not count containers without `PROOF_CONTAINER_GB`.
+  Until every project there is on 0.80.0, their containers are missing from the limit.
+
 ## 0.79.21
 
 - Nothing changes for projects. proof's own test databases, and their volumes, are removed by the

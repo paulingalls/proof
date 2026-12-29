@@ -172,16 +172,15 @@ is joined. An ordinary job never stands in for a fresh one.
 
 `proof run` defaults to `os.availableParallelism()` concurrent tasks on this machine.
 `proof run --jobs 2` overrides that limit to two; resource lane limits still apply within it.
-Above one job, a local task without a shared job claim waits for unlaned providers before
-admission to its lane, leaving the lane slot free for other tasks. These admission-triggered starts run one at a time, and wait for
-any unlaned provider start already in progress. A provider starts only once the task that needs it
-has room by the admission rules below. Shared jobs wait unclaimed for provider start room; the start itself then claims only its provider's `start-cores`, if declared.
-A task starting a laned provider retains its lane slot and releases its job slot while waiting;
-unlaned tasks also release their job slot during startup. When ready, an admitted task
-reacquires a job slot before running its command.
-Reacquisition reserves the full task price, including needed providers, again through the
-shared budget. At most N task commands run concurrently with `--jobs N`. A `solo` task remains exclusive during startup.
-`--jobs 1` preserves serial execution and live output.
+A task takes its lane slot and one core claim before starting providers. The claim covers the
+larger of the task price and the highest `start-cores` it must start, through the last start's
+end, then shrinks to the task price in place. Above one job, startup releases only its job slot;
+the task retains its lane slot, core claim and solo role. Before its command it waits only for
+this run's command capacity. A dependent of the same starting instance stays unclaimed.
+Independent starts can overlap. At most N task commands run concurrently with `--jobs N`.
+`--jobs 1` preserves serial execution and live output. An explicit `start-cores: 0` starts before
+task admission, holds no job slot, core or memory claim, solo turn or store claim, and retains
+only its run-local lane allocation. Other tasks can run while it waits.
 `--jobs` accepts a positive safe integer. The mode (`--fresh`, `--staged`, `--since <ref>` or `--on <platform>`),
 `--strict-inputs`, `--jobs N` and `--set <name>` may appear in any order.
 `--tasks <id> ...` consumes the remaining task IDs and must come last;
@@ -247,26 +246,25 @@ plus the declared `cores` of every provider it needs, each added once. Provider 
 is optional and accepts positive finite numbers, including fractions. A provider shared by
 tasks running at once declares each task's share. Without `cores`, its added cost is zero.
 A provider whose start costs more than its running, such as a phone simulator that boots at eight
-cores and then idles near one, may also declare `start-cores`, a positive finite number. While its
-start command runs, the run claims `start-cores` and the provider's `memory-gb` for each instance,
-under the name `provider '<name>'`; the start waits for that room by the same rules and priority as
-a task, and gives it back when the command ends. The task then claims its own price. A provider
-already up claims nothing more. Without `start-cores` a start claims nothing. A posted job's price
-is the larger of its task's price and its providers' highest `start-cores`, on every host.
-Before a worker or an offering run claims a shared job, the host must fit the larger of its
-running price and the highest `start-cores` among providers it would start. Otherwise the job
-stays unclaimed for another host, and this run keeps trying. A ready instance counts only in
-an available lane slot the job can take; an instance busy in another slot cannot be reused.
-An empty host still takes one oversized job. This check records the running price, without
-reserving startup cores across the store claim: provider startup then acquires its own claim,
-so a later change in host use can still hold that start. Local runs without a shared job
-claim keep their existing startup behavior.
+cores and then idles near one, may also declare `start-cores`, a nonnegative finite number.
+The task claims the larger of its own price and the highest `start-cores` among providers it
+must start, before starting any of them. It keeps that same ledger row through all starts,
+then shrinks its price to the task price until the task ends. Startup does not rejoin the host's
+line. Memory is the task's recorded peak plus all needed providers' `memory-gb`, throughout.
+Without `start-cores`, startup retains the task's running claim. Explicit `start-cores: 0`
+declares a start that only waits: proof starts it before claiming anything for the task.
+Its lane allocation stays reserved within this run. It cannot declare `container-gb`.
+For mixed needs, zero starts finish before the task claims room for the other starts.
+A start that waits without this declaration keeps its claim until it ends or reaches its limit.
+A posted job's price is the larger of its task's price and its providers' highest `start-cores`,
+on every host. Before a worker or offering run claims a shared job, it takes the actual host
+claim at the startup price. A job that cannot fit stays unclaimed for another host. Once claimed,
+it never waits for host room again. A ready instance avoids the startup floor only in an available
+lane slot the task can take. An empty host still takes one oversized task.
 A start line ends `; cores <n.n>, host <n.n>`: the average cores of the start command's own
 processes, and of everything on the host meanwhile. A simulator runs outside the command's
 processes and shows only in the host figure, which also counts everything else running then. Compare
 starts with the host's use just before them, over several starts, to choose `start-cores`.
-While a start waits, its run starts no other task except one whose providers are all up or that is already proven, so that
-its own small tasks do not take each core as it frees.
 These costs are read at run entry with history. They never enter proof keys, except when
 a task selects the declaration's changed bytes (for example, `proof.yaml`) as input.
 Capacity is `PROOF_CPUS` (a positive safe integer in decimal notation, without leading
@@ -283,11 +281,14 @@ finite number, never in a key) adds to that peak once, as `cores` adds to the pr
 `; needs <n> GB with <m> of <M> GB claimed`. A task needing more than that runs alone.
 On Linux the peak must also fit in what the kernel reports available, less a sixteenth of the
 host's memory, so containers and other programs count; the hold then ends ` and <f> GB free`.
-There a task's own `container-gb` adds to its claim, because its recorded peak leaves containers out.
+Declared containers reserve memory separately from process claims on every platform: three eighths
+of host memory on Linux, three quarters of Docker's memory on a Mac, or `PROOF_CONTAINER_GB`.
+A shared provider reserves once per instance, and its share returns after its stop command ends.
+A task's own `container-gb` is reserved once in that same container ledger.
 An invalid value exits 2 before work starts, even with an empty selection.
 
 A refused run joins its priority line in arrival order. Retries refresh liveness, not order; each
-successful task admission, including provider reacquisition, gives up that place. A later
+successful task admission gives up that place. A later
 refusal joins the back. Earlier live waiters block other runs even when a later task would
 fit: free cores accumulate for the oldest waiter. Within that run, a cheaper eligible task
 may consume its turn; a held `solo` task still blocks non-solo work. A waiter lapses when
@@ -299,13 +300,10 @@ A task starts when no earlier run is waiting and its price fits beside the large
 claimed cores and (measured busy cores plus claims younger than ten seconds), within capacity. A task larger than capacity starts when there are no claims and no earlier
 waiters, and runs alone.
 Jobs and lanes remain upper bounds. PROVEN tasks claim nothing.
-A provider's `start-cores` claims CPU while it starts, through the same admission rule;
-without that declaration the start claims no CPU. Stop and idle time are uncounted.
-During a task claim, its price includes declared provider costs, including for detached or
-Docker resources. Provider waits release task claims; the final RUN reacquires one before
-preparing or executing work.
-Claims last through task cleanup. If a run dies, its claim remains until every process
-in the task's detached group has exited.
+A task's startup claim follows the same admission rule and includes its providers' memory.
+The claim shrinks after its last required start; command-slot waits retain it. Container
+reservations are separate and cover Docker resources. Stop and idle time are uncounted. Claims last through task cleanup.
+If a run dies, its claim remains until every process in the task's detached group has exited.
 
 Measured busy cores are `(1 - idle share) × CPU count`, sampled over the existing rolling
 ten-second window (a quarter second on the first reading or after a gap). Claims cover work
@@ -339,7 +337,7 @@ core budget: holding a; price 5.0 cores; claimed 1.0 of 16 cores; measured busy 
 ```
 
 When earlier waiters block admission it appends `; behind <n> earlier runs`. A persistent hold repeats about once a minute with
-current claimed cores. A successful task admission, including reacquisition, resets
+current claimed cores. A successful task admission resets
 reporting; provider starts and PROVEN skips do not.
 
 Each pass over the waiting tasks reads the ledger once and asks again only for a task that
@@ -349,8 +347,7 @@ retries a locked ledger for about a minute, then fails the run by file and opera
 admission uses that same bounded write retry, fails loudly if it cannot record the claim,
 and prints no budget holding line.
 
-A task's held time is wall time from its first refused core claim to admission, summed
-over reacquisitions after provider waits. Jobs and lanes before the first refusal and
+A task's held time is wall time from its first refused core claim to admission. Jobs and lanes before the first refusal and
 provider starts are excluded. After refusal, time counts even while a cheaper task of
 the same run holds the job slot. Simultaneously held tasks each count their own wait;
 sums are task time, not elapsed time. Positive waiting appends `; held <n.n>s` immediately
@@ -568,11 +565,24 @@ Providers without `lane` start once; laned providers start once per used slot. D
 await their instance’s readiness, and teardown waits for all running and pending users. Starts use the same capture and display rules, with `--- provider-<name>`
 blocks above one job. After every task summary and provider teardown, a failed-start block
 prints each provider's distinct blocked-task count, followed by each failed instance's exit
-code, absolute retained log path and last 20 log lines. An environment-channel problem
-replaces the exit code when exports are rejected or the channel cannot be created.
+code, absolute retained log path and last 20 log lines. A start-limit or environment-channel problem
+replaces the exit code when the limit expires, exports are rejected or the channel cannot be created.
 Provider-blocked `incomplete` lines name the failed providers, including allocated slots.
 Counts include exhausted-lane dependents needing that provider, even keyless tasks, and
 exclude PROVEN and unselected tasks. Each task counts once per provider across failed slots.
+
+A provider start has a 2,700-second (45-minute) limit from spawn, including waiting within
+the command for another run's resource. An admission wait before spawn consumes none of it.
+Optional provider `start-timeout: 120` replaces the default with 120 seconds; positive finite
+numbers, including fractions, are accepted. Invalid values refuse the declaration naming the
+provider. Changing it preserves task keys unless selected declaration bytes change.
+At expiry, proof kills and drains the whole process group, then runs the stop command.
+Dependents record incomplete; their lines name the provider and limit. The failed-start block
+retains the same limit and log. A start still running when no task here needs it any more, because
+another host took the job, is killed the same way and is no failure. Every stop has a 300-second (five-minute) limit, both live and
+recovered. Expiry kills and drains its group and reports stop failed. Live failure ends the run
+with exit 1, preserving task proofs and removing the record; recovery failure retains its
+record for the next entry and continues this run's tasks without retrying within this entry.
 
 Each provider start and each configured stop command prints a timing line to stdout
 when it finishes, in every `--jobs` mode, before the final summary:
@@ -710,10 +720,9 @@ declared order.
 using a limit other than a positive safe integer is a declaration error (exit 2).
 
 Only RUN tasks take slots: each receives the lowest free nonretired index, starting at 0,
-in `PROOF_LANE_SLOT`, even without a provider. Above one job, unlaned providers settle
-before a laned task takes its slot; admission-triggered starts run one at a time. A task
-starting a laned provider keeps its slot while waiting. With `--jobs 1`, all providers start
-after task admission as usual. The slot is released when the task ends.
+in `PROOF_LANE_SLOT`, even without a provider. A task keeps its slot through all provider starts
+and releases it when the task ends. An explicit zero start also retains this run-local allocation
+while waiting before task admission. Independent starts need no global serialization.
 PROVEN tasks take none. Unlaned and `solo` tasks receive no slot, even if the caller set it.
 A laned provider starts at most once per slot used; sequential tasks reuse its instance.
 Every instance stops together when no unfinished task needs the provider. A dependent must
@@ -769,8 +778,8 @@ and sandbox construction consume none of the budget. Expiry immediately sends SI
 the whole task process group, including children that ignore SIGTERM; traps do not run.
 The group drains before sandbox cleanup and slot release. The task records red with its
 measured elapsed seconds, retains its log, and makes `run` exit 1. Siblings and queued tasks
-continue. An interrupt already in progress takes precedence: its handler can finish beyond
-the budget and the task records incomplete with exit 129/130/143. Timers are cleared on completion.
+continue. After an interrupt, the budget still kills a command that outlives it; the task
+records incomplete with exit 129/130/143. Timers are cleared on completion.
 `timeout` does not enter keys, except that editing a selected declaration file changes its
 input bytes as usual.
 
@@ -784,8 +793,8 @@ swapped out: resident size alone falls as memory runs short, when a cap matters 
 no subprocess. It sums process-group members and descendants and retains
 live tracked PIDs even after group changes or reparenting. Exceeding the cap takes the same
 SIGKILL, drain and marker cleanup path as timeout. The task records red, siblings continue,
-and the result says `; killed at 1 GB cap; peak <n.n> GB`. An interrupt already in progress
-wins and records incomplete. Sampling failure aborts and drains active work, then exits 2
+and the result says `; killed at 1 GB cap; peak <n.n> GB`. After an interrupt the cap still kills a command that exceeds it,
+while the task records incomplete. Sampling failure aborts and drains active work, then exits 2
 with a task-memory sampler diagnostic, also kept in each aborted task's incomplete line and log.
 On Linux, a process whose stat reports process group `-1` is already exiting: proof skips it,
 as it skips a process that disappears during the read. Other malformed stat lines still fail
@@ -831,7 +840,8 @@ parent is a hangup with the same behavior. A detached caller must keep a parent 
 Ten seconds after a hangup, even one following SIGINT or SIGTERM, remaining active groups are
 killed. Provider teardown still runs;
 a stop command begun after that escalation is killed by 60 seconds after the hangup at the
-latest. SIGINT and SIGTERM retain their existing behavior without an automatic deadline.
+latest. SIGINT and SIGTERM impose no additional deadline; declared task budgets and provider
+command limits still apply.
 Interrupted tasks record incomplete. After printing the preview, an ordinary run stops with
 exit 2 naming every missing or dangling link and its tasks, before starting any task or provider.
 This check covers RUN tasks with no `needs`; providers may create links for their dependents.
@@ -1192,7 +1202,7 @@ Task rows with positive waiting in the selected window append
 measured runs. NULL measurements do not count in n. A never-held task has no suffix.
 When any selected task has a measurement, one total line, `held <total>s in <k> of <n> runs`,
 appears before `generate` and `saved`, including a zero total.
-Held time uses the refusal-to-admission definition above, including reacquisitions;
+Held time uses the refusal-to-admission definition above, excluding provider startup;
 it excludes jobs and lanes before the first refusal and provider starts, and includes
 time after refusal while a cheaper task holds the same run's job slot. Overlapping
 waits sum as task time, not elapsed time. Waiting changes no execution seconds, prices,
@@ -1766,7 +1776,7 @@ admits one oversized task; oversized container demand clamps to the existing lim
 for exclusive capacity. Published `no_room` is diagnostic only. See the
 [posted needs definition](store.md#shared-job-registry) for the stored memory figures and accepting-host calculation.
 After preparation each task checks room for its running price and the highest `start-cores`
-it would trigger, records the running price, then atomically claims its own job under the
+it would trigger, records that larger price and its solo turn in one ledger transaction, then claims its own job under the
 project lock. A ready provider avoids the startup threshold only in an available slot the
 job can take. Offering runs apply the same check to their own shared claims. Capacity uses `PROOF_CPUS` or the
 ordinary host default; posted estimates never size the actual reservation.

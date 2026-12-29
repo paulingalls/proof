@@ -172,6 +172,10 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   build and the web export. They start only when some RUN task needs them. A task's key holds the task's own
   inputs, never a provider's whole input set. A stack gate's inputs include a coarse named set `$stack` (the
   backend source it exercises). Environment values do not enter keys.
+  - **Amendment, Paul, 2026-12-29:** provider commands have limits: 45 minutes to start,
+    five minutes to stop, and a declared `start-timeout` override for a start. The start limit
+    includes waiting within the command and never enters task keys. Paul agreed ("yes, I agree
+    with all those recommendations") to the lead's recommended limits; the wording here is the lead's.
   - **Amendment, Paul, 2026-12-27:** `stop` may run in a later proof process than
     `start`, may run after a start that did not finish, and must succeed when there is
     nothing left to stop. Before an attempted start, proof records any stop locally,
@@ -188,14 +192,28 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     are unchanged. `cores` never enters keys; R3 still keys selected declaration bytes.
   - **Amendment, Paul, 2026-12-28:** a provider may also declare `start-cores`, claimed with its
     `memory-gb` by each instance only while its start command runs, under the ordinary admission
-    rules. This replaces "its start ... uncounted" above for providers that declare it. A posted
+    rules (the claim itself is replaced by the 2026-12-29 amendment below). This replaces
+    "its start ... uncounted" above for providers that declare it. A posted
     job's price is at least that figure. It never enters keys. Paul: "yes, split start and run for
     phones. may be useful for other things too where there is a big startup cost".
+  - **Amendment, Paul, 2026-12-29:** a task claims everything it needs at once, when it starts: the
+    larger of its own price and the highest `start-cores` among the providers it must start. When the
+    last start ends the claim falls to the task's own price, and it is kept until the task ends. While
+    a task waits, for room or for a start another task is making, it holds nothing. Paul agreed ("yes,
+    I agree with all those recommendations") to the lead's recommendation; the wording here is the
+    lead's, and so are the rules that follow from it, in `docs/commands.md`.
+    Not built yet: container memory, which a run still reserves by the 2026-12-28 rule below.
   - **Amendment, Paul, 2026-12-28:** a provider or a task may declare `container-gb`, a positive finite
     number: the peak memory of its containers. Where Docker runs in a VM, a run reserves its containers'
     total before starting the first, within three quarters of Docker's memory, in order of arrival; a
     larger run runs alone. `container-gb` never enters keys. Paul asked for it to work accurately, and
     for a first version the same night, corrected afterwards from recorded use.
+  - **Amendment, Paul, 2026-12-29:** Linux uses the same container reservation ledger, with a
+    default limit of three eighths of the host's memory (6 GB on 16). This supersedes the VM-only
+    reservation rule above and the Linux task-container process charge in the 2026-12-28 placement
+    amendment below. `PROOF_CONTAINER_GB` still overrides the limit. Shared providers reserve once
+    per instance, through the end of stop; task containers reserve once in this ledger. The current
+    free-memory check remains separate. The Mac container and process-memory limits are unchanged.
   - **Amendment, Paul, 2026-12-28:** a provider may declare `memory-gb` beside `cores`: the memory it uses
     outside its tasks' process trees, as a simulator or emulator does. Each task that needs it adds it to
     its recorded peak, once per provider, in its claim and its posted job. It never enters keys. Paul:
@@ -549,7 +567,9 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   **Amendment, Paul, 2026-12-28 — a job is judged by what the accepting host will claim:**
   approved. The row carries the measured peak GB and the task's own container GB apart, replacing
   the combined peak above; each host adds the containers by its own rule, on Linux only, through
-  the function its budget uses. A Mac no longer passes over a job it has room for.
+  the function its budget uses (superseded on Linux by the 2026-12-29 container amendment: the
+  task's containers go to the container ledger, not process memory). A Mac no longer passes over a
+  job it has room for.
   A job older than ten minutes wins oldest-first ahead of fit on a host that can run it
   alone under those same oversized rules. Its worker takes nothing else until it starts
   or ceases to be open, retaining its turns in the core and container lines.

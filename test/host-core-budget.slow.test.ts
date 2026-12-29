@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupGroup, command, hold, launch, seed, share } from './support/budget';
+import { cleanupGroup, command, hold, launch, openLedger, seed, share } from './support/budget';
 import { alive, fixture, preloaded, stop, task, until, wait } from './support/jobs';
 
 test('different repositories atomically share claims even at jobs=1 and report once per admission', async () => {
@@ -140,8 +140,7 @@ test('competing CLI reservations never overdraw the ledger', async () => {
         (f, i) => f.has(i ? 'b' : 'a') || runs[i]?.text().includes('core budget: holding'),
       ),
     );
-    using db = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
-    db.exec('PRAGMA busy_timeout = 5000');
+    using db = openLedger(env.PROOF_STATE_DIR);
     expect(db.query('SELECT sum(price) AS cores FROM claims').get()).toEqual({ cores: 1 });
     expect(Number(a.has('a')) + Number(b.has('b'))).toBe(1);
     a.mark('release-a');
@@ -243,8 +242,7 @@ test('a killed owner retains its claim until every member of its detached group 
     await until(() => a.has('child') && a.has('leader'));
     pgid = Number(a.read('leader'));
     // The task can run before its group is committed; killed in between, the owner's claim is freed.
-    using ledger = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
-    ledger.exec('PRAGMA busy_timeout = 5000');
+    using ledger = openLedger(env.PROOF_STATE_DIR);
     await until(
       () => ledger.query('SELECT 1 FROM claims WHERE pgid = ?').get(pgid as number) !== null,
     );
@@ -303,7 +301,7 @@ test('no history costs one, PROVEN costs nothing, and a tiny price floors at a t
 }, 20000);
 
 for (const jobs of ['1', '2']) {
-  test(`provider waits release claims and resume reacquires them at jobs=${jobs}`, async () => {
+  test(`provider startup retains its place and claim at jobs=${jobs}`, async () => {
     const a = fixture(
       { a: task(command('a'), ['stack']) },
       {
@@ -321,23 +319,28 @@ for (const jobs of ['1', '2']) {
     try {
       await until(() => first.text().includes(hold('a', '1.0', '1.0', 1)));
       const started = performance.now();
-      // Longer than a lone resumed wait's admission lag, so dropping either wait fails.
-      await Bun.sleep(1000);
+      second = launch(b, { ...b.env, PROOF_CPUS: '1' });
+      await until(() => second?.text().includes('behind 1 earlier runs') === true);
       c.mark('release-c');
       await until(() => a.has('provider'));
       const providerStarted = performance.now();
-      second = launch(b, { ...b.env, PROOF_CPUS: '1' });
-      await until(() => b.has('b'));
-      await Bun.sleep(1200);
+      using ledger = openLedger(env.PROOF_STATE_DIR);
+      const claim = () =>
+        ledger
+          .query('SELECT run, task, price, memory, claimed_at FROM claims WHERE task = ?')
+          .get('a');
+      const initial = claim();
+      expect(initial).not.toBeNull();
+      await Bun.sleep(600);
+      expect(b.has('b')).toBe(false);
       a.mark('ready');
-      await until(() => first.text().split(hold('a', '1.0', '1.0', 1)).length === 3);
-      const resumed = performance.now();
-      await Bun.sleep(350);
-      expect(a.has('a')).toBe(false);
-      b.mark('release-b');
       await until(() => a.has('a'));
-      const admitted = performance.now();
+      expect(claim()).toEqual(initial);
+      expect(first.text().split('core budget: holding a')).toHaveLength(2);
+      expect(b.has('b')).toBe(false);
       a.mark('release-a');
+      await until(() => b.has('b'));
+      b.mark('release-b');
       await first.green();
       await second.green();
       await blocker.green();
@@ -345,10 +348,8 @@ for (const jobs of ['1', '2']) {
       const row = db
         .query<{ held_seconds: number }, []>("SELECT held_seconds FROM results WHERE task = 'a'")
         .get();
-      expect(row?.held_seconds).toBeGreaterThanOrEqual(1.35);
-      expect(row?.held_seconds).toBeLessThan(
-        (providerStarted - started + admitted - resumed) / 1000 + 0.3,
-      );
+      expect(row?.held_seconds).toBeGreaterThan(0);
+      expect(row?.held_seconds).toBeLessThan((providerStarted - started) / 1000 + 0.3);
     } finally {
       c.mark('release-c');
       await stop(blocker.child);
@@ -427,45 +428,6 @@ test('invalid capacity rejects an empty selection', () => {
   expect(f.repo.cli(['run'], { ...f.env, PROOF_CPUS: '0' }).code).toBe(2);
 });
 
-test('a queued PROVEN revised to RUN must acquire a claim even with its serial job slot', async () => {
-  const a = fixture(
-    {
-      first: task(command('first')),
-      revised: { ...task(command('revised')), inputs: ['later'] },
-    },
-    {},
-    { later: 'old' },
-  );
-  const b = fixture({ b: task(command('b')) });
-  const env = share(a, b, '2');
-  seed(a, 'first', [1]);
-  seed(a, 'revised', [2]);
-  seed(b, 'b', [1]);
-  expect(a.repo.cli(['record', 'revised', '--outcome', 'green'], a.env).code).toBe(0);
-  const first = launch(a, env, '--jobs', '1');
-  let second: ReturnType<typeof launch> | undefined;
-  try {
-    await until(() => a.has('first'));
-    second = launch(b, { ...b.env, PROOF_CPUS: '2' });
-    await until(() => b.has('b'));
-    a.repo.write('later', 'changed');
-    a.mark('release-first');
-    await until(() => first.text().includes(hold('revised', '2.0', '1.0', 2)));
-    expect(a.has('revised')).toBe(false);
-    b.mark('release-b');
-    await until(() => a.has('revised'));
-    a.mark('release-revised');
-    expect(await first.green()).toContain("RUN revised: undecidable: dirty input 'later'");
-    await second.green();
-  } finally {
-    a.mark('release-first');
-    a.mark('release-revised');
-    b.mark('release-b');
-    await stop(first.child);
-    if (second) await stop(second.child);
-  }
-}, 20000);
-
 test('a claim-binding failure kills and drains the spawned group before releasing', async () => {
   const f = fixture({ a: task('sleep 60') });
   const source = `
@@ -485,7 +447,7 @@ test('a claim-binding failure kills and drains the spawned group before releasin
     expect(await run.child.exited).toBe(2);
     expect((await run.output)[1]).toContain('injected bind failure');
     expect(() => process.kill(-(pid as number), 0)).toThrow('ESRCH');
-    using db = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
+    using db = openLedger(f.env.PROOF_STATE_DIR);
     expect(db.query('SELECT * FROM claims').all()).toEqual([]);
   } finally {
     if (pid) cleanupGroup(pid);

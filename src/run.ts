@@ -105,10 +105,9 @@ export async function executeRun({
     if (!budget) throw new Error('core budget is not open');
     budget.bind(id, pid);
   });
-  let admitStart: ConstructorParameters<typeof Providers>[4] | undefined;
   const pool = new BlobPool();
   const providers = new Providers(
-    async (command, stopping, name, environment) => {
+    async (command, stopping, name, limit, environment) => {
       const start = new Date();
       const busy = hostBusySeconds();
       const result = await processes.execute(
@@ -124,12 +123,16 @@ export async function executeRun({
               task: name,
               live: jobs === 1,
             },
+        limit,
+        undefined,
+        environment?.abandoned,
       );
       const end = new Date();
       if (!stopping) {
         refresh();
       }
-      const problem = result.code === 0 && !result.signal ? environment?.accept() : undefined;
+      let problem = result.code === 0 && !result.signal ? environment?.accept() : undefined;
+      if (result.budgetKilled === 'timeout') problem = `killed at budget after ${limit} seconds`;
       const ready = result.code === 0 && !result.signal && !problem;
       const outcome = ready
         ? 'ready'
@@ -160,7 +163,6 @@ export async function executeRun({
     },
     () => selected.tasks.values(),
     selected.providers,
-    (...start) => (admitStart ? admitStart(...start) : Promise.resolve(() => {})),
   );
   const providerMismatches = new Map<string, string>();
   try {
@@ -296,17 +298,6 @@ export async function executeRun({
     const summaries: string[][] = [];
     const pending = ids.map((id, index) => ({ index, id, lane: initial.tasks.get(id)?.lane }));
     const admissions = new Admissions(jobs, budget);
-    const ledger = budget;
-    admitStart = async (display, name, { startCores, memoryGb }) => {
-      if (startCores === undefined) return () => {};
-      const id = `provider '${display}'`;
-      ledger.price(id, startCores, memoryGb ?? 0);
-      await admissions.claimStart(
-        id,
-        [...unfinished].filter((task) => selected.tasks.get(task)?.needs?.includes(name)),
-      );
-      return () => ledger.release(id);
-    };
     let remote = new Set<string>();
     const needsOf = (ids: string[]) =>
       new Set(
@@ -378,7 +369,8 @@ export async function executeRun({
           providerMismatches,
           processes,
           providers,
-          suspend: () => admissions.suspend(index),
+          starting: (claim) => admissions.starting(index, claim),
+          running: () => budget?.running(id),
           resume: () => admissions.resume(index),
           retain: (needs) => {
             const retained = runningNeeds.get(id) ?? new Set<string>();
@@ -429,10 +421,10 @@ export async function executeRun({
       prices,
       longest,
       preview,
+      startProvider,
       providers,
       processes,
       view: () => selected,
-      startProvider,
       execute,
       fail: (error) => {
         processes.abort(error);

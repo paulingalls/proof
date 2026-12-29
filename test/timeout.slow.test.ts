@@ -1,7 +1,15 @@
 import { expect, test } from 'bun:test';
-import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import {
   alive,
+  family,
   fixture,
   killGroup,
   preloaded,
@@ -131,25 +139,30 @@ test('budgets kill entire groups as red without cancelling other tasks', async (
   }
 });
 
-test('interrupt lets a handler finish beyond its budget and records incomplete', async () => {
-  const f = fixture(
-    {
-      active: {
-        ...task(
-          `${launchEscaped}; echo $$ > scratch/leader; trap 'touch scratch/received; ${wait('release')}; touch scratch/finished; exit 0' INT; touch scratch/ready; while :; do sleep 0.01; done`,
-        ),
-        inputs: ['input', '*.ts'],
-        timeout: 1,
-        ...{ 'max-gb': 1 },
+for (const budget of ['timeout', 'memory']) {
+  test(`interrupt retains the ${budget} cap and records incomplete`, async () => {
+    const f = fixture(
+      {
+        active: {
+          ...task(
+            `${launchEscaped}; echo $$ > scratch/leader; trap 'touch scratch/received; ${wait('release')}; touch scratch/finished; exit 0' INT; touch scratch/ready; while :; do sleep 0.01; done`,
+          ),
+          inputs: ['input', '*.ts'],
+          ...(budget === 'timeout' ? { timeout: 7 } : { 'max-gb': 1 }),
+        },
+        queued: task('touch scratch/queued'),
       },
-      queued: task('touch scratch/queued'),
-    },
-    {},
-    escapedFiles,
-  );
-  const { child, output } = preloaded(
-    f,
-    `
+      {},
+      escapedFiles,
+    );
+    const steps = `${f.directory()}/steps`;
+    writeFileSync(steps, '');
+    f.env.FAST_CLOCK_TIMEOUT_MS = '7000';
+    f.env.FAST_CLOCK_STEPS = steps;
+    const { child, output, text } = preloaded(
+      f,
+      `
+    await import(${JSON.stringify(new URL('./support/fast-clock.ts', import.meta.url).pathname)});
     import { mock } from 'bun:test';
     import { existsSync, readFileSync, appendFileSync } from 'node:fs';
     const path = ${JSON.stringify(processTable)};
@@ -162,33 +175,39 @@ test('interrupt lets a handler finish beyond its budget and records incomplete',
       return rows.map(row => row.pid === pid ? { ...row, bytes: 2 ** 31 } : row);
     } }));
   `,
-    ['run', '--jobs', '1'],
-  );
-  try {
-    await until(() => f.has('ready'));
-    child.kill('SIGINT');
-    await until(() => f.has('received'));
-    // Cap enforcement shares the synchronous read pass; a second read proves the first was enforced.
-    await until(() => f.has('sampled') && f.read('sampled').length > 1);
-    f.mark('release');
-    await until(() => child.exitCode !== null);
-    expect(await child.exited).toBe(130);
-    expect(alive(Number(f.read('escaped')))).toBe(false);
-    expect((await output)[0]).toContain('killed 1 processes left by active');
-    expect(f.has('finished')).toBe(true);
-    expect(f.has('queued')).toBe(false);
-    expect(f.rows()).toMatchObject([{ task: 'active', outcome: 'incomplete' }]);
-    expect((await output).join('')).not.toContain('killed at budget');
-    expect((await output).join('')).not.toContain('GB cap');
-    expect(readdirSync(f.env.TMPDIR)).toEqual([]);
-  } finally {
-    killEscaped(f);
-    if (f.has('leader')) killGroup(Number(f.read('leader')));
-    await stop(child).finally(() => {
-      if (child.exitCode === null) child.kill('SIGKILL');
-    });
-  }
-});
+      ['run', '--jobs', '1'],
+    );
+    try {
+      await until(() => f.has('ready'));
+      child.kill('SIGINT');
+      await until(() => f.has('received'));
+      if (budget === 'timeout') {
+        await until(() => existsSync(`${steps}.armed`));
+        appendFileSync(steps, '\n');
+      }
+      await until(() => child.exitCode !== null);
+      expect(await child.exited).toBe(130);
+      expect(alive(Number(f.read('escaped')))).toBe(false);
+      expect((await output)[0]).toContain('killed 1 processes left by active');
+      expect(f.has('finished')).toBe(false);
+      expect(alive(Number(f.read('leader')))).toBe(false);
+      expect(f.rows('proofs')).toEqual([]);
+      expect(f.has('queued')).toBe(false);
+      expect(f.rows()).toMatchObject([{ task: 'active', outcome: 'incomplete' }]);
+      expect((await output).join('')).not.toContain('killed at budget');
+      expect((await output).join('')).not.toContain('GB cap');
+      expect(readdirSync(f.env.TMPDIR)).toEqual([]);
+    } catch (error) {
+      throw new Error(`${error}\n${text()}\n${family(child.pid)}`);
+    } finally {
+      killEscaped(f);
+      if (f.has('leader')) killGroup(Number(f.read('leader')));
+      await stop(child).finally(() => {
+        if (child.exitCode === null) child.kill('SIGKILL');
+      });
+    }
+  });
+}
 
 test('tasks finish and record with a hanging ps on PATH', async () => {
   const f = fixture({ a: task('sleep 1.5') });

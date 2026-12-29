@@ -4,7 +4,12 @@ import { statePath } from './config';
 import type { Provider, Task } from './declarations';
 import type { PostedLog } from './job-logs';
 import { type LogResult, logSuffix, logTail } from './logs';
-import { providerProcessEnv, recordProvider, removeProviderRecord } from './provider-records';
+import {
+  providerProcessEnv,
+  recordProvider,
+  removeProviderRecord,
+  STOP_TIMEOUT,
+} from './provider-records';
 
 export const BASE_ENV = ['PATH', 'HOME', 'TMPDIR'];
 const CHANNEL = 'PROOF_PROVIDER_ENV';
@@ -13,6 +18,7 @@ const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export type ProviderEnvironment = {
   env: NodeJS.ProcessEnv;
   accept: () => string | undefined;
+  abandoned?: AbortSignal;
 };
 
 type StartResult = LogResult & { ready: boolean; code: number; problem?: string };
@@ -27,6 +33,7 @@ type Attempt = {
   failure?: LogResult & { code?: number; problem?: string };
   stopped: boolean;
   record?: string;
+  abandon: AbortController;
   starting: Promise<boolean>;
   stopping?: Promise<void>;
 };
@@ -41,17 +48,12 @@ export class Providers {
       command: string,
       cleanup: boolean,
       name: string,
+      limit: number,
       environment?: ProviderEnvironment,
     ) => Promise<StartResult>,
     private readonly report: (message: string) => void,
     private readonly tasks: () => Iterable<Task>,
     private readonly initial: Map<string, Provider>,
-    /** Waits for room to start; the returned function gives it back. */
-    private readonly admit: (
-      display: string,
-      name: string,
-      declaration: Provider,
-    ) => Promise<() => void>,
   ) {}
 
   attempted(needs: string[]) {
@@ -82,18 +84,6 @@ export class Providers {
     return attempt?.settled === true && !attempt.stopped;
   }
 
-  up(name: string) {
-    return this.instances().some(
-      (attempt) => attempt.name === name && attempt.ready && !attempt.stopped,
-    );
-  }
-
-  startingUnlaned() {
-    return this.instances().some(
-      (attempt) => this.lane(attempt.name) === undefined && !attempt.settled,
-    );
-  }
-
   live() {
     return this.instances().some((attempt) => !attempt.stopped);
   }
@@ -111,6 +101,7 @@ export class Providers {
       ready: false,
       settled: false,
       stopped: false,
+      abandon: new AbortController(),
       starting: Promise.resolve(false),
     };
     this.attempts.set(name, instances);
@@ -125,10 +116,8 @@ export class Providers {
 
   private async startAttempt(name: string, attempt: Attempt, stopping?: Promise<void>) {
     let directory: string | undefined;
-    let release = () => {};
     try {
       await stopping;
-      release = await this.admit(name, attempt.name, attempt.declaration);
       let path: string;
       try {
         directory = mkdtempSync(join(resolve(statePath()), 'provider-env-'));
@@ -140,16 +129,18 @@ export class Providers {
       }
       if (attempt.declaration.stop)
         attempt.record = recordProvider(name, attempt.declaration.stop, attempt.slot);
-      const result = await this.execute(attempt.declaration.start, false, name, {
+      const limit = attempt.declaration.startTimeout ?? 2700;
+      const result = await this.execute(attempt.declaration.start, false, name, limit, {
         env: { ...providerProcessEnv(process.pid, attempt.slot), [CHANNEL]: path },
         accept: () => this.accept(attempt.name, attempt, path),
+        abandoned: attempt.abandon.signal,
       });
       attempt.ready = result.ready;
-      if (!result.ready) attempt.failure = result;
-      else if (result.error) this.report(`provider '${name}' start ready${logSuffix(result)}`);
+      if (!result.ready) {
+        if (!attempt.abandon.signal.aborted) attempt.failure = result;
+      } else if (result.error) this.report(`provider '${name}' start ready${logSuffix(result)}`);
       return result.ready;
     } finally {
-      release();
       attempt.settled = true;
       if (directory) rmSync(directory, { recursive: true, force: true });
     }
@@ -168,7 +159,9 @@ export class Providers {
       const tasks = this.blocked.get(name) ?? new Set<string>();
       tasks.add(id);
       this.blocked.set(name, tasks);
-      names.push(`provider '${exhausted ? name : this.display(failed)}'`);
+      names.push(
+        `provider '${exhausted ? name : this.display(failed)}'${failed.failure?.problem ? ` (${failed.failure.problem})` : ''}`,
+      );
       if (!retained.heading && failed.failure)
         retained = {
           heading: this.startFailure(failed, failed.failure),
@@ -268,10 +261,15 @@ export class Providers {
   }
 
   private async stop(attempt: Attempt) {
+    // A start may be waiting hours for a turn nobody needs now. A settled one may have left the
+    // provider running in its group, which is the stop command's to end.
+    if (!attempt.settled) attempt.abandon.abort();
+    // Its caller reports a rejection; the stop must still cover whatever it had acquired.
+    await attempt.starting.catch(() => {});
     if (!attempt.declaration.stop) return;
     const name = this.display(attempt);
     try {
-      const result = await this.execute(attempt.declaration.stop, true, name, {
+      const result = await this.execute(attempt.declaration.stop, true, name, STOP_TIMEOUT, {
         env: providerProcessEnv(process.pid, attempt.slot),
         accept: () => undefined,
       });
