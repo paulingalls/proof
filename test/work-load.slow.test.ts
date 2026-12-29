@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -42,19 +43,14 @@ for (const [claimed, idle, price, fitting] of [
     const release = (id: string) => writeFileSync(join(host.control, `release-${id}`), '');
     const holder = launch(f.poster, ['run', '--tasks', 'holder'], env);
     await waitFor(async () => has('holder'));
-    const run = launch(f.poster, ['run', '--tasks', 'a', 'b'], env);
-    await waitFor(async () => has('b') && run.out().includes('core budget: holding a'));
-    expect(has('a')).toBe(false);
-    expect(run.out()).toContain(
-      `claimed ${claimed.toFixed(1)} of 16 cores; measured busy ${((1 - idle) * 16).toFixed(1)} on 16 CPUs`,
-    );
-    release('b');
     if (claimed === 1) {
       host.set(0);
       expect(f.post('--tasks', 'own', 'other').code).toBe(0);
       await f.sql`UPDATE jobs SET poster_host = 'elsewhere' WHERE task = 'other'`;
       const worker = launch(f.worker, ['work', '--once'], env);
       await waitFor(async () => worker.out().includes('core budget: holding'));
+      expect(worker.out()).toContain('measured busy 16.0 on 16 CPUs');
+      expect(worker.out()).not.toMatch(/behind \d+ earlier runs/);
       expect(has('own') || has('other')).toBe(false);
       expect(await f.sql`SELECT claim_token FROM jobs`).toEqual([
         { claim_token: null },
@@ -62,19 +58,58 @@ for (const [claimed, idle, price, fitting] of [
       ]);
       // Runnable threads need not be using the CPU.
       host.set(9, 0, 0.9);
-      release('holder');
-      await waitFor(async () => has('a') && has('own') && has('other'));
-      for (const id of ['a', 'own', 'other']) release(id);
+      await waitFor(async () => has('own') && has('other'));
+      for (const id of ['own', 'other']) release(id);
       expect((await worker.done).code).toBe(0);
-    } else {
-      release('holder');
-      await waitFor(async () => has('a'));
-      release('a');
+      host.set(0, 0, idle);
     }
+    const run = launch(f.poster, ['run', '--tasks', 'a', 'b'], env);
+    await waitFor(async () => has('b') && run.out().includes('core budget: holding a'), 20);
+    expect(has('a')).toBe(false);
+    expect(run.out()).toContain(
+      `claimed ${claimed.toFixed(1)} of 16 cores; measured busy ${((1 - idle) * 16).toFixed(1)} on 16 CPUs`,
+    );
+    release('b');
+    release('holder');
+    await waitFor(async () => has('a'));
+    release('a');
     expect((await holder.done).code).toBe(0);
     expect((await run.done).code).toBe(0);
   });
 }
+
+test('young claims cover a four-process burst before CPU measurement catches up', async () => {
+  const host = loaded();
+  const ids = ['a', 'b', 'c', 'd'];
+  const f = await setup(
+    postgres,
+    Object.fromEntries(ids.map((id) => [id, task(gated(host.control, id, 'all'))])),
+  );
+  expect(f.poster.cli(['plan'], f.env).code).toBe(0);
+  for (const id of ids)
+    await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
+      VALUES ('work', ${id}, 'history', 'green', 1, 3, 'host', 'old', 0, ${new Date().toISOString()})`;
+  // A previous binary's ledger is opened by all four processes together.
+  const db = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
+  db.exec(`CREATE TABLE claims (run TEXT NOT NULL, task TEXT NOT NULL, owner INTEGER NOT NULL,
+    pgid INTEGER, price REAL NOT NULL, memory REAL NOT NULL DEFAULT 0, PRIMARY KEY (run, task))`);
+  db.close();
+  host.set(0, 0, 0.375);
+  const runs = ids.map((id) => launch(f.poster, ['run', '--tasks', id], { ...f.env, ...host.env }));
+  const started = () => ids.filter((id) => existsSync(join(host.control, id))).length;
+  await waitFor(
+    async () =>
+      runs.filter((run) => run.out().includes('core budget: holding')).length === 2 ||
+      started() === 4,
+  );
+  expect(started()).toBe(2);
+  host.set(0, 11, 0.375);
+  await waitFor(async () => started() === 3);
+  host.set(0, 22, 0.375);
+  await waitFor(async () => started() === 4);
+  writeFileSync(join(host.control, 'release-all'), '');
+  for (const run of runs) expect((await run.done).code).toBe(0);
+});
 
 test('an overloaded host still starts one task when none runs there', async () => {
   const host = loaded();
