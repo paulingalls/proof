@@ -137,8 +137,9 @@ export async function dispatch({
         }
         demandChanged?.(new Set(watched.keys()));
       }
-      processes.memory.check();
       held = admissions.resumeReady(processes.cancelled, source?.priority);
+      // Last: its error stays, and would keep the lines above from ending an aborted run.
+      processes.memory.check();
     } catch (error) {
       fail(error);
     }
@@ -420,11 +421,11 @@ export async function dispatch({
     }
     if (!active.size && !starting && !gated && !watched.size) break;
     // Nothing notifies this loop when another run releases its claim or a remote job changes,
-    // so only a held task or an offered run polls; a timer left pending would also keep a
-    // finished run alive until it fired.
+    // so only a held task, an aborted run that must still wake its waiters, or an offered run
+    // polls; a timer left pending would also keep a finished run alive until it fired.
     let poll: ReturnType<typeof setTimeout> | undefined;
     const polled =
-      gated || held || source?.observe
+      gated || held || failed() || source?.observe
         ? new Promise<void>((wake) => {
             poll = setTimeout(wake, 100);
           })

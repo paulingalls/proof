@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.79.16
+
+- A run whose memory sampler fails now ends with that error. A task waiting for a job slot or for
+  cores at that moment was never woken, so the run hung until it was killed.
+- A run also ends when the core ledger fails, for example on a full disk, while its only task
+  waits for cores. Before, it slept without printing the error.
+
 ## 0.79.15
 
 - Each provider stop checks current local demand before marking the provider stopped. A job
