@@ -28,7 +28,7 @@ proof flakes [--since Nd]    tasks ranked by ordinary contradictions
 proof lint                   check declarations against the staged tree
 proof check <cases.yaml>     run a requirement suite
 proof doctor                 store health and all declared dimension values
-proof stats [--since Nd] [--set <name>] [--json]  timings, current RUN estimate and time saved
+proof stats [--since Nd] [--set <name>] [--json]  timings and time saved
 ```
 
 `run` exits 0 when every task is proven or green, 1 when a task is red/incomplete/refused or a provider
@@ -1152,7 +1152,7 @@ a task selects, a file hidden by `assume-unchanged` or
 suffix restates the declaration rather than reporting an inspection.
 
 `proof stats [--since Nd] [--set <name>] [--json]` reports the current declaration roster in
-its declared order. `--set` scopes every task, count, estimate and total to that set;
+its declared order. `--set` scopes every task, count and total to that set;
 an unknown set exits 2 as in `plan`. Removed or renamed tasks leave all figures.
 Each task's median uses every timed green result across keys, hosts and dates,
 including dirty results. An even sample averages its middle two values; untimed
@@ -1171,7 +1171,7 @@ Task rows with positive waiting in the selected window append
 `; held <total>s in <k> of <n> runs`: total held seconds, positive measurements, and
 measured runs. NULL measurements do not count in n. A never-held task has no suffix.
 When any selected task has a measurement, one total line, `held <total>s in <k> of <n> runs`,
-appears after the RUN estimate, before `generate` and `saved`, including a zero total.
+appears before `generate` and `saved`, including a zero total.
 Held time uses the refusal-to-admission definition above, including reacquisitions;
 it excludes jobs and lanes before the first refusal and provider starts, and includes
 time after refusal while a cheaper task holds the same run's job slot. Overlapping
@@ -1224,7 +1224,6 @@ The last command prints:
 
 ```text
 text: median 20s; 1 runs in 2d
-estimated 0m for 0 RUN tasks
 saved 1m of 1.33m in 2d (75%); previous 2d: unavailable
 ```
 
@@ -1233,7 +1232,7 @@ It works with or without `--set`, in any flag order. The shape is:
 
 ```text
 {days, tasks: [{task, median, cores, runs, held}],
- estimate: {seconds, runs, unpriced}, saved: {current, previous}}
+ saved: {current, previous}}
 ```
 
 Each saved window has `{seconds, totalSeconds, percent, unpricedSkips}`. Durations and medians
@@ -1243,11 +1242,8 @@ number or `null` when unavailable. Zero remains numeric zero. Task `held` is
 `{seconds, held, measured}` with an unrounded seconds sum, positive-measurement count,
 and non-NULL measurement count in the window, or `null` when none was measured.
 It has no top-level counterpart.
-Estimate `runs` counts current RUN tasks and `unpriced` lists their unpriced task ids.
 Dimension values are stored: commands must not print secrets, even from ambient env.
 
-The estimate sums medians for today's selected RUN tasks, counting and naming tasks
-without a timed green as `; unpriced <count>: <tasks>`. It excludes PROVEN tasks.
 The last line measures recorded savings: each skip costs the same all-time median in
 both windows. Its total adds actual timed result seconds of every outcome. Numbers
 round to two decimal places with trailing zeroes stripped; percentages use unrounded

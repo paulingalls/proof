@@ -88,7 +88,6 @@ test('all-time green medians price actual skips and expose unpriced tasks', () =
   expect(result.out).toBe(
     'a: median 20s; 5 runs in 30d\nb: median 20s; 2 runs in 30d\n' +
       'c: median unavailable; 1 runs in 30d\nd: median unavailable; 0 runs in 30d\n' +
-      'estimated 0m for 1 RUN tasks; unpriced 1: d\n' +
       'saved 1m of 13.67m in 30d (7.32%); previous 30d: unavailable; unpriced skips: 3 current, 0 previous\n',
   );
 });
@@ -128,7 +127,7 @@ test('cores use the highest of the last ten eligible timed greens and preserve z
   ]);
 });
 
-test('calendar windows, roster scope and current RUN estimate use exactly the selected history', () => {
+test('calendar windows and roster scope use exactly the selected history', () => {
   const { repo, cli, db } = fixture({
     a: { ...task(), sets: ['push'] },
     b: { ...task(), sets: ['push'] },
@@ -189,7 +188,7 @@ test('calendar windows, roster scope and current RUN estimate use exactly the se
       TZ: 'Etc/GMT-14',
     });
   const expected =
-    'a: median 20s; 3 runs in 2d; cores 4.0; held 1.23s in 1 of 2 runs\nb: median 40s; 1 runs in 2d; held 2.5s in 1 of 1 runs\nc: median unavailable; 0 runs in 2d\nproven: median 30s; 0 runs in 2d\nestimated 1m for 3 RUN tasks; unpriced 1: c\nheld 3.73s in 2 of 3 runs\nsaved 1m of 2m in 2d (50%); previous 2d: 25%\n';
+    'a: median 20s; 3 runs in 2d; cores 4.0; held 1.23s in 1 of 2 runs\nb: median 40s; 1 runs in 2d; held 2.5s in 1 of 1 runs\nc: median unavailable; 0 runs in 2d\nproven: median 30s; 0 runs in 2d\nheld 3.73s in 2 of 3 runs\nsaved 1m of 2m in 2d (50%); previous 2d: 25%\n';
   expect(stats('--since', '2d', '--set', 'push')).toEqual({ code: 0, out: expected, err: '' });
   expect(stats('--set', 'push', '--since', '2d').out).toBe(expected);
   expect(stats('--since', '2d').out).toContain('excluded: median 9999s; 1 runs in 2d');

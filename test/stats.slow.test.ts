@@ -79,7 +79,7 @@ test('shared skips report once across clones and offline history stays local', a
   expect(shared).toEqual({
     code: 0,
     err: '',
-    out: 'a: median 20s; 1 runs in 30d\nestimated 0m for 0 RUN tasks\nsaved 1m of 1.33m in 30d (75%); previous 30d: unavailable\n',
+    out: 'a: median 20s; 1 runs in 30d\nsaved 1m of 1.33m in 30d (75%); previous 30d: unavailable\n',
   });
   postgres.stop();
   try {
@@ -91,7 +91,7 @@ test('shared skips report once across clones and offline history stays local', a
     expect(offline.code).toBe(0);
     expect(offline.err).toContain("using this machine's own proofs");
     expect(offline.out).toBe(
-      'a: median 60s; 2 runs in 30d\nestimated 0m for 0 RUN tasks\nsaved 4m of 6m in 30d (66.67%); previous 30d: unavailable\n',
+      'a: median 60s; 2 runs in 30d\nsaved 4m of 6m in 30d (66.67%); previous 30d: unavailable\n',
     );
   } finally {
     await postgres.restart();

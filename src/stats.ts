@@ -1,9 +1,9 @@
 import { selectTasks } from './declarations';
 import { flags } from './flags';
 import { generateEvents } from './generate';
-import { currentTree, decide, linkInspector } from './plan';
+import { currentTree } from './plan';
 import { localDay, Store } from './store';
-import { cores, estimate, format, midpoint, pricesFor } from './timing';
+import { cores, format, midpoint, pricesFor } from './timing';
 
 type Held = { seconds: number; held: number; measured: number };
 
@@ -38,22 +38,6 @@ export async function stats(args: string[]) {
             local: true,
           }
         : undefined;
-    const inspect = linkInspector(view.tree, view.dirty);
-    const decisions = await Promise.all(
-      [...tasks].map(([id, task]) =>
-        decide(
-          id,
-          task,
-          view.tree,
-          view.dirty,
-          view.declaration,
-          view.project,
-          store,
-          inspect(task),
-        ),
-      ),
-    );
-    const running = decisions.filter(({ state }) => state === 'RUN').map(({ task }) => task);
     const history = await store.history(view.project, localDay(previous), localDay(end));
     const results = history.results.filter((row) => tasks.has(row.task));
     const prices = pricesFor(results);
@@ -86,10 +70,6 @@ export async function stats(args: string[]) {
         `${id}: median ${timing(price)}; ${count} runs in ${days}d${taskCores === null ? '' : `; cores ${taskCores.toFixed(1)}`}${held?.held ? `; ${heldText(held)}` : ''}`,
       );
     }
-    const { seconds: estimated, unpriced } = estimate(running, prices);
-    lines.push(
-      `estimated ${format(estimated / 60)}m for ${running.length} RUN tasks${unpriced.length ? `; unpriced ${unpriced.length}: ${unpriced.join(', ')}` : ''}`,
-    );
     const totalHeld = reports.reduce(
       (total, { held }) => ({
         seconds: total.seconds + (held?.seconds ?? 0),
@@ -137,7 +117,6 @@ export async function stats(args: string[]) {
             days,
             ...(generation ? { generate: generation } : {}),
             tasks: reports,
-            estimate: { seconds: estimated, runs: running.length, unpriced },
             saved: { current, previous: prior },
           })
         : lines.join('\n'),
