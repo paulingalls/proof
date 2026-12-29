@@ -358,11 +358,18 @@ export class Jobs {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       await this.expire(query, 'project = ?', [project]);
       const { predicate, values } = eligibility(project, platform, declined, kind);
-      const rows = await query<StoredJob>(
-        `SELECT ${columns} FROM jobs WHERE ${predicate} ORDER BY posted_at, id`,
+      const rows = await query<StoredJob & { last_background_start: string | null }>(
+        `SELECT ${columns}, (SELECT max(claimed_at::timestamptz)::text FROM jobs
+          WHERE project = ? AND class = 'background' AND claimed_at IS NOT NULL)
+          AS last_background_start
+         FROM jobs WHERE ${predicate} ORDER BY posted_at, jobs.id`,
+        project,
         ...values,
       );
-      return rows.map(decodeJob);
+      return {
+        jobs: rows.map(decodeJob),
+        lastBackgroundStart: rows[0]?.last_background_start ?? null,
+      };
     });
   }
 
