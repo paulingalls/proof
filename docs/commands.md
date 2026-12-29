@@ -1738,7 +1738,13 @@ register without a reason and read as having room; their posters continue to wor
 the migrated store. Doctor's local
 SQLite diagnostics are unchanged when no shared store is configured.
 
-The checkout must be clean, including staged and untracked files. Missing, excluded or
+The checkout must be clean, including staged and untracked files. At each job's completion,
+work checks for changed files. The first change prints one stderr line per worker process naming
+its commit, paths, the completed job, still-running jobs and their declared providers as possible
+causes. It does not identify a proven culprit or restore files. The next checkout of a different
+commit, or the next start, still refuses with `work requires a clean tree`. A change made only
+when a provider stops after the last job's completion is outside this diagnostic; the next
+checkout or start still refuses it. Missing, excluded or
 unreachable sharing refuses startup with exit 2 before claiming. Work lists all open jobs
 scoped to the project, kind and this host's declared platform. Listing assigns no token.
 Selection prefers normal jobs over background. The first background job in this worker's
