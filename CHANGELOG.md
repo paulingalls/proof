@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.77.0
 
 - Tails older than seven days are deleted whenever jobs are posted, by `post` or an offered run.
   Since 0.73.1 only `post` and a worker start did it, so a project that only offers kept tails
