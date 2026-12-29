@@ -544,6 +544,7 @@ project: provider-demo
 providers:
   stack:
     cores: 0.25
+    start-timeout: 120
     start: |
       printf 'URL=%s\n' "$ADDRESS" > "$PROOF_PROVIDER_ENV"
       echo stack-ready
@@ -568,6 +569,14 @@ input contents, then `stack-stopped` and its `provider 'stack' stop done ...` li
 starts nothing. `proof run --tasks gate` considers only that task and its providers.
 
 `start` must return when the resource is ready; a long-lived resource detaches itself.
+A start has 45 minutes from spawn, including time its command spends waiting for another run.
+Optional `start-timeout: 120` replaces that limit with 120 seconds; it accepts positive finite
+numbers, including fractions, and does not enter task keys except through selected declaration
+bytes. Admission waits before spawn consume none of it. At the limit proof kills the process
+group, runs its stop, and records dependents incomplete with the provider and limit named.
+Every stop, including recovery, has five minutes. A timed-out stop is killed and reported failed.
+Ordinary stop failure makes the run exit 1 and removes its record; failed recovery retains its
+record for the next entry and allows this run's tasks to continue.
 A needed provider without `lane` starts at most once, only for a task currently RUN.
 A provider declaring `lane: ios` starts once per used slot of the declared `ios` lane;
 every dependent must declare that same lane. Tasks and their provider instance receive
@@ -714,7 +723,8 @@ accepts whole seconds from 1 to 2147483; without it there is no budget. Timing s
 the task command spawns, after provider startup and sandbox construction. At expiry, proof
 immediately kills the whole process group with SIGKILL and records red, with
 `killed at budget after 900 seconds` in the summary. Other tasks continue. An interrupt
-already in progress takes precedence and records incomplete. Like `lane`,
+already in progress still records incomplete; timeout and memory limits continue to kill
+commands that outlive them. Like `lane`,
 `timeout` does not enter keys; editing a selected file such as `proof.yaml` still changes
 its key by its bytes. See [run output](docs/commands.md) for progress and exit status.
 

@@ -172,6 +172,11 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   build and the web export. They start only when some RUN task needs them. A task's key holds the task's own
   inputs, never a provider's whole input set. A stack gate's inputs include a coarse named set `$stack` (the
   backend source it exercises). Environment values do not enter keys.
+  - **Amendment, Paul, 2026-12-29:** provider commands have limits: 45 minutes to start,
+    five minutes to stop, and a declared `start-timeout` override for a start. The start limit
+    includes waiting within the command and never enters task keys. Paul agreed ("yes, I agree
+    with all those recommendations") to "limits on provider commands (45 minutes to start, 5 to
+    stop, a declared override for a start)".
   - **Amendment, Paul, 2026-12-27:** `stop` may run in a later proof process than
     `start`, may run after a start that did not finish, and must succeed when there is
     nothing left to stop. Before an attempted start, proof records any stop locally,

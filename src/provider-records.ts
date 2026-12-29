@@ -17,6 +17,8 @@ import type { RunProcesses } from './run-process';
 type ProviderRecord = { cwd: string; pid: number; name: string; slot?: number; stop: string };
 const filename = /^([a-f0-9-]+)(?:\.claim-([1-9][0-9]*)-[a-f0-9-]+)?\.json$/;
 
+export const STOP_TIMEOUT = 300;
+
 export function providerProcessEnv(pid: number, slot?: number) {
   const env = { ...process.env };
   env.PROOF_RUN_PID = String(pid);
@@ -124,6 +126,7 @@ export async function recoverProviders(processes: RunProcesses, project: string,
         providerProcessEnv(record.pid, record.slot),
         true,
         { project, kind: 'providers', task: record.name, live: true },
+        STOP_TIMEOUT,
       );
       const ready = result.code === 0 && !result.signal;
       const log =

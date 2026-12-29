@@ -4,7 +4,12 @@ import { statePath } from './config';
 import type { Provider, Task } from './declarations';
 import type { PostedLog } from './job-logs';
 import { type LogResult, logSuffix, logTail } from './logs';
-import { providerProcessEnv, recordProvider, removeProviderRecord } from './provider-records';
+import {
+  providerProcessEnv,
+  recordProvider,
+  removeProviderRecord,
+  STOP_TIMEOUT,
+} from './provider-records';
 
 export const BASE_ENV = ['PATH', 'HOME', 'TMPDIR'];
 const CHANNEL = 'PROOF_PROVIDER_ENV';
@@ -41,6 +46,7 @@ export class Providers {
       command: string,
       cleanup: boolean,
       name: string,
+      limit: number,
       environment?: ProviderEnvironment,
     ) => Promise<StartResult>,
     private readonly report: (message: string) => void,
@@ -140,7 +146,8 @@ export class Providers {
       }
       if (attempt.declaration.stop)
         attempt.record = recordProvider(name, attempt.declaration.stop, attempt.slot);
-      const result = await this.execute(attempt.declaration.start, false, name, {
+      const limit = attempt.declaration.startTimeout ?? 2700;
+      const result = await this.execute(attempt.declaration.start, false, name, limit, {
         env: { ...providerProcessEnv(process.pid, attempt.slot), [CHANNEL]: path },
         accept: () => this.accept(attempt.name, attempt, path),
       });
@@ -168,7 +175,9 @@ export class Providers {
       const tasks = this.blocked.get(name) ?? new Set<string>();
       tasks.add(id);
       this.blocked.set(name, tasks);
-      names.push(`provider '${exhausted ? name : this.display(failed)}'`);
+      names.push(
+        `provider '${exhausted ? name : this.display(failed)}'${failed.failure?.problem ? ` (${failed.failure.problem})` : ''}`,
+      );
       if (!retained.heading && failed.failure)
         retained = {
           heading: this.startFailure(failed, failed.failure),
@@ -271,7 +280,7 @@ export class Providers {
     if (!attempt.declaration.stop) return;
     const name = this.display(attempt);
     try {
-      const result = await this.execute(attempt.declaration.stop, true, name, {
+      const result = await this.execute(attempt.declaration.stop, true, name, STOP_TIMEOUT, {
         env: providerProcessEnv(process.pid, attempt.slot),
         accept: () => undefined,
       });

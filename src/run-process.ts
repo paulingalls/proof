@@ -107,7 +107,7 @@ export class RunProcesses {
       if (identity?.kind === 'tasks') this.taskSpawned?.(identity.task, child.pid);
       const pid = child.pid;
       const killBudget = (reason: 'timeout' | 'memory') => {
-        if (this.cancelled || budgetKilled) return;
+        if (budgetKilled) return;
         budgetKilled = reason;
         signalGroup(pid, 'SIGKILL');
       };
