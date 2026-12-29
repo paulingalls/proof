@@ -463,8 +463,10 @@ its incomplete result line adds `; killed by SIGTERM` (or the actual signal name
 before host load. The retained log includes the same words on the line before its
 final host-load line. A red command's own exit status appears in the same two places as
 `exit 139`: a command can print a pass and then fail while exiting, and an exit such as 143
-is the command's own, not a signal proof saw. Cancellation and budget kills keep their
-existing diagnostics.
+is the command's own, not a signal proof saw. When proof aborts the run because of its own
+failure, active tasks record incomplete and both places include `run aborted: <message>`,
+for example `run aborted: task-memory sampler: native process table /proc/2147483647/stat: malformed process stat`.
+Interrupts and budget kills keep their existing diagnostics.
 
 A red task's summary can append `; not delivered: omitted` before its log path when
 an explicit missing-file diagnostic names a tracked path outside that task's selection.
@@ -784,7 +786,10 @@ live tracked PIDs even after group changes or reparenting. Exceeding the cap tak
 SIGKILL, drain and marker cleanup path as timeout. The task records red, siblings continue,
 and the result says `; killed at 1 GB cap; peak <n.n> GB`. An interrupt already in progress
 wins and records incomplete. Sampling failure aborts and drains active work, then exits 2
-with a task-memory sampler diagnostic.
+with a task-memory sampler diagnostic, also kept in each aborted task's incomplete line and log.
+On Linux, a process whose stat reports process group `-1` is already exiting: proof skips it,
+as it skips a process that disappears during the read. Other malformed stat lines still fail
+and name the `/proc/<pid>/stat` file.
 
 Each executed task's result includes `; peak <n.n> GB; cores <n.n>` before diagnostics and log paths.
 It describes the attempt whose log is printed, including on retries. It is the larger of
@@ -1753,9 +1758,10 @@ ordinary host default; posted estimates never size the actual reservation.
 
 Only a job ranking as normal and posted over ten minutes ago wins oldest-first ahead of fit.
 Its selecting worker takes nothing else until it starts, is no longer open, or loses its normal
-ranking after another background start. A worker holding container memory it cannot
-use gives it back before keeping any turn; otherwise it retains its core turn and uses the
-container owner's waiting line. The empty-ledger and oversized-container rules allow it alone.
+ranking after another background start. An idle worker gives retained container memory back when
+container admission refuses its job; the reservation remains until provider stops finish. Any
+other refusal keeps the memory and the run's place in line, and the worker uses the container
+owner's waiting line. The empty-ledger and oversized-container rules allow the job alone.
 This reserves the next available turn with room, not a wall-clock start deadline. Several hosts
 may each start one background job at the same time. A local background run's waiter promotion
 continues independently of this posted-job rule.
@@ -1775,9 +1781,10 @@ unlaned provider. Providers start only for held jobs.
 One checkout serves one commit. Running jobs or provider startup keep that checkout. With
 nothing running and no listed job fitting current execution needs, the worker reconsiders
 open jobs every 250 ms. If selection still chooses this commit, the run retains its turn and
-holding diagnostic. Admission can also end an idle run to return provider memory that would
-block the work it waits for, including with old-job intent. A waiter holding no container memory
-keeps its place. If selection chooses another commit, pending jobs stay open and providers stop before
+holding diagnostic. Admission can also end an idle run to return provider memory when container
+admission refuses it, including with old-job intent. Provider stops finish before the
+reservation is released. Any other refusal, or a waiter holding no container memory, keeps its
+place. If selection chooses another commit, pending jobs stay open and providers stop before
 the switch. An old-job intent otherwise keeps waiting instead of yielding. A draining worker never
 lists again after giving its list back and exits after held work finishes.
 

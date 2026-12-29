@@ -307,7 +307,6 @@ export async function executeRun({
       );
       return () => ledger.release(id);
     };
-    let fatal: { error: unknown } | undefined;
     let remote = new Set<string>();
     const needsOf = (ids: string[]) =>
       new Set(
@@ -316,10 +315,14 @@ export async function executeRun({
     // Tasks on other hosts still count: one that comes back must not have lost its share.
     const settle = (finished?: string) =>
       containers.settle(needsOf([...unfinished]), [...unfinished], remote, finished);
-    async function stopProviders(finished?: string) {
-      if (processes.aborted) return;
-      await providers.stopExcept(needsOf([...unfinished].filter((id) => !remote.has(id))));
-      settle(finished);
+    let stopping = Promise.resolve();
+    function stopProviders(finished?: string) {
+      stopping = stopping.then(async () => {
+        if (processes.aborted) return;
+        await providers.stopExcept(needsOf([...unfinished].filter((id) => !remote.has(id))));
+        settle(finished);
+      });
+      return stopping;
     }
     async function complete(id: string, result: TaskResult) {
       if (result.gaps?.length) gaps.set(id, result.gaps);
@@ -392,8 +395,7 @@ export async function executeRun({
           await stopProviders(id);
         }
       } catch (error) {
-        fatal ??= { error };
-        processes.abort();
+        processes.abort(error);
       }
     }
     await dispatch({
@@ -411,10 +413,10 @@ export async function executeRun({
         await stopProviders();
       },
       offline: () => store.offline,
-      dropped: (id) => {
+      dropped: async (id) => {
         unfinished.delete(id);
         total--;
-        settle();
+        await stopProviders();
       },
       admissions,
       budget,
@@ -429,13 +431,12 @@ export async function executeRun({
       startProvider,
       execute,
       fail: (error) => {
-        fatal ??= { error };
-        processes.abort();
+        processes.abort(error);
       },
-      failed: () => fatal !== undefined,
+      failed: () => processes.aborted,
     });
     if (jobs > 1) summary.push(...summaries.flat());
-    if (fatal) throw fatal.error;
+    if (processes.failure) throw processes.failure.error;
     processes.memory.check();
     await store.skip(initial.project, skipped);
     await providers.stopExcept(new Set());

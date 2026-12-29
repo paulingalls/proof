@@ -59,6 +59,8 @@ tasks:
       - src/process-table.ts
       - src/process-signal.ts
       - src/run-process.ts
+      - src/run-attempt.ts
+      - src/run.ts
       - src/task-memory.ts
       - src/timing.ts
     platforms: [darwin]

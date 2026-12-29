@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.79.9
+## 0.79.11
 
 - Posted background jobs yield between starts: only a worker's oldest eligible background job
   ranks as normal after ten minutes since both posting and the project's last retained
@@ -8,6 +8,20 @@
   keep a host by age; a later start also releases an existing wait for that host. Without
   normal contention background jobs still start as fast as room permits. Restart workers
   on this release to use the rule; several hosts may still each start one at the same time.
+
+## 0.79.10
+
+- Linux processes exiting with process group `-1` no longer abort a run during memory sampling.
+  Other malformed process stats still fail loudly.
+- When proof aborts a run because of its own failure, incomplete task lines and retained logs
+  include the cause.
+
+## 0.79.9
+
+- An idle worker gives retained container memory back only when container admission refuses its
+  job. Any other refusal keeps the memory and its run's place in line.
+- Container memory remains reserved until provider stops finish, including when a worker
+  drops jobs or task completions overlap.
 
 ## 0.79.8
 
