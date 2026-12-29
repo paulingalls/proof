@@ -1,6 +1,6 @@
 import type { Task } from './declarations';
 import { type RefTree, WorkingTree } from './git';
-import { closure, source } from './imports';
+import { source, walker } from './imports';
 import { keyParts } from './key-parts';
 import { maestro } from './maestro';
 import { reclaim } from './memory';
@@ -74,27 +74,34 @@ export function select(
   const view = source(tree, working ? dirty : undefined);
   const paths = new Set<string>();
   const manifests = new Set<string>();
+  // Asked only of manifests, so only package.json paths are kept.
   const whole = new Set<string>();
   const traces: { label: string; paths: Set<string> }[] = [];
+  const absent = new Set<string>();
+  const walk = () => [false, true].map((types) => walker(view, types, manifests, whole));
+  let walkers = walk();
   const removed = new Map<string, { negation: string; trace: string }>();
   let reason: string | undefined;
   for (const pattern of task.inputs) {
     if (typeof pattern !== 'string') {
       if ('imports-of' in pattern) {
-        const found = closure(pattern['imports-of'], view, pattern['python-path'], pattern.types);
+        const follow = walkers[pattern.types ? 1 : 0] as (typeof walkers)[number];
+        const found = follow(pattern['imports-of'], pattern['python-path']);
         traces.push({ label: `imports-of '${pattern['imports-of']}'`, paths: found.paths });
         for (const path of found.paths) {
           paths.add(path);
-          if (!found.metadata.has(path)) whole.add(path);
+          if (!tree.files.has(path)) absent.add(path);
         }
-        for (const path of found.manifests) manifests.add(path);
         reason ??= found.reason;
       }
       if ('maestro' in pattern) {
         const found = maestro(pattern.maestro, view);
         traces.push({ label: `maestro '${pattern.maestro}'`, paths: found.paths });
-        for (const path of found.paths) whole.add(path);
-        for (const path of found.paths) paths.add(path);
+        for (const path of found.paths) {
+          paths.add(path);
+          if (path.endsWith('package.json')) whole.add(path);
+          if (!tree.files.has(path)) absent.add(path);
+        }
         reason ??= found.reason;
       }
       continue;
@@ -104,7 +111,7 @@ export function select(
     if (!dirty.length && literalDirectory(pattern) === pattern) {
       if (tree.files.has(pattern)) {
         paths.add(pattern);
-        whole.add(pattern);
+        if (pattern.endsWith('package.json')) whole.add(pattern);
       } else reason ??= `missing input '${pattern}'`;
       continue;
     }
@@ -112,26 +119,31 @@ export function select(
     const positive = negative ? pattern.slice(1) : pattern;
     const glob = new Bun.Glob(positive);
     let matched = false;
+    let removal = false;
     for (const path of [
       ...matching(tree, positive),
-      ...(negative ? [...dirty, ...paths] : dirty).filter(
-        // A tree path that matches is already in matching's list.
-        (path) => (!negative || !tree.files.has(path)) && glob.match(path),
-      ),
+      // A tree path that matches is already in matching's list; an import may name one outside it.
+      ...(negative
+        ? [...dirty.filter((path) => !tree.files.has(path)), ...absent.intersection(paths)]
+        : dirty
+      ).filter((path) => glob.match(path)),
     ]) {
       if (linked.has(path)) continue;
       matched = true;
       if (negative) {
         if (paths.delete(path)) {
+          removal = true;
           const trace = traces.find((trace) => trace.paths.has(path));
           if (trace) removed.set(path, { negation: pattern, trace: trace.label });
         }
         whole.delete(path);
       } else {
         paths.add(path);
-        whole.add(path);
+        if (path.endsWith('package.json')) whole.add(path);
       }
     }
+    // What a negation removed, a later entry may reach again.
+    if (removal) walkers = walk();
     if (!matched) {
       const absence = !negative && literalDirectory(pattern) === pattern ? 'missing' : 'unmatched';
       reason ??= `${absence} input '${pattern}'`;
