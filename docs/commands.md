@@ -1152,7 +1152,7 @@ a task selects, a file hidden by `assume-unchanged` or
 suffix restates the declaration rather than reporting an inspection.
 
 `proof stats [--since Nd] [--set <name>] [--json]` reports the current declaration roster in
-its declared order. `--set` scopes every task, count and total to that set;
+its declared order. `--set` scopes task counts and savings totals to that set;
 an unknown set exits 2 as in `plan`. Removed or renamed tasks leave all figures.
 Each task's median uses every timed green result across keys, hosts and dates,
 including dirty results. An even sample averages its middle two values; untimed
