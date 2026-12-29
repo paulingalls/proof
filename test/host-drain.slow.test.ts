@@ -66,6 +66,19 @@ test('drains named workers and starts them again, or keeps them stopped until --
   expect(f.count('[b] ready')).toBe(1);
 });
 
+test('a second host on the machine is refused and the first keeps its control', async () => {
+  const f = fleet();
+  await f.seen(() => f.count('[a] ready') === 1 && f.count('[b] ready') === 1);
+  const second = f.asking();
+  const code = await Promise.race([second.exited, Bun.sleep(5000).then(() => 'still running')]);
+  second.kill();
+  expect(code).toBe(2);
+  expect(await new Response(second.stderr).text()).toContain('a proof host is already running');
+  f.a.write('.git/release', '');
+  expect(f.ask('--stop', 'a').out).toContain('drained: a; stopped until proof host --start');
+  expect(f.count('[b] ready')).toBe(1);
+});
+
 test('drains every worker and exits, so its service manager starts the new code', async () => {
   const f = fleet();
   await f.seen(() => f.count('[a] ready') === 1 && f.count('[b] ready') === 1);
