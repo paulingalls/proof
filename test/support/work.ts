@@ -152,7 +152,6 @@ export function loaded(host?: string, count = 16) {
   };
 }
 
-/** With `phone` the background job is claimed and its provider's start waits, not the job. */
 export async function classLine(postgres: Postgres, minutes = 0, phone = false) {
   const control = directory();
   const f = await setup(
@@ -182,9 +181,7 @@ export async function classLine(postgres: Postgres, minutes = 0, phone = false) 
   const holder = launch(f.poster, ['run', '--tasks', 'holder'], env);
   await waitFor(async () => has('holder'));
   const worker = launch(f.worker, ['work', '--once'], env);
-  await waitFor(async () =>
-    worker.out().includes(phone ? "holding provider 'phone'" : 'holding a'),
-  );
+  await waitFor(async () => worker.out().includes('holding a'));
   const normal = launch(f.poster, ['run', '--tasks', 'local'], env);
   await waitFor(async () => normal.out().includes('holding local'));
   return { ...f, has, release, holder, worker, normal };

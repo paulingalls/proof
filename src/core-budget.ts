@@ -305,12 +305,12 @@ export class CoreBudget {
     return this.waitingSince.has(id) ? null : (this.waited.get(id) ?? 0);
   }
 
-  claim(id: string, jobClass?: RunPriority) {
+  claim(id: string, jobClass?: RunPriority, minimum = 0) {
     const priority = jobClass ?? this.priority;
     if (this.owns(id)) return true;
-    const price = this.prices.get(id) ?? 1;
+    const price = Math.max(this.prices.get(id) ?? 1, minimum);
     if (priority === 'immediate') {
-      this.write(`claiming '${id}'`, () => this.insertClaim(id, price));
+      this.write(`claiming '${id}'`, () => this.insertClaim(id));
     } else {
       const known = this.refusal.get(priority);
       if (known && (!known.usage || known.earlier || !fits(known.usage, price, this.memoryOf(id))))
@@ -343,12 +343,12 @@ export class CoreBudget {
     return this.memories.get(id) ?? 0;
   }
 
-  private insertClaim(id: string, price: number) {
+  private insertClaim(id: string) {
     this.db
       .query(
         'INSERT INTO claims (run, task, owner, price, memory, claimed_at) VALUES (?, ?, ?, ?, ?, ?)',
       )
-      .run(this.run, id, process.pid, price, this.memoryOf(id), Date.now());
+      .run(this.run, id, process.pid, this.prices.get(id) ?? 1, this.memoryOf(id), Date.now());
   }
 
   private reserve(
@@ -400,7 +400,7 @@ export class CoreBudget {
     const table = background ? 'background_waiters' : 'waiters';
     const admitted = earlier === 0 && fits(usage, price, this.memoryOf(id));
     if (admitted) {
-      this.insertClaim(id, price);
+      this.insertClaim(id);
       this.db.query(`DELETE FROM ${table} WHERE run = ?`).run(this.run);
     } else if (background) {
       this.db

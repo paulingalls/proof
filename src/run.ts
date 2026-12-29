@@ -330,7 +330,13 @@ export async function executeRun({
       runningNeeds.delete(id);
       await stopProviders(id);
     }
-    async function execute(index: number, id: string, lane?: string, claimedReason?: string) {
+    async function execute(
+      index: number,
+      id: string,
+      lane: string | undefined,
+      claimedReason: string | undefined,
+      allocation: ReturnType<Lanes['allocate']>,
+    ) {
       const taskSummary: string[] = [];
       summaries[index] = taskSummary;
       try {
@@ -338,6 +344,7 @@ export async function executeRun({
           pool,
           lanes,
           lane,
+          allocation,
           view: () => selected,
           refresh,
           skipped: (id) => skipped.push(id),

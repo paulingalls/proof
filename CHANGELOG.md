@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.79.1
+
+- Workers and offered runs leave shared jobs unclaimed until the host has room for their
+  running price and the highest `start-cores` of providers they would start. A ready provider
+  in an available lane slot needs only the running price; a busy slot cannot be reused.
+  An empty host still admits oversized work. This admission check does not reserve startup
+  cores across the store claim; provider startup still acquires its own budget claim.
+
 ## 0.79.0
 
 - Worker beats record all-process CPU use averaged over the interval since the previous beat,

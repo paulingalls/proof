@@ -39,8 +39,8 @@ async function fixture(offer: boolean, warm: boolean, lane?: string) {
   );
   expect(f.poster.cli(['plan'], f.env).code).toBe(0);
   await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
-    VALUES ('work', 'local', 'history', 'green', 1, 2, 'host', 'old', 0, ${new Date().toISOString()})`;
-  const env = { ...f.workerEnv, PROOF_CPUS: '4' };
+    VALUES ('work', 'local', 'history', 'green', 1, ${warm ? 1 : 2}, 'host', 'old', 0, ${new Date().toISOString()})`;
+  const env = { ...f.workerEnv, PROOF_CPUS: warm ? '3' : '4' };
   if (!offer) expect(f.post().code).toBe(0);
   const runs: ReturnType<typeof launch>[] = [];
   const start = (offered = offer, other = false) => {
@@ -102,7 +102,7 @@ for (const offer of [false, true])
       if (!remote) f.release('local');
       await f.wait(async () => f.has('a'));
       expect((await f.rows()).find((r) => r.task === 'a')?.claim_token).not.toBeNull();
-      if (remote) expect(executor.out()).toContain('claimed job');
+      if (remote) expect(executor.out()).toContain("provider 'p' start ready");
       f.release('a');
       expect((await executor.done).code).toBe(0);
       f.release('local');

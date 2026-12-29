@@ -139,13 +139,22 @@ test('once waits for host room, reports it once, and claims after an ordinary ru
 
 test('an empty ledger takes one oversized job and leaves the next open', async () => {
   const control = directory();
-  const f = await setup(postgres, {
-    a: task(`touch '${control}/ready'; ${waitFile(control, 'release', 0.05)}`),
-    b: task(),
-  });
+  const f = await setup(
+    postgres,
+    {
+      a: task('true', { needs: ['p'] }),
+      b: task('true', { needs: ['p'] }),
+    },
+    {
+      providers: {
+        p: {
+          start: `touch '${control}/ready'; ${waitFile(control, 'release', 0.05)}`,
+          'start-cores': 3,
+        },
+      },
+    },
+  );
   expect(f.post().code).toBe(0);
-  await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
-    VALUES ('work', 'a', 'history', 'green', 1, 3, 'host', 'commit', 0, ${new Date().toISOString()})`;
   const child = f.worker.spawnCli(['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '2' });
   const done = output(child);
   try {
