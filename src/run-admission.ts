@@ -137,8 +137,9 @@ export async function dispatch({
         }
         demandChanged?.(new Set(watched.keys()));
       }
-      processes.memory.check();
       held = admissions.resumeReady(processes.cancelled, source?.priority);
+      // Last: its error stays, and would keep the lines above from ending an aborted run.
+      processes.memory.check();
     } catch (error) {
       fail(error);
     }
