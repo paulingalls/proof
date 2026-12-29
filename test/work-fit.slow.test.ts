@@ -414,13 +414,14 @@ test('an idle worker gives back retained provider memory for its aged job', asyn
     }
   };
   await until(async () => has('holder') && has('seed'));
+  expect(rows().some((row) => row.held === 1 && row.gb === 3)).toBe(true);
   await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()} WHERE task = 'big'`;
   // One refresh period makes the seed's completion refresh intent before admission.
   await Bun.sleep(300);
   release('seed');
   await until(async () => {
     const [seed] = await f.sql`SELECT outcome FROM jobs WHERE task = 'seed'`;
-    return seed.outcome === 'green' && rows().some((row) => row.held === 1 && row.gb === 3);
+    return seed.outcome === 'green';
   });
   release('holder');
   await until(async () => has('big'));

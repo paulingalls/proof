@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.79.6
+
+- An idle worker gives back retained provider container memory when its selected job cannot
+  start, including a job older than ten minutes. Such a job can now start without restarting
+  the worker. Giving memory back may cost the worker its core turn once; a waiter holding no
+  container memory keeps its place.
+
 ## 0.79.5
 
 - Nothing changes for a project using proof. In this repository, a slow test now reruns when a
