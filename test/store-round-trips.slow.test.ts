@@ -77,6 +77,7 @@ test('deciding many tasks does not wait on the store once per task', async () =>
       expect(result.code).toBe(0);
       if ((decided ?? store.trips()) >= count)
         throw new Error(`${args[0]} waited on the store ${decided ?? store.trips()} times`);
+      if (args[0] === 'plan') expect(store.trips()).toBeLessThan(30);
     } finally {
       store.stop();
     }

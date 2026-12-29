@@ -1,15 +1,37 @@
 import { initializeJobs } from './jobs';
+import { UnreachableStore } from './postgres';
 import { initializeGenerated } from './shared-generation';
 import type { Backend } from './store';
 
+function supported(version: number, ...others: number[]) {
+  if (version !== 2 && !others.includes(version))
+    throw new Error(`store schema version ${version}; supported version 2`);
+}
+
 export async function initialize(backend: Backend) {
+  // The statements below, as written, are their own version: a store that has applied them answers
+  // in one query. Applying them on every open cost each command about thirty waits under one lock.
+  const stamp = Bun.hash(`${initialize}${initializeJobs}${initializeGenerated}`).toString(36);
+  const [applied] = await backend
+    .query<{ version: number }>(
+      'SELECT version FROM schema_version WHERE EXISTS (SELECT 1 FROM schema_stamps WHERE stamp = ?)',
+      stamp,
+    )
+    .catch((error) => {
+      // A store without these tables is new; applying the statements reports any other fault.
+      if (error instanceof UnreachableStore) throw error;
+      return [];
+    });
+  if (applied) {
+    supported(applied.version);
+    return 2;
+  }
   return await backend.transaction('proof:schema', async (query) => {
     await query(`CREATE TABLE IF NOT EXISTS schema_version (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1), version INTEGER NOT NULL
         )`);
     const [row] = await query<{ version: number }>('SELECT version FROM schema_version');
-    if (row && row.version !== 1 && row.version !== 2)
-      throw new Error(`store schema version ${row.version}; supported version 2`);
+    if (row) supported(row.version, 1);
     const id = backend.remote
       ? 'BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY'
       : 'INTEGER PRIMARY KEY';
@@ -77,6 +99,8 @@ export async function initialize(backend: Backend) {
       await initializeJobs(query);
       await initializeGenerated(query);
     }
+    await query('CREATE TABLE IF NOT EXISTS schema_stamps (stamp TEXT PRIMARY KEY)');
+    await query('INSERT INTO schema_stamps (stamp) VALUES (?) ON CONFLICT DO NOTHING', stamp);
     if (!row) await query('INSERT INTO schema_version (singleton, version) VALUES (1, 2)');
     else if (row.version === 1) await query('UPDATE schema_version SET version = 2');
     return 2;
