@@ -42,13 +42,6 @@ export class Lanes {
     return { exhausted: `lane '${lane}' exhausted: no healthy slots` };
   }
 
-  /** What `allocate` would give now, without taking it. */
-  next(lane?: string) {
-    const allocation = this.allocate(lane);
-    this.release(lane, allocation.slot);
-    return allocation;
-  }
-
   retire(lane: string, slot: number) {
     const retired = this.retired.get(lane) ?? new Set<number>();
     retired.add(slot);
