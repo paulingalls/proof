@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.79.21
+
+- Nothing changes for projects. proof's own test databases, and their volumes, are removed by the
+  next test when the test that made them died.
+
 ## 0.79.20
 
 - `proof why` explains unreadable historical declarations and exits 0 without version-pin advice.
