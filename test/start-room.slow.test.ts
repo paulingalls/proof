@@ -63,8 +63,9 @@ const now = performance.now.bind(performance); performance.now = () => now() + (
   await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
     VALUES ('work', 'local', 'history', 'green', 1, ${warm ? 1 : 2}, 'host', 'old', 0, ${new Date().toISOString()})`;
   if (aged)
-    await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
-      VALUES ('work', 'a', 'history', 'green', 10, 10, 'host', 'old', 0, ${new Date().toISOString()})`;
+    for (const id of ['a', ...siblings])
+      await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
+        VALUES ('work', ${id}, 'history', 'green', ${id === 'a' ? 10 : 1}, ${id === 'a' ? 10 : 1}, 'host', 'old', 0, ${new Date().toISOString()})`;
   const env = { ...f.workerEnv, PROOF_CPUS: warm ? '3' : '4' };
   if (!offer) expect(f.post().code).toBe(0);
   const runs: ReturnType<typeof launch>[] = [];
