@@ -104,39 +104,6 @@ test('unavailable selected entries preserve valid parts without fabricated remov
   expect(changes(deleted.out)).toEqual(['removed file src/a.ts', 'removed file src/b.ts']);
 });
 
-test('legacy proofs migrate without inventing env metadata and can be replaced', () => {
-  const { repo, env } = fixture();
-  const db = new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
-  try {
-    db.exec(
-      'ALTER TABLE proofs DROP COLUMN env_hashes; UPDATE schema_version SET version = 1; DELETE FROM schema_stamps',
-    );
-    const unchanged = repo.cli(['why', 'gate'], env);
-    expect(unchanged.out).toContain('env comparison unavailable');
-    expect(unchanged.out).not.toContain('no proof has these dimension values');
-    expect(unchanged.out).toContain('no comparable inputs changed');
-    repo.commit({ 'src/a.ts': 'changed' });
-    for (let i = 0; i < 2; i++) {
-      const result = repo.cli(['why', 'gate'], env);
-      expect(result.code).toBe(0);
-      expect(result.out).toContain('env comparison unavailable');
-      expect(changes(result.out)).toEqual(['changed file src/a.ts']);
-    }
-    expect(db.query('SELECT version FROM schema_version').all()).toEqual([{ version: 2 }]);
-    expect(db.query('SELECT env_hashes FROM proofs').all()).toEqual([{ env_hashes: null }]);
-    expect(repo.cli(['record', 'gate', '--outcome', 'green'], env).code).toBe(0);
-    const result = repo.cli(['why', 'gate'], env);
-    expect(result.out).not.toContain('env comparison unavailable');
-    expect(result.out).toContain('no inputs changed');
-    db.exec('UPDATE proofs SET env_hashes = NULL');
-    expect(repo.cli(['record', 'gate', '--outcome', 'green'], env).code).toBe(0);
-    const nulls = db.query('SELECT 1 FROM proofs WHERE env_hashes IS NULL ORDER BY rowid DESC');
-    expect(nulls.all()).toEqual([{ 1: 1 }]);
-  } finally {
-    db.close();
-  }
-});
-
 test('unreachable proof commit prints current parts only; available invalid history fails loudly', () => {
   const { repo, env } = fixture();
   const base = repo.git('rev-parse', 'HEAD');

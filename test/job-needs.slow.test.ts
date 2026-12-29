@@ -4,7 +4,7 @@ import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Postgres, waitFor } from './support/postgres';
 import { Repo } from './support/repo';
-import { classLine, setup as setupWork } from './support/work';
+import { classLine } from './support/work';
 
 let postgres: Postgres;
 const repos: Repo[] = [];
@@ -167,42 +167,6 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
     { platforms: '["linux"]' },
   ]);
   expect(repo.cli(['status', '--ref', 'HEAD', '--json'], env).code).toBe(1);
-});
-
-test('reopens a pre-extension registry and executes a legacy writer job', async () => {
-  const f = await setupWork(postgres);
-  const [{ key }] = JSON.parse(f.poster.cli(['plan', '--json'], f.env).out);
-  await f.sql`DROP TABLE IF EXISTS workers`;
-  await f.sql`DELETE FROM schema_stamps`;
-  await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS claim_token`;
-  await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS rerun_reason`;
-  await f.sql`ALTER TABLE jobs DROP COLUMN IF EXISTS price`;
-  for (const column of [
-    'class',
-    'expected_seconds',
-    'peak_gb',
-    'task_container_gb',
-    'container_gb',
-  ])
-    await f.sql.unsafe(`ALTER TABLE jobs DROP COLUMN IF EXISTS ${column}`);
-  const commit = f.poster.git('rev-parse', 'HEAD');
-  await f.sql`INSERT INTO jobs (project, "commit", task, key, platforms, poster_host, posted_at) VALUES ('work', ${commit}, 'a', ${key}, ${JSON.stringify([process.platform])}, 'legacy-poster', '2026-12-27')`;
-  expect(f.work().code).toBe(0);
-  expect((await f.sql`SELECT to_regclass('workers')::text AS name`)[0].name).toBe('workers');
-  expect(
-    await f.sql`SELECT outcome, poster_host, rerun_reason, price, class, expected_seconds, peak_gb, container_gb FROM jobs`,
-  ).toEqual([
-    {
-      outcome: 'green',
-      poster_host: 'legacy-poster',
-      rerun_reason: null,
-      price: null,
-      class: null,
-      expected_seconds: null,
-      peak_gb: null,
-      container_gb: null,
-    },
-  ]);
 });
 
 test('a background job ages from posting and takes its normal turn on the accepting host', async () => {

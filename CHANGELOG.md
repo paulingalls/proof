@@ -19,6 +19,10 @@
 - A `{dotenv: path, exclude: [names]}` input is refused as an unknown field, naming the task, input
   set or `generate`; it was accepted and ignored. Take it out, and use `links` when a task needs an
   ignored file.
+- A store is no longer migrated when opened. One last opened by 0.72.0 or later has every column
+  and is unaffected. One last opened by an earlier version lacks some: commands fail (exit 2)
+  naming the missing column, and a schema-1 store is refused by version. Open such a store once
+  with a version from 0.72.0 through 0.73.1 first, or start a new one.
 
 ## 0.73.1
 

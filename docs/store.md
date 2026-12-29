@@ -66,8 +66,7 @@ selected dimension's trimmed stdout, captured with the key by both `record` and 
 Task env contributes no identities. `why` ignores those identities
 in historical proofs and compares dimensions only. Scheme 4 and schema 2 remain unchanged.
 Nullable `proofs.env_hashes` is JSON name/identity pairs: NULL denotes unavailable historical
-metadata; `[]` denotes no dimensions. Opening older stores preserves results and proofs
-without backfilling identities.
+metadata; `[]` denotes no dimensions.
 
 Declared dimension values are non-secret facts: `doctor` prints them and their hashes are
 stored. A dimension must not print a secret, even if its command reads ambient env. General
@@ -81,9 +80,8 @@ Executed attempts store nullable `results.cpu_seconds DOUBLE PRECISION` alongsid
 its waited descendants; providers and Docker workloads outside that process tree are excluded.
 Both measurements belong to the same attempt, including strict-input retries and verified
 flakes' separate red and green rows. Manual `proof record` rows have no CPU
-figure. Opening a store adds the nullable column in place under the schema transaction/lock;
-schema version stays 2. Existing rows remain NULL, and older clients can still insert by named
-columns without supplying CPU. No history is backfilled.
+figure. Rows written before the column existed are NULL, and older clients can still insert
+by named columns without supplying CPU.
 
 Every new result stores nullable `results.platform TEXT`, the platform it ran on; NULL means an
 older client recorded it. Only the unchanged-red refusal reads it.
@@ -98,15 +96,17 @@ task time, not elapsed time. Never held is 0; NULL means unmeasured (older clien
 manual `proof record` or a refusal still open when recording).
 A verified strict-inputs flake stores NULL on its first row and the duration only on
 its final row, counting one admission once. Held time never affects `seconds`, prices,
-cores, keys or savings. Any command from 0.51.0 that opens a store adds the column in
-place under the existing schema transaction/lock. Schema version stays 2, nothing is
-backfilled, and older clients keep inserting by named columns without supplying it.
+cores, keys or savings. Nothing is backfilled, and older clients keep inserting by named
+columns without supplying it.
 
-The first client at this version migrates a fresh, unversioned or schema-1 store to schema 2
-under the schema transaction/lock. Any command opening the store can migrate it, including
-`doctor`. A client predating schema 2 then exits 2 naming the stored and supported versions until it
-upgrades. Upgrade clients sharing a store together. Newer unsupported schemas are rejected
-without changing history.
+A new store is created at schema 2 with every table and column, under the schema
+transaction/lock, by whichever command opens it first, `doctor` included. A store that exists
+is not migrated: each `CREATE TABLE IF NOT EXISTS` leaves an existing table as it is. A store
+last opened by 0.72.0 or later already has every column. One last opened by an earlier version
+lacks some, and commands fail (exit 2) naming the missing column; open it once with a version
+from 0.72.0 through 0.73.1, which still add them, or start a new store. A schema-1 store and
+any other schema version are rejected, naming the stored and supported versions, without
+changing history.
 
 `why` reads surviving proofs across keys from the shared store when reachable, ordered by
 finish time and result id, newest first. It selects the newest proof whose `dimension:` identities
@@ -344,9 +344,8 @@ Schema version stays 2; schema-2 clients such as v0.14.1 can still read and reco
 syntax they understand. Older parsers do not accept the new `platforms` declaration field.
 SQLite replicas hold neither jobs nor workers. Opening a pre-registration registry adds
 `workers` without changing jobs or results. Older clients ignore the additive table.
-Opening a pre-reason registry adds nullable `workers.no_room TEXT` in the same schema
-transaction. v0.60.2 workers omit it on registration and read as having room; v0.60.2
-posters ignore it and continue posting and waiting.
+`workers.no_room TEXT` is nullable: v0.60.2 workers omit it on registration and read as having
+room; v0.60.2 posters ignore it and continue posting and waiting.
 Result/proof publication remains in the existing tables; finishing a job alone does not publish
 a proof.
 
@@ -393,9 +392,9 @@ stamped with `clock_timestamp()`. On every shared-store open, an UPDATE clears e
 older than seven days by database time and their path metadata, retaining the timestamp,
 expiry reason and job row. There is no local copy or background expiry service.
 
-Opening an older registry adds nullable `price DOUBLE PRECISION`, `class TEXT`,
+The registry has nullable `price DOUBLE PRECISION`, `class TEXT`,
 `expected_seconds DOUBLE PRECISION`, `peak_gb DOUBLE PRECISION`,
-`task_container_gb DOUBLE PRECISION` and `container_gb DOUBLE PRECISION` without a schema-version change or backfill.
+`task_container_gb DOUBLE PRECISION` and `container_gb DOUBLE PRECISION`; nothing is backfilled.
 Post and offer compute needs once from committed declarations and all-time shared history:
 price is the ordinary core-budget price including needed providers; expected seconds is the
 median of timed greens; peak GB is the recent measured process peak alone; task container GB is
@@ -476,8 +475,7 @@ Nullable `rerun_reason` carries the poster's explicit unchanged-red override. It
 and worker claims use the same project transaction lock, so an unclaimed job can gain a
 reason but a claimed job cannot silently lose or replace its worker's reason. All jobs of one
 posting invocation are written in one transaction under that same lock, using the existing
-unique-index deduplication path, so workers never list half a posting. Migration checks columns
-before ALTER, so reopening an already migrated registry needs no table-exclusive migration lock.
+unique-index deduplication path, so workers never list half a posting.
 
 Nullable `renewed_at` (TIMESTAMPTZ) and nonnegative `lease_lapses` (INTEGER, default 0) are
 added idempotently without a schema-version change or timestamp backfill. `claimed_at`
