@@ -77,7 +77,7 @@ test('validates root providers and included needs; lifecycle declarations never 
   expect(f.cli('plan').code).toBe(0);
   for (const id of Object.keys(tasks)) f.seed(id);
   tasks.a.needs = ['other'];
-  providers.stack.start = 'echo changed';
+  Object.assign(providers.stack, { start: 'echo changed', 'start-timeout': 7.5 });
   const after = f.commit(tasks, providers);
   expect(f.repo.check([{ name: 'meaning', from: before, to: after, expect: ['yaml'] }]).code).toBe(
     0,

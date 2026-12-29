@@ -7,6 +7,9 @@ if (!out) throw new Error('PROOF_DECLARATIONS is unset: run through proof');
 // Files a test reads without importing them.
 const clock = 'test/support/fast-clock.ts';
 const reads: Record<string, string[]> = {
+  'provider-limits': [clock],
+  'provider-records': [clock],
+  timeout: [clock],
   doctor: ['docs/store.md'],
   post: [clock],
   workers: [clock],
@@ -38,7 +41,8 @@ const represents: Record<string, string> = {
     'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
   'host-room':
     'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
-  declarations: 'container-memory declarations generate lanes providers sets unkeyed',
+  declarations:
+    'provider-limits provider-cores container-memory declarations generate lanes providers sets unkeyed',
   dimensions: 'dimensions',
   doctor: '',
   flags: 'stats sets',
@@ -77,7 +81,7 @@ const represents: Record<string, string> = {
   'provider-inputs': 'providers build-wait',
   'provider-records': 'provider-records',
   providers:
-    'providers provider-records provider-wait provider-logs provider-env provider-times lane-providers build-wait offer offer-recovery',
+    'provider-limits providers provider-records provider-wait provider-logs provider-env provider-times lane-providers build-wait offer offer-recovery',
   python: 'python-imports',
   record: '',
   'run-admission':
@@ -85,10 +89,10 @@ const represents: Record<string, string> = {
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options':
     'run-on-platform background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
-  'run-process': 'interrupt jobs-interrupt orphan reap task-memory timeout',
+  'run-process': 'provider-limits interrupt jobs-interrupt orphan reap task-memory timeout',
   'run-task':
     'start-room run-on-platform contested delivered job-logs rerun-red fresh-run provider-wait strict-inputs offer offer-recovery',
-  run: 'provider-wait offer-stop start-room run-on-platform job-needs work-room background-runs immediate-runs contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips',
+  run: 'provider-limits provider-wait offer-stop start-room run-on-platform job-needs work-room background-runs immediate-runs contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips',
   sandbox: 'sandbox sandbox-cleanup sandbox-pool workspace-sandbox symlinked-links delivered',
   scan: 'imports import-types',
   scratch: 'provider-records reap sandbox-cleanup',

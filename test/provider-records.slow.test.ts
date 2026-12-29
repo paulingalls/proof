@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import {
+  appendFileSync,
   existsSync,
   readdirSync,
   readFileSync,
@@ -9,7 +10,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { groupAlive } from '../src/process-table';
-import { fixture, killGroup, spawn, stop, task, until } from './support/jobs';
+import { family, fixture, killGroup, preloaded, spawn, stop, task, until } from './support/jobs';
 
 function setup(laned = false) {
   const f = fixture({});
@@ -205,6 +206,49 @@ test('failed recovery retains its command and diagnostic log for the next entry'
   expect(f.events().filter((line) => line === `stop:${pid}:none`)).toHaveLength(3);
   expect(f.records()).toEqual([]);
   expect(recovered(f.run('--tasks', 'probe').out, pid)).toEqual([]);
+});
+
+test('a recovered stop past five minutes is killed, retained and retried on the next entry', async () => {
+  const f = setup();
+  const pid = await f.held('task');
+  f.mark('hold-stop');
+  const steps = join(f.directory(), 'steps');
+  writeFileSync(steps, '');
+  f.env.FAST_CLOCK_TIMEOUT_MS = '300000';
+  f.env.FAST_CLOCK_STEPS = steps;
+  const run = preloaded(
+    f,
+    `await import(${JSON.stringify(new URL('./support/fast-clock.ts', import.meta.url).pathname)});`,
+    ['run', '--tasks', 'probe'],
+  );
+  try {
+    await until(() => existsSync(`${steps}.armed`) && existsSync(join(f.control, 'stop-none')));
+    expect(run.child.exitCode).toBeNull();
+    appendFileSync(steps, '\n');
+    await until(() => run.child.exitCode !== null);
+    expect(await run.child.exited).toBe(0);
+    const group = Number(readFileSync(join(f.control, 'group-stop-'), 'utf8'));
+    expect(groupAlive(group)).toBe(false);
+    const out = (await run.output).join('\n');
+    expect(out).toContain('green probe');
+    const lines = recovered(out, pid);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('stop failed');
+    const path = lines[0]?.match(/log: (.+)$/)?.[1];
+    expect(path).toBeDefined();
+    expect(existsSync(path ?? '')).toBe(true);
+    expect(f.records()).toHaveLength(1);
+    expect(f.events().filter((line) => line === `stop:${pid}:none`)).toHaveLength(1);
+  } catch (error) {
+    throw new Error(`${error}\n${run.text()}\n${family(run.child.pid)}`);
+  } finally {
+    f.clear('hold-stop');
+    await stop(run.child);
+    await run.output;
+  }
+  expect(f.run('--tasks', 'probe').code).toBe(0);
+  expect(f.events().filter((line) => line === `stop:${pid}:none`)).toHaveLength(2);
+  expect(f.records()).toEqual([]);
 });
 
 test('missing checkout is reported once and discarded without executing its stop', async () => {
