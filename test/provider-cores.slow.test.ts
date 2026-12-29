@@ -145,10 +145,10 @@ test('start-cores hold the budget while each provider slot starts, then give way
   }
 }, 20000);
 
-test('an interrupt ends a run whose provider is waiting for start-cores', async () => {
+test('an interrupt ends a waiting provider start, and an immediate run starts it without waiting', async () => {
   const blocker = fixture({ blocker: task(command('blocker')) });
   const f = fixture({ a: task(command('a'), ['device']) });
-  declare(f, { device: { start: 'touch scratch/started', 'start-cores': 2 } });
+  declare(f, { device: { start: `touch scratch/starting; ${wait('ready')}`, 'start-cores': 2 } });
   share(blocker, f, '2');
   const first = launch(blocker, { ...blocker.env, PROOF_CPUS: '2' });
   let run: ReturnType<typeof launch> | undefined;
@@ -158,11 +158,19 @@ test('an interrupt ends a run whose provider is waiting for start-cores', async 
     await until(() => Boolean(run?.text().includes(hold("provider 'device'", '2.0', '1.0', 2))));
     run.child.kill('SIGINT');
     expect(await run.child.exited).not.toBe(0);
-    expect(f.has('started')).toBe(false);
+    expect(f.has('starting')).toBe(false);
     expect(claims(f)).toEqual([{ task: 'blocker', price: 1 }]);
+    run = launch(f, { ...f.env, PROOF_CPUS: '2' }, '--priority', 'immediate');
+    await until(() => f.has('starting'));
+    expect(claims(f)).toContainEqual({ task: "provider 'device'", price: 2 });
+    f.mark('ready');
+    f.mark('release-a');
+    await run.green();
     blocker.mark('release-blocker');
     await first.green();
   } finally {
+    f.mark('ready');
+    f.mark('release-a');
     blocker.mark('release-blocker');
     await stop(first.child);
     if (run) await stop(run.child);
