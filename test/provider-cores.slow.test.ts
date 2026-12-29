@@ -66,36 +66,29 @@ test('provider memory-gb counts in each dependent task’s claim on the host', a
   }
 }, 20000);
 
-test('startup releases cores and final RUN reserves the full provider price', async () => {
+test('an omitted startup price retains the task price throughout startup', async () => {
   const f = fixture(
-    {
-      a: task(command('a'), ['device']),
-      b: task(command('b')),
-      c: task(command('c')),
-      d: task(command('d')),
-    },
+    { a: task(command('a'), ['device']), b: task(command('b')) },
     { device: { start: `touch scratch/provider; ${wait('ready')}`, cores: 2 } },
   );
-  const run = launch(f, { ...f.env, PROOF_CPUS: '4' }, '--jobs', '4');
+  const run = launch(f, { ...f.env, PROOF_CPUS: '4' }, '--jobs', '2');
   try {
-    await until(() => ['provider', 'b', 'c', 'd'].every(f.has));
-    expect(claims(f)).toEqual(['b', 'c', 'd'].map((task) => ({ task, price: 1 })));
+    await until(() => f.has('provider') && f.has('b'));
+    expect(claims(f)).toEqual([
+      { task: 'a', price: 3 },
+      { task: 'b', price: 1 },
+    ]);
     f.mark('ready');
-    await until(() => run.text().includes(hold('a', '3.0', '3.0', 4)));
-    expect(f.has('a')).toBe(false);
-    f.mark('release-b');
-    f.mark('release-c');
     await until(() => f.has('a'));
     expect(claims(f)).toEqual([
       { task: 'a', price: 3 },
-      { task: 'd', price: 1 },
+      { task: 'b', price: 1 },
     ]);
     f.mark('release-a');
-    f.mark('release-d');
+    f.mark('release-b');
     await run.green();
-    expect(claims(f)).toEqual([]);
   } finally {
-    for (const id of ['ready', 'release-a', 'release-b', 'release-c', 'release-d']) f.mark(id);
+    for (const id of ['ready', 'release-a', 'release-b']) f.mark(id);
     await stop(run.child);
   }
 }, 20000);
@@ -152,48 +145,6 @@ test('a task retains one startup claim through all starts and shrinks it in plac
   }
 }, 20000);
 
-test('a pending task whose provider is up goes before a waiting start', async () => {
-  const f = fixture({
-    a: { ...task(command('a'), ['up', 'device']), lane: 'devices' },
-    p: task(command('p'), ['up']),
-  });
-  declare(
-    f,
-    {
-      up: { start: 'true' },
-      device: { start: 'touch scratch/started', lane: 'devices', 'start-cores': 3 },
-    },
-    { devices: 1 },
-  );
-  const blocker = fixture({ blocker: task(command('blocker')) });
-  share(f, blocker, '4');
-  seed(blocker, 'blocker', [2]);
-  seed(f, 'p', [3]);
-  const first = launch(blocker, { ...blocker.env, PROOF_CPUS: '4' });
-  let run: ReturnType<typeof launch> | undefined;
-  try {
-    await until(() => blocker.has('blocker'));
-    run = launch(f, { ...f.env, PROOF_CPUS: '4' }, '--jobs', '3');
-    await until(() => Boolean(run?.text().includes("provider 'up' start ready")));
-    await Bun.sleep(500);
-    expect(claims(f)).toEqual([{ task: 'blocker', price: 2 }]);
-    blocker.mark('release-blocker');
-    await until(() => f.has('p') || f.has('started'));
-    expect(f.has('started')).toBe(false);
-    expect(claims(f)).toEqual([{ task: 'p', price: 3 }]);
-    f.mark('release-p');
-    await until(() => f.has('a'));
-    f.mark('release-a');
-    await first.green();
-    await run.green();
-  } finally {
-    for (const id of ['release-a', 'release-p']) f.mark(id);
-    blocker.mark('release-blocker');
-    await stop(first.child);
-    if (run) await stop(run.child);
-  }
-}, 20000);
-
 test('a failed start gives its start-cores back', () => {
   const f = fixture({ a: task('true', ['device']) });
   declare(f, { device: { start: 'exit 1', 'start-cores': 1 } });
@@ -211,14 +162,14 @@ test('an interrupt ends a waiting provider start, and an immediate run starts it
   try {
     await until(() => blocker.has('blocker'));
     run = launch(f, { ...f.env, PROOF_CPUS: '2' });
-    await until(() => Boolean(run?.text().includes(hold("provider 'device'", '2.0', '1.0', 2))));
+    await until(() => Boolean(run?.text().includes(hold('a', '2.0', '1.0', 2))));
     run.child.kill('SIGINT');
     expect(await run.child.exited).not.toBe(0);
     expect(f.has('starting')).toBe(false);
     expect(claims(f)).toEqual([{ task: 'blocker', price: 1 }]);
     run = launch(f, { ...f.env, PROOF_CPUS: '2' }, '--priority', 'immediate');
     await until(() => f.has('starting'));
-    expect(claims(f)).toContainEqual({ task: "provider 'device'", price: 2 });
+    expect(claims(f)).toContainEqual({ task: 'a', price: 2 });
     f.mark('ready');
     f.mark('release-a');
     await run.green();

@@ -47,7 +47,6 @@ export async function dispatch({
   providers,
   processes,
   view,
-  startProvider,
   execute,
   fail,
   failed,
@@ -68,7 +67,6 @@ export async function dispatch({
   providers: Providers;
   processes: RunProcesses;
   view: () => ReturnType<typeof currentTree>;
-  startProvider: Providers['start'];
   execute: (
     index: number,
     id: string,
@@ -86,22 +84,19 @@ export async function dispatch({
 }) {
   const { active, jobs, notify } = admissions;
   const jobCount = () => admissions.count();
-  const sharing = (id: string) => source?.worker || source?.posted?.(id);
-  /** The start room a shared job needs before it is claimed: held, no other host could take it. */
   const startRoom = (id: string, { slot, exhausted }: ReturnType<Lanes['allocate']>) => {
-    if (!sharing(id) || exhausted) return 0;
+    if (exhausted) return 0;
     const needs = view().tasks.get(id)?.needs ?? [];
     return startPrice(
       needs.filter((name) => !providers.attemptedInstance(name, slot)),
       view().providers,
     );
   };
-  let starting: Promise<void> | undefined;
   const watched = new Map<string, Candidate>();
   let soloReportedAt = -Infinity;
   let refreshedAt = -Infinity;
   let shortestReported = false;
-  while (pending.length || active.size || starting || watched.size) {
+  while (pending.length || active.size || watched.size) {
     let held = false;
     try {
       admissions.listen();
@@ -137,7 +132,11 @@ export async function dispatch({
         }
         demandChanged?.(new Set(watched.keys()));
       }
-      held = admissions.resumeReady(processes.cancelled, source?.priority);
+      held = admissions.resumeReady(
+        processes.cancelled,
+        (id, slot) => startRoom(id, { slot }),
+        source?.priority,
+      );
       // Last: its error stays, and would keep the lines above from ending an aborted run.
       processes.memory.check();
     } catch (error) {
@@ -149,17 +148,9 @@ export async function dispatch({
       for (const { id } of pending.splice(0)) dropped(id);
     let gated = false;
     const excluded = new Set<string>();
-    // This run's small tasks would otherwise take each core as it frees, and the start would never
-    // see enough at once. A task whose provider is up goes ahead: idle, that provider earns nothing.
-    if (admissions.startsWaiting && !processes.cancelled)
-      for (const { id } of pending) {
-        const needs = view().tasks.get(id)?.needs ?? [];
-        const ready = needs.length > 0 && needs.every((name) => providers.up(name));
-        if (!ready && !preview.get(id)?.startsWith('PROVEN ')) excluded.add(id);
-      }
     try {
       if (source?.refresh && pending.length && performance.now() - refreshedAt >= 250) {
-        const idle = !active.size && !starting;
+        const idle = !active.size;
         let reconsider = false;
         if (idle && !source.exclusive?.()) {
           const usage = budget.placement();
@@ -227,13 +218,29 @@ export async function dispatch({
             : pending.indexOf(normal[preferred] as Candidate);
         if (next < 0) break;
         const candidate = pending[next] as (typeof pending)[number];
-        const shared = sharing(candidate.id);
         const needs = view().tasks.get(candidate.id)?.needs ?? [];
         const allocation = lanes.allocate(candidate.lane);
         let dispatched = false;
         try {
           const minimum = startRoom(candidate.id, allocation);
           const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
+          if (
+            !proven &&
+            !processes.cancelled &&
+            needs.some(
+              (name) =>
+                !providers.settled(name, allocation.slot) &&
+                (providers.attemptedInstance(name, allocation.slot) ||
+                  [...active.values()].some(
+                    (entry) =>
+                      (providers.lane(name) === undefined || entry.slot === allocation.slot) &&
+                      view().tasks.get(entry.id)?.needs?.includes(name),
+                  )),
+            )
+          ) {
+            excluded.add(candidate.id);
+            continue;
+          }
           if (!proven && !processes.cancelled) {
             const soloElsewhere = source?.worker === true && budget.soloElsewhere();
             let room = !soloElsewhere;
@@ -272,65 +279,6 @@ export async function dispatch({
               continue;
             }
           }
-          if (shared) {
-            const sharedStartup = needs.some(
-              (name) =>
-                providers.lane(name) === undefined &&
-                !providers.settled(name) &&
-                // An admitted dependent may still be deciding, before its provider attempt exists.
-                (providers.attemptedInstance(name) ||
-                  [...active.values()].some((entry) =>
-                    view().tasks.get(entry.id)?.needs?.includes(name),
-                  )),
-            );
-            if (sharedStartup) {
-              excluded.add(candidate.id);
-              budget.release(candidate.id);
-              continue;
-            }
-          }
-          if (
-            !shared &&
-            jobs > 1 &&
-            !processes.cancelled &&
-            candidate.lane !== undefined &&
-            candidate.lane !== 'solo' &&
-            !lanes.exhausted(candidate.lane) &&
-            preview.get(candidate.id)?.startsWith('RUN ')
-          ) {
-            const task = view().tasks.get(candidate.id);
-            if (!task) throw new Error(`undeclared task '${candidate.id}'`);
-            const waiting = task.needs?.find(
-              (name) => providers.lane(name) === undefined && !providers.settled(name),
-            );
-            if (waiting !== undefined) {
-              excluded.add(candidate.id);
-              const start = !starting && !providers.startingUnlaned();
-              // A provider starts only when its task could, or services boot into a full host. The
-              // claim is given back at once: a start holds only its own `start-cores`.
-              if (start && !budget.claim(candidate.id, source?.priority?.(candidate.id))) {
-                gated = true;
-                continue;
-              }
-              budget.release(candidate.id);
-              if (start) {
-                const provider = view().providers.get(waiting);
-                if (!provider) throw new Error(`unknown provider '${waiting}'`);
-                starting = startProvider(waiting, provider)
-                  .then(
-                    () => {},
-                    (error) => {
-                      fail(error);
-                    },
-                  )
-                  .finally(() => {
-                    starting = undefined;
-                    notify();
-                  });
-              }
-              continue;
-            }
-          }
           if (
             !proven &&
             !processes.cancelled &&
@@ -346,6 +294,7 @@ export async function dispatch({
             id: entry.id,
             lane: entry.lane,
             ownsJob: true,
+            slot: allocation.slot,
             done: Promise.resolve(),
           };
           active.set(entry.index, running);
@@ -414,12 +363,7 @@ export async function dispatch({
     } catch (error) {
       fail(error);
     }
-    try {
-      if (admissions.resumeStarts(processes.cancelled, source?.priority)) held = true;
-    } catch (error) {
-      fail(error);
-    }
-    if (!active.size && !starting && !gated && !watched.size) break;
+    if (!active.size && !gated && !watched.size) break;
     // Nothing notifies this loop when another run releases its claim or a remote job changes,
     // so only a held task, an aborted run that must still wake its waiters, or an offered run
     // polls; a timer left pending would also keep a finished run alive until it fired.
@@ -432,7 +376,6 @@ export async function dispatch({
         : undefined;
     await Promise.race([
       admissions.changed,
-      ...(starting ? [starting] : []),
       ...[...active.values()].map((entry) => entry.done),
       ...(polled ? [polled] : []),
       ...(!failed() ? [processes.memory.failure] : []),

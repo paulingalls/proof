@@ -52,12 +52,6 @@ export class Providers {
     private readonly report: (message: string) => void,
     private readonly tasks: () => Iterable<Task>,
     private readonly initial: Map<string, Provider>,
-    /** Waits for room to start; the returned function gives it back. */
-    private readonly admit: (
-      display: string,
-      name: string,
-      declaration: Provider,
-    ) => Promise<() => void>,
   ) {}
 
   attempted(needs: string[]) {
@@ -94,12 +88,6 @@ export class Providers {
     );
   }
 
-  startingUnlaned() {
-    return this.instances().some(
-      (attempt) => this.lane(attempt.name) === undefined && !attempt.settled,
-    );
-  }
-
   live() {
     return this.instances().some((attempt) => !attempt.stopped);
   }
@@ -131,10 +119,8 @@ export class Providers {
 
   private async startAttempt(name: string, attempt: Attempt, stopping?: Promise<void>) {
     let directory: string | undefined;
-    let release = () => {};
     try {
       await stopping;
-      release = await this.admit(name, attempt.name, attempt.declaration);
       let path: string;
       try {
         directory = mkdtempSync(join(resolve(statePath()), 'provider-env-'));
@@ -156,7 +142,6 @@ export class Providers {
       else if (result.error) this.report(`provider '${name}' start ready${logSuffix(result)}`);
       return result.ready;
     } finally {
-      release();
       attempt.settled = true;
       if (directory) rmSync(directory, { recursive: true, force: true });
     }

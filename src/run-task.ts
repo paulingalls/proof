@@ -61,7 +61,8 @@ type Context = {
   fail: () => void;
   skipped: (id: string) => void;
   retain: (needs: string[]) => void;
-  suspend: () => void;
+  starting: () => Promise<void>;
+  running: () => void;
   resume: () => Promise<void>;
 };
 export async function runTask(
@@ -96,7 +97,8 @@ export async function runTask(
     fail,
     skipped,
     retain,
-    suspend,
+    starting,
+    running,
     resume,
   }: Context,
 ): Promise<TaskResult | undefined> {
@@ -150,18 +152,21 @@ export async function runTask(
     printRevision();
     let started = false;
     if (decision.state === 'RUN' && !processes.cancelled) {
+      if (!exhausted && (task.needs ?? []).some((name) => !providers.settled(name, slot)))
+        await starting();
+      else await resume();
       for (const name of exhausted ? [] : (task.needs ?? [])) {
         if (processes.cancelled) break;
         const provider = view.providers.get(name);
         if (!provider) throw new Error(`unknown provider '${name}'`);
         started = true;
-        if (!providers.attemptedInstance(name, slot) || !providers.ready(name, slot)) suspend();
         const ready = await startProvider(name, provider, slot);
         const providerLane = providers.lane(name);
         if (!ready && providerLane !== undefined && slot !== undefined)
           lanes.retire(providerLane, slot);
       }
     }
+    running();
     if (started) {
       view = currentView();
       task = view.tasks.get(id);

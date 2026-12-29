@@ -125,12 +125,6 @@ export class CoreBudget {
     this.prices = taskPrices(rows, tasks, providers);
   }
 
-  /** Prices something the run claims for that is not a task. */
-  price(id: string, cores: number, memoryGb: number) {
-    this.prices.set(id, cores);
-    this.memories.set(id, memoryGb);
-  }
-
   private liveUsage(): CoreUsage {
     let count = 0;
     let claimed = 0;
@@ -245,7 +239,7 @@ export class CoreBudget {
     if (this.owns(id)) return true;
     const price = Math.max(this.prices.get(id) ?? 1, minimum);
     if (priority === 'immediate') {
-      this.write(`claiming '${id}'`, () => this.insertClaim(id));
+      this.write(`claiming '${id}'`, () => this.insertClaim(id, price));
     } else {
       const known = this.refusal.get(priority);
       if (known && (!known.usage || known.earlier || !fits(known.usage, price, this.memoryOf(id))))
@@ -278,12 +272,12 @@ export class CoreBudget {
     return this.memories.get(id) ?? 0;
   }
 
-  private insertClaim(id: string) {
+  private insertClaim(id: string, price: number) {
     this.db
       .query(
         'INSERT INTO claims (run, task, owner, price, memory, claimed_at) VALUES (?, ?, ?, ?, ?, ?)',
       )
-      .run(this.run, id, process.pid, this.prices.get(id) ?? 1, this.memoryOf(id), Date.now());
+      .run(this.run, id, process.pid, price, this.memoryOf(id), Date.now());
   }
 
   private reserve(
@@ -335,7 +329,7 @@ export class CoreBudget {
     const table = background ? 'background_waiters' : 'waiters';
     const admitted = earlier === 0 && fits(usage, price, this.memoryOf(id));
     if (admitted) {
-      this.insertClaim(id);
+      this.insertClaim(id, price);
       this.db.query(`DELETE FROM ${table} WHERE run = ?`).run(this.run);
     } else if (background) {
       this.db
@@ -378,6 +372,16 @@ export class CoreBudget {
     return roomInMemory(usage, gb)
       ? ''
       : `; needs ${gb.toFixed(1)} GB with ${usage.memory.toFixed(1)} of ${usage.memoryCapacity.toFixed(1)} GB claimed${gb > usage.free ? ` and ${Math.max(0, usage.free).toFixed(1)} GB free` : ''}`;
+  }
+
+  running(id: string) {
+    if (!this.owns(id)) return;
+    this.write(`shrinking '${id}'`, () => {
+      const { changes } = this.db
+        .query('UPDATE claims SET price = ? WHERE run = ? AND task = ?')
+        .run(this.prices.get(id) ?? 1, this.run, id);
+      if (changes !== 1) throw new Error(`missing core claim for '${id}'`);
+    });
   }
 
   bind(id: string, pgid: number) {
