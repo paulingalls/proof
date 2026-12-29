@@ -165,24 +165,28 @@ export class Jobs {
     usage: CoreUsage,
     kind: JobKind = 'ordinary',
     noRoom?: string,
-    figure?: { busy: number; cpus: number },
+    figure?: { busy: number; cpus: number; waiting: string[] },
   ) {
     const waiting = eligibility(project, platform, [], kind);
-    await this.query(
-      `${figure ? 'WITH registered AS (' : ''}INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, no_room, seen_at)
+    const cpuFree = !!figure && figure.busy <= 0.6 * figure.cpus;
+    const rows = await this.query<{ id: string }>(
+      `WITH eligible AS (SELECT id::text AS id FROM jobs WHERE ${waiting.predicate}), registered AS (INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, no_room, seen_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, clock_timestamp())
        ON CONFLICT (project, host) DO UPDATE SET platform = excluded.platform,
        capacity = excluded.capacity, claimed = excluded.claimed,
        proof_version = excluded.proof_version, no_room = excluded.no_room, seen_at = excluded.seen_at
        ${
          figure
-           ? `) INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting)
+           ? `), minute AS (INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting, idle_while_waiting)
          SELECT ?, date_trunc('minute', clock_timestamp()), ?, ?,
            (SELECT count(*) FROM jobs WHERE ${unclaimed}),
-           EXISTS (SELECT 1 FROM jobs WHERE ${waiting.predicate})
-         ON CONFLICT (host, minute) DO UPDATE SET waiting = host_minutes.waiting OR excluded.waiting`
+           EXISTS (SELECT 1 FROM eligible),
+           ? = 1 AND EXISTS (SELECT 1 FROM eligible WHERE id IN (SELECT jsonb_array_elements_text(?::text::jsonb)))
+         ON CONFLICT (host, minute) DO UPDATE SET waiting = host_minutes.waiting OR excluded.waiting,
+           idle_while_waiting = coalesce(host_minutes.idle_while_waiting, false) OR excluded.idle_while_waiting`
            : ''
-}`,
+}) SELECT id FROM eligible`,
+      ...waiting.values,
       project,
       encode(host, kind),
       encode(platform, kind),
@@ -190,8 +194,11 @@ export class Jobs {
       usage.claimed,
       version,
       noRoom ?? null,
-      ...(figure ? [host, figure.busy, figure.cpus, ...waiting.values] : []),
+      ...(figure
+        ? [host, figure.busy, figure.cpus, Number(cpuFree), JSON.stringify(figure.waiting)]
+        : []),
     );
+    return rows.map((row) => row.id);
   }
 
   async removeWorker(project: string, host: string, kind: JobKind = 'ordinary') {

@@ -114,6 +114,9 @@ test('a 0.79.0 store gains verdicts while its worker keeps beating', async () =>
         (await f.sql`SELECT 1 FROM workers WHERE seen_at > 'epoch'::timestamptz`).length > 0,
     );
     await waitFor(async () => (await f.sql`SELECT 1 FROM host_minutes`).length > 0);
+    await f.sql`CREATE FUNCTION pin_minute() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN NEW.minute := coalesce((SELECT min(minute) FROM host_minutes), NEW.minute); RETURN NEW; END $$`;
+    await f.sql`CREATE TRIGGER pin_minute BEFORE INSERT ON host_minutes FOR EACH ROW EXECUTE FUNCTION pin_minute()`;
     const other = clone(f.source);
     other.commit({ 'proof.yaml': JSON.stringify({ version: 1, project: 'other', tasks: {} }) });
     const current = launch(other, ['work'], { ...f.workerEnv, FAST_CLOCK_MS: '20000' });

@@ -144,7 +144,7 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
       if (!existsSync(${JSON.stringify(tick)})) return fn();
       const next = Number(readFileSync(${JSON.stringify(tick)}, 'utf8'));
       if (next > beat) { beat = next; fn(); }
-    } : fn, ms === 20000 ? 50 : ms, ...args);
+    } : fn, ms === 20000 ? 500 : ms, ...args);
     mock.module('node:os', () => ({ ...real, cpus: () => {
       const at = performance.now();
       user += (at - last) * (existsSync(${JSON.stringify(burning)}) ? Number(readFileSync(${JSON.stringify(burning)}, 'utf8')) : 0); last = at;
@@ -167,19 +167,22 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
           before.at,
       );
     };
-    const verdicts: unknown[] = [];
-    const verdict = async (phase: string) =>
+    const verdicts: { phase: string; idle: unknown[]; readings: unknown }[] = [];
+    const verdict = async (phase: string) => {
+      const rows = await f.sql`SELECT busy, waiting, idle_while_waiting FROM host_minutes`;
       verdicts.push({
         phase,
-        rows: await f.sql`SELECT busy, waiting, idle_while_waiting FROM host_minutes`,
+        idle: rows.map((row: { idle_while_waiting: boolean | null }) => row.idle_while_waiting),
+        readings: rows,
       });
+    };
     const [sample] = await f.sql`SELECT * FROM host_minutes`;
     const [first, second] = readFileSync(readings, 'utf8')
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
     expect(sample.cpus).toBe(4);
-    expect(sample.busy).toBeCloseTo(
+    expect(sample.busy, JSON.stringify({ sample, first, second })).toBeCloseTo(
       (second.busy - first.busy) / ((second.at - first.at) / 1000),
       1,
     );
@@ -213,9 +216,6 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     ]);
     const report = f.poster.cli(['stats', '--json'], f.env);
     expect(report.code, report.err).toBe(0);
-    expect(JSON.parse(report.out).hosts).toMatchObject([
-      { coveredMinutes: 1, idleWhileWaitingMinutes: 1 },
-    ]);
     secondWorker.child.kill('SIGTERM');
     await exited(secondWorker.child, secondWorker.done);
     writeFileSync(burning, '0');
@@ -237,11 +237,17 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     await f.sql`UPDATE jobs SET claim_host = 'elsewhere', claim_token = 'held', claimed_at = clock_timestamp()`;
     await beat();
     await verdict('claimed after observation');
-    expect(verdicts, JSON.stringify(verdicts)).toMatchObject([
-      { phase: 'first observation', rows: [{ idle_while_waiting: false }] },
-      { phase: 'whole quiet interval', rows: [{ idle_while_waiting: true }] },
-      { phase: 'busy waiting after quiet sample', rows: [{ idle_while_waiting: false }] },
-      { phase: 'claimed after observation', rows: [{ idle_while_waiting: false }] },
+    expect(
+      verdicts.map(({ phase, idle }) => ({ phase, idle })),
+      JSON.stringify(verdicts),
+    ).toEqual([
+      { phase: 'first observation', idle: [false] },
+      { phase: 'whole quiet interval', idle: [true] },
+      { phase: 'busy waiting after quiet sample', idle: [false] },
+      { phase: 'claimed after observation', idle: [false] },
+    ]);
+    expect(JSON.parse(report.out).hosts).toMatchObject([
+      { coveredMinutes: 1, idleWhileWaitingMinutes: 1 },
     ]);
     await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL`;
     rmSync(tick);
