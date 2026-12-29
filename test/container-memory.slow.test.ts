@@ -36,7 +36,12 @@ async function finish(f: Fixture, run: Run | undefined, ...ids: string[]) {
 }
 
 test('a run waits, before its first provider, until another run’s containers have stopped', async () => {
-  const a = fixture({ a: task(command('a'), ['p']), last: task(command('last')) });
+  const tasks = {
+    a: task(command('a'), ['p']),
+    last: task(command('last')),
+    tail: task(command('tail')),
+  };
+  const a = fixture(tasks);
   const up = join(a.directory(), 'up');
   const only = provider(
     6,
@@ -48,7 +53,7 @@ test('a run waits, before its first provider, until another run’s containers h
       version: 1,
       project: 'jobs',
       providers: { p: only },
-      tasks: { a: task(command('a'), ['p']), last: task(command('last')) },
+      tasks,
     }),
   });
   const b = fixture(
@@ -56,10 +61,10 @@ test('a run waits, before its first provider, until another run’s containers h
     { p: provider(6, `mkdir '${up}'`, `rmdir '${up}'`) },
   );
   host(a, b);
-  const first = launch(a, a.env, '--jobs', '2', '--priority', 'background');
+  const first = launch(a, a.env, '--jobs', '3', '--priority', 'background');
   let second: Run | undefined;
   try {
-    await until(() => a.has('a') && a.has('last'));
+    await until(() => a.has('a') && a.has('last') && a.has('tail'));
     second = launch(b, b.env, '--jobs', '2');
     await until(() => b.has('free') && Boolean(second?.text().includes('container memory:')));
     expect(second.text()).toContain(
@@ -78,14 +83,17 @@ test('a run waits, before its first provider, until another run’s containers h
       ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
     ).toEqual({ gb: 6 });
     writeFileSync(join(up, 'release-stop'), '');
+    // The share comes back when the provider stops, while the first run still has work.
     await until(() => b.has('b'));
+    expect(a.has('release-tail')).toBe(false);
+    a.mark('release-tail');
     b.mark('release-b');
     b.mark('release-free');
     await first.green();
     await second.green();
   } finally {
     if (existsSync(up)) writeFileSync(join(up, 'release-stop'), '');
-    await finish(a, first, 'a', 'last');
+    await finish(a, first, 'a', 'last', 'tail');
     await finish(b, second, 'b', 'free');
   }
 });

@@ -2,8 +2,8 @@
 
 ## 0.79.9
 
-- An idle worker refused only for cores keeps its retained container memory and its run's
-  place in line. It gives memory back for container admission or another run's solo task.
+- An idle worker gives retained container memory back only when container admission refuses its
+  job. Any other refusal keeps the memory and its run's place in line.
 - Container memory remains reserved until provider stops finish, including when a worker
   drops jobs or task completions overlap.
 
