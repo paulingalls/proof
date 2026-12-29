@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.79.13
+
+- A provider restarts only after its previous stop ends. Remote demand changes keep
+  independent tasks admitting during a stop, and the run waits for every stop before finishing.
+
 ## 0.79.12
 
 - Provider stops overlap again, so an offering run keeps starting ready tasks and retains its

@@ -80,7 +80,7 @@ export async function dispatch({
   offline: () => boolean;
   dropped: (id: string) => Promise<void>;
   remoteCompleted?: (id: string, result: TaskResult) => Promise<void>;
-  demandChanged?: (remote: Set<string>) => Promise<void>;
+  demandChanged?: (remote: Set<string>) => void;
   fail: (error: unknown) => void;
   failed: () => boolean;
 }) {
@@ -128,7 +128,7 @@ export async function dispatch({
             } else if (at < 0) pending.push(candidate);
           }
         }
-        await demandChanged?.(new Set(watched.keys()));
+        demandChanged?.(new Set(watched.keys()));
       }
       processes.memory.check();
       held = admissions.resumeReady(processes.cancelled, source?.priority);
@@ -363,7 +363,7 @@ export async function dispatch({
                 pending.splice(next, 1);
                 if (source.observe && !processes.cancelled) {
                   watched.set(entry.id, entry);
-                  await demandChanged?.(new Set(watched.keys()));
+                  demandChanged?.(new Set(watched.keys()));
                 } else await dropped(entry.id);
                 continue;
               }
