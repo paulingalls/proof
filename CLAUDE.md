@@ -20,8 +20,9 @@ Never run `bun test`, with or without `scripts/guarded`. A bare run is refused b
 
 ## How the work is run
 
-- Every change to proof's code gets a card and an independent review before it merges, however
-  urgent. Only a one-line docs change or a release bump goes by hand.
+- A change to proof goes through an xp card, with its independent review, however urgent. A
+  one-line fix, a docs-only change or a release bump may go by hand; ask for a review of those too
+  when being wrong would be silent.
 - Start the fix when the cause is found. Ask Paul only about money, requirements or product
   behaviour, and keep working while waiting.
 - Two leads work here. Neither reserves files or sets a landing order: say what you are building so
