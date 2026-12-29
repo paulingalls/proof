@@ -224,7 +224,7 @@ test('a run ends when its memory sampler fails while a task waits for a job slot
 for (const interrupt of [false, true]) {
   test(`an active start drains its group and stops after cancellation; interrupt=${interrupt}`, async () => {
     const f = fixture(
-      { a: task('touch scratch/a', ['p']), wake: task(wait('child')), pending: task('true') },
+      { a: task('touch scratch/a', ['p']), pending: task('true') },
       {
         p: {
           start: `trap 'kill $kid; wait $kid; exit 130' INT TERM; echo $$ > scratch/pid; sleep 60 & kid=$!; echo $kid > scratch/child; wait $kid`,
@@ -233,7 +233,7 @@ for (const interrupt of [false, true]) {
         },
       },
     );
-    f.env.PROOF_CPUS = '3';
+    f.env.PROOF_CPUS = '2';
     const running = preloaded(
       f,
       `
@@ -279,7 +279,7 @@ test('dispatch failure ends a task before stopping its provider', async () => {
   const f = fixture(
     {
       a: task(`echo $$ > scratch/pid; ${wait('release')}`, ['p']),
-      b: task(`${wait('wake')}`),
+      b: task(`touch scratch/b; ${wait('release-b')}`),
       pending: task('true'),
     },
     {
@@ -309,14 +309,15 @@ test('dispatch failure ends a task before stopping its provider', async () => {
       return exec.call(this, sql, ...args);
     };
   `,
-    ['run', '--jobs', '2'],
+    ['run', '--jobs', '3'],
   );
   try {
-    await until(() => f.has('pid'));
+    await until(() => f.has('pid') && f.has('b'));
     f.mark('wake');
     await until(() => f.has('stops'));
   } finally {
     f.mark('release');
+    f.mark('release-b');
     f.mark('wake');
     if (f.has('pid')) killGroup(Number(f.read('pid')));
     await running.child.exited;
