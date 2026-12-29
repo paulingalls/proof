@@ -62,6 +62,9 @@ const now = performance.now.bind(performance); performance.now = () => now() + (
   expect(f.poster.cli(['plan'], f.env).code).toBe(0);
   await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
     VALUES ('work', 'local', 'history', 'green', 1, ${warm ? 1 : 2}, 'host', 'old', 0, ${new Date().toISOString()})`;
+  if (aged)
+    await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
+      VALUES ('work', 'a', 'history', 'green', 10, 10, 'host', 'old', 0, ${new Date().toISOString()})`;
   const env = { ...f.workerEnv, PROOF_CPUS: warm ? '3' : '4' };
   if (!offer) expect(f.post().code).toBe(0);
   const runs: ReturnType<typeof launch>[] = [];
@@ -92,17 +95,18 @@ const now = performance.now.bind(performance); performance.now = () => now() + (
   const rows = async (): Promise<
     { task: string; claim_token: string | null; outcome: string | null }[]
   > => f.sql`SELECT task, claim_token, outcome FROM jobs ORDER BY task`;
+  const report = async () => {
+    using db = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
+    return `aged=${has('aged')}; order=${has('order') ? readFileSync(join(control, 'order'), 'utf8') : ''}\n${JSON.stringify(await rows())}\n${JSON.stringify(db.query('SELECT * FROM claims').all())}\n${runs.map((r) => r.out() + r.err()).join('\n')}`;
+  };
   const wait = async (check: () => Promise<boolean>) => {
     try {
       await waitFor(check);
     } catch (error) {
-      using db = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
-      throw new Error(
-        `${error}\naged=${has('aged')}; order=${has('order') ? readFileSync(join(control, 'order'), 'utf8') : ''}\n${JSON.stringify(await rows())}\n${JSON.stringify(db.query('SELECT * FROM claims').all())}\n${runs.map((r) => r.out() + r.err()).join('\n')}`,
-      );
+      throw new Error(`${error}\n${await report()}`);
     }
   };
-  return { ...f, has, release, start, blocker, rows, wait, control };
+  return { ...f, has, release, start, blocker, rows, wait, report, control };
 }
 for (const offer of [false, true])
   for (const mode of ['local', 'remote', 'memory']) {
@@ -112,7 +116,7 @@ for (const offer of [false, true])
       if (mode === 'memory')
         for (const [id, gb] of [['a', 7], ...siblings.map((id) => [id, 1]), ['local', 1]])
           await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, peak_gb, host, "commit", dirty, finished_at)
-            VALUES ('work', ${id}, 'memory', 'green', 1, ${id === 'local' ? 2 : 1}, ${gb}, 'host', 'old', 0, ${new Date().toISOString()})`;
+            VALUES ('work', ${id}, 'memory', 'green', ${id === 'a' ? 10 : 1}, ${id === 'a' ? 10 : id === 'local' ? 2 : 1}, ${gb}, 'host', 'old', 0, ${new Date().toISOString()})`;
       const blocker = f.blocker();
       try {
         await f.wait(async () => f.has('local'));
@@ -132,10 +136,7 @@ for (const offer of [false, true])
           await f.wait(async () => siblings.filter(f.has).length > 2);
         } else {
           await Bun.sleep(500);
-          expect(
-            siblings.filter(f.has),
-            `aged=${f.has('aged')}; order=${readFileSync(join(f.control, 'order'), 'utf8')}`,
-          ).toHaveLength(2);
+          expect(siblings.filter(f.has), await f.report()).toHaveLength(2);
         }
         const executor = mode === 'remote' ? f.start(false, true) : first;
         if (mode !== 'remote') {
