@@ -175,8 +175,7 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   - **Amendment, Paul, 2026-12-29:** provider commands have limits: 45 minutes to start,
     five minutes to stop, and a declared `start-timeout` override for a start. The start limit
     includes waiting within the command and never enters task keys. Paul agreed ("yes, I agree
-    with all those recommendations") to "limits on provider commands (45 minutes to start, 5 to
-    stop, a declared override for a start)".
+    with all those recommendations") to the lead's recommended limits; the wording here is the lead's.
   - **Amendment, Paul, 2026-12-27:** `stop` may run in a later proof process than
     `start`, may run after a start that did not finish, and must succeed when there is
     nothing left to stop. Before an attempted start, proof records any stop locally,
