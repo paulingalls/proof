@@ -258,9 +258,9 @@ export class Providers {
     return attempt.ready;
   }
 
-  async stopExcept(remaining: Set<string>) {
+  async stopExcept(remaining: () => Set<string>) {
     for (const attempt of this.instances()) {
-      if (attempt.stopped || remaining.has(attempt.name)) continue;
+      if (attempt.stopped || remaining().has(attempt.name)) continue;
       attempt.stopped = true;
       attempt.stopping = this.stop(attempt);
       await attempt.stopping;
@@ -284,7 +284,7 @@ export class Providers {
   }
 
   async drain() {
-    await this.stopExcept(new Set());
+    await this.stopExcept(() => new Set());
     await Promise.all(this.instances().map((attempt) => attempt.stopping));
   }
 }

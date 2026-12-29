@@ -78,8 +78,8 @@ export async function dispatch({
   ) => Promise<void>;
   source?: ClaimSource;
   offline: () => boolean;
-  dropped: (id: string) => Promise<void>;
-  remoteCompleted?: (id: string, result: TaskResult) => Promise<void>;
+  dropped: (id: string) => void;
+  remoteCompleted?: (id: string, result: TaskResult) => void;
   demandChanged?: (remote: Set<string>) => void;
   fail: (error: unknown) => void;
   failed: () => boolean;
@@ -102,15 +102,17 @@ export async function dispatch({
   let refreshedAt = -Infinity;
   let shortestReported = false;
   while (pending.length || active.size || starting || watched.size) {
-    admissions.listen();
-    budget.pass();
-    // Kept between an own run's solo tasks. A worker drops it, or two could hold each other's next.
-    if (
-      ![...active.values(), ...(source?.worker ? [] : pending)].some(({ lane }) => lane === 'solo')
-    )
-      budget.solo(false);
     let held = false;
     try {
+      admissions.listen();
+      budget.pass();
+      // Kept between an own run's solo tasks. A worker drops it, or two could hold each other's next.
+      if (
+        ![...active.values(), ...(source?.worker ? [] : pending)].some(
+          ({ lane }) => lane === 'solo',
+        )
+      )
+        budget.solo(false);
       if (processes.cancelled) watched.clear();
       else if (source?.observe) {
         for (const event of await source.observe()) {
@@ -124,7 +126,7 @@ export async function dispatch({
             watched.delete(event.id);
             if (event.state === 'done') {
               if (at >= 0) pending.splice(at, 1);
-              await remoteCompleted?.(event.id, event.result);
+              remoteCompleted?.(event.id, event.result);
             } else if (at < 0) pending.push(candidate);
           }
         }
@@ -138,7 +140,7 @@ export async function dispatch({
     // This run's store never reconnects, so a job claimed now could not publish. The source
     // lists what is left again for a run with a new connection.
     if (source?.worker && (offline() || source.draining?.()))
-      for (const { id } of pending.splice(0)) await dropped(id);
+      for (const { id } of pending.splice(0)) dropped(id);
     let gated = false;
     const excluded = new Set<string>();
     // This run's small tasks would otherwise take each core as it frees, and the start would never
@@ -169,14 +171,14 @@ export async function dispatch({
         refreshedAt = performance.now();
         if ('unavailable' in current) {
           console.error(`claim unavailable; this run claims no more jobs: ${current.unavailable}`);
-          for (const { id } of pending.splice(0)) await dropped(id);
+          for (const { id } of pending.splice(0)) dropped(id);
         } else {
           const open = new Set(current.open);
           for (let at = pending.length - 1; at >= 0; at--) {
             const entry = pending[at] as Candidate;
             if (current.yielded || source.draining?.() || !open.has(entry.id)) {
               pending.splice(at, 1);
-              await dropped(entry.id);
+              dropped(entry.id);
             }
           }
         }
@@ -258,7 +260,7 @@ export async function dispatch({
               if (!active.size) budget.solo(false);
               // Memory kept for jobs that cannot start would hold up the run they wait for.
               if (source?.worker && !active.size && containers.holding && memoryRefused) {
-                for (const { id } of pending.splice(0)) await dropped(id);
+                for (const { id } of pending.splice(0)) dropped(id);
                 break;
               }
               continue;
@@ -349,7 +351,7 @@ export async function dispatch({
                 console.error(`claim unavailable; this run claims no more jobs: ${claim.message}`);
                 budget.release(entry.id);
                 active.delete(entry.index);
-                for (const { id } of pending.splice(0)) await dropped(id);
+                for (const { id } of pending.splice(0)) dropped(id);
                 break;
               }
               if (processes.cancelled && !source.worker) {
@@ -364,7 +366,7 @@ export async function dispatch({
                 if (source.observe && !processes.cancelled) {
                   watched.set(entry.id, entry);
                   demandChanged?.(new Set(watched.keys()));
-                } else await dropped(entry.id);
+                } else dropped(entry.id);
                 continue;
               }
               if (claim.state === 'claimed') rerunReason = claim.rerunReason;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.79.14
+
+- Each provider stop checks current local demand before marking the provider stopped. A job
+  returned during another provider’s stop keeps its provider until it finishes.
+- Dispatch failures, including a failed solo-ledger write, abort and drain running tasks before
+  provider teardown. Aborted tasks keep incomplete history without publishing a red or proof.
+
 ## 0.79.13
 
 - A provider restarts only after its previous stop ends. Remote demand changes keep
