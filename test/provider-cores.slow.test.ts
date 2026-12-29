@@ -1,9 +1,8 @@
-import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Provider } from '../src/declarations';
-import { claims, command, hold, launch, seed, share } from './support/budget';
+import { claims, command, hold, launch, openLedger, seed, share } from './support/budget';
 import { fixture, stop, task, until, wait } from './support/jobs';
 
 function declare(f: ReturnType<typeof fixture>, providers: Record<string, unknown>, lanes = {}) {
@@ -118,7 +117,7 @@ test('a task retains one startup claim through all starts and shrinks it in plac
   const first = launch(blocker, { ...blocker.env, PROOF_CPUS: '8' });
   let run: ReturnType<typeof launch> | undefined;
   const row = () => {
-    using db = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
+    using db = openLedger(f.env.PROOF_STATE_DIR);
     return db
       .query('SELECT task, price, memory, claimed_at FROM claims WHERE task = ?')
       .get('a') as { task: string; price: number; memory: number; claimed_at: number } | null;

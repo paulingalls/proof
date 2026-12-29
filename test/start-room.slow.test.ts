@@ -1,7 +1,7 @@
-import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { openLedger } from './support/budget';
 import { Postgres, waitFor } from './support/postgres';
 import { clone, directory, gated, launch, loaded, setup, task } from './support/work';
 
@@ -73,7 +73,7 @@ async function fixture(offer: boolean, warm: boolean, lane?: string, extra = {},
     try {
       await waitFor(check);
     } catch (error) {
-      using db = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
+      using db = openLedger(env.PROOF_STATE_DIR);
       throw new Error(
         `${error}\n${JSON.stringify(await rows())}\n${JSON.stringify(db.query('SELECT * FROM claims').all())}\n${runs.map((r) => r.out() + r.err()).join('\n')}`,
       );
@@ -103,7 +103,7 @@ for (const offer of [false, true])
       await f.wait(async () => f.has('p'));
       expect((await f.rows()).find((r) => r.task === 'a')?.claim_token).not.toBeNull();
       const row = () => {
-        using db = new Database(join(f.workerEnv.PROOF_STATE_DIR, 'core-budget.db'));
+        using db = openLedger(f.workerEnv.PROOF_STATE_DIR);
         return db.query('SELECT task, price, claimed_at FROM claims WHERE task = ?').get('a') as {
           task: string;
           price: number;
@@ -242,7 +242,7 @@ test('two workers acquire the solo turn atomically with their task claims', asyn
     async () =>
       runs.some((r) => r.out().includes('solo task')) || (has('start-a') && has('start-b')),
   );
-  using db = new Database(join(state, 'core-budget.db'));
+  using db = openLedger(state);
   const diagnostics = () => runs.map((r) => r.out() + r.err()).join('\n');
   expect(db.query('SELECT * FROM solos').all(), diagnostics()).toHaveLength(1);
   expect(db.query('SELECT * FROM claims').all(), diagnostics()).toHaveLength(1);
@@ -284,7 +284,7 @@ for (const offered of [false, true]) {
       env,
     );
     await waitFor(async () => existsSync(join(control, 'p')));
-    using db = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
+    using db = openLedger(env.PROOF_STATE_DIR);
     expect(db.query('SELECT * FROM claims').all()).toEqual([]);
     expect(db.query('SELECT * FROM solos').all()).toEqual([]);
     expect(await f.sql`SELECT claim_token FROM jobs`).toEqual([{ claim_token: null }]);

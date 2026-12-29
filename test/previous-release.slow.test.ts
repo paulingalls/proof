@@ -1,9 +1,7 @@
-import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { hostname } from 'node:os';
-import { join } from 'node:path';
 import type { Provider } from '../src/declarations';
-import { command, seed, share } from './support/budget';
+import { command, openLedger, seed, share } from './support/budget';
 import { fixture, stop, task, until, wait } from './support/jobs';
 import { exited, output, Postgres, waitFor, watchOutput } from './support/postgres';
 import { clone, directory, launch, setup } from './support/work';
@@ -191,7 +189,7 @@ for (const oldFirst of [true, false]) {
       return run;
     };
     const row = (id: string) => {
-      using db = new Database(join(holder.env.PROOF_STATE_DIR, 'core-budget.db'));
+      using db = openLedger(holder.env.PROOF_STATE_DIR);
       return db.query('SELECT task, price, claimed_at FROM claims WHERE task = ?').get(id) as {
         task: string;
         price: number;

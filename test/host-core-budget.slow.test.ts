@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupGroup, command, hold, launch, seed, share } from './support/budget';
+import { cleanupGroup, command, hold, launch, openLedger, seed, share } from './support/budget';
 import { alive, fixture, preloaded, stop, task, until, wait } from './support/jobs';
 
 test('different repositories atomically share claims even at jobs=1 and report once per admission', async () => {
@@ -140,8 +140,7 @@ test('competing CLI reservations never overdraw the ledger', async () => {
         (f, i) => f.has(i ? 'b' : 'a') || runs[i]?.text().includes('core budget: holding'),
       ),
     );
-    using db = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
-    db.exec('PRAGMA busy_timeout = 5000');
+    using db = openLedger(env.PROOF_STATE_DIR);
     expect(db.query('SELECT sum(price) AS cores FROM claims').get()).toEqual({ cores: 1 });
     expect(Number(a.has('a')) + Number(b.has('b'))).toBe(1);
     a.mark('release-a');
@@ -243,8 +242,7 @@ test('a killed owner retains its claim until every member of its detached group 
     await until(() => a.has('child') && a.has('leader'));
     pgid = Number(a.read('leader'));
     // The task can run before its group is committed; killed in between, the owner's claim is freed.
-    using ledger = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
-    ledger.exec('PRAGMA busy_timeout = 5000');
+    using ledger = openLedger(env.PROOF_STATE_DIR);
     await until(
       () => ledger.query('SELECT 1 FROM claims WHERE pgid = ?').get(pgid as number) !== null,
     );
@@ -326,7 +324,7 @@ for (const jobs of ['1', '2']) {
       c.mark('release-c');
       await until(() => a.has('provider'));
       const providerStarted = performance.now();
-      using ledger = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
+      using ledger = openLedger(env.PROOF_STATE_DIR);
       const claim = () =>
         ledger
           .query('SELECT run, task, price, memory, claimed_at FROM claims WHERE task = ?')
@@ -449,7 +447,7 @@ test('a claim-binding failure kills and drains the spawned group before releasin
     expect(await run.child.exited).toBe(2);
     expect((await run.output)[1]).toContain('injected bind failure');
     expect(() => process.kill(-(pid as number), 0)).toThrow('ESRCH');
-    using db = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
+    using db = openLedger(f.env.PROOF_STATE_DIR);
     expect(db.query('SELECT * FROM claims').all()).toEqual([]);
   } finally {
     if (pid) cleanupGroup(pid);

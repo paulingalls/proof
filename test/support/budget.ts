@@ -51,14 +51,17 @@ export function cleanupGroup(pid: number) {
     if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
   }
 }
-export function claims(f: Fixture) {
-  using db = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
+export function openLedger(state: string) {
+  const db = new Database(join(state, 'core-budget.db'));
   db.exec('PRAGMA busy_timeout = 5000');
+  return db;
+}
+export function claims(f: Fixture) {
+  using db = openLedger(f.env.PROOF_STATE_DIR);
   return db.query('SELECT task, price FROM claims ORDER BY task').all();
 }
 export function claimedMemory(f: Fixture) {
-  using db = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
-  db.exec('PRAGMA busy_timeout = 5000');
+  using db = openLedger(f.env.PROOF_STATE_DIR);
   return db.query('SELECT task, memory FROM claims ORDER BY task').all();
 }
 export const hold = (id: string, price: string, claimed: string, capacity: number) =>

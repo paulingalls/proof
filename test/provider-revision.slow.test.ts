@@ -1,7 +1,5 @@
-import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { join } from 'node:path';
-import { claims, command, hold, launch, seed, share } from './support/budget';
+import { claims, command, hold, launch, openLedger, seed, share } from './support/budget';
 import { fixture, stop, task, until, wait } from './support/jobs';
 
 for (const [solo, independent] of [
@@ -54,7 +52,7 @@ for (const [solo, independent] of [
         await Bun.sleep(600);
         expect(a.has('revised'), first.text()).toBe(false);
         expect(a.has('compute'), first.text()).toBe(false);
-        using ledger = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
+        using ledger = openLedger(env.PROOF_STATE_DIR);
         expect(ledger.query('SELECT * FROM solos').all()).toEqual([]);
         expect(claims(a)).toEqual([{ task: 'independent', price: 1 }]);
         a.mark('release-independent');
