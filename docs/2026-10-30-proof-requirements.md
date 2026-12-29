@@ -327,7 +327,9 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     use Bun's built-in cryptography and a fresh secret per tail. No key means no tail; green means
     no tail. At most 200 lines and 65,536 UTF-8 bytes, counting the cut marker and display newline;
     an overlong line keeps its suffix and is marked cut. Tails expire after seven days by store time
-    on the next shared-store open; job rows remain. A task declaring `logs: local` sends no tail and
+    whenever jobs are posted, by `post` or an offered run; job rows remain (Paul, 2026-12-28, on
+    moving this off every shared-store open, which cost each command a store update: "Yeah, that's
+    fine"). A task declaring `logs: local` sends no tail and
     this field, like `platforms`, is not keyed; its worker log path and reason may be plaintext
     metadata so the poster can name them. Ordinary run results and SQLite hold no log text. Lapsed
     leases without a worker result report that no log reached the store and why. Anyone with access
