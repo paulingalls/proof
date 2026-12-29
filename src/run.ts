@@ -322,7 +322,7 @@ export async function executeRun({
       if (finished !== undefined) finishedTasks.push(finished);
       stopping++;
       try {
-        await providers.stopExcept(needsOf([...unfinished].filter((id) => !remote.has(id))));
+        await providers.stopExcept(() => needsOf([...unfinished].filter((id) => !remote.has(id))));
       } finally {
         stopping--;
       }
@@ -405,22 +405,22 @@ export async function executeRun({
     await dispatch({
       pending,
       source,
-      remoteCompleted: async (id, result) => {
+      remoteCompleted: (id, result) => {
         if (result.outcome !== 'green') {
           failed = true;
           summary.push(`${result.outcome} ${id}; ${result.ranElsewhere}`);
         }
-        await complete(id, result);
+        complete(id, result).catch((error) => processes.abort(error));
       },
       demandChanged: (ids) => {
         remote = ids;
         stopProviders().catch((error) => processes.abort(error));
       },
       offline: () => store.offline,
-      dropped: async (id) => {
+      dropped: (id) => {
         unfinished.delete(id);
         total--;
-        await stopProviders();
+        stopProviders().catch((error) => processes.abort(error));
       },
       admissions,
       budget,
@@ -468,6 +468,7 @@ export async function executeRun({
           ? 1
           : 0;
   } catch (error) {
+    processes.abort(error);
     try {
       await providers.drain();
       console.log([...summary, ...providers.failures()].join('\n'));

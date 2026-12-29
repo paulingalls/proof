@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { fixture, spawn, stop, task, until, wait } from './support/jobs';
+import { fixture, killGroup, preloaded, spawn, stop, task, until, wait } from './support/jobs';
 
 const worker = `import { existsSync, writeFileSync } from 'node:fs';
 const [id, barrier, delay] = process.argv.slice(2);
@@ -170,3 +170,122 @@ test('a task whose provider is already ready keeps its job slot', async () => {
     await stop(running.child);
   }
 }, 15000);
+
+test('a run ends when its memory sampler fails while a task waits for a job slot', async () => {
+  const f = fixture(
+    { a: command('a', '', 0, ['p']), c: command('c', 'release'), d: command('d', 'release') },
+    { p: { start: `sleep 1; '${process.execPath}' worker.ts ready` } },
+    files,
+  );
+  // The sampler keeps its error, so every later check throws again.
+  const running = preloaded(
+    f,
+    `
+    import { existsSync } from 'node:fs';
+    import { TaskMemories } from ${JSON.stringify(new URL('../src/task-memory.ts', import.meta.url).pathname)};
+    TaskMemories.prototype.check = () => {
+      if (existsSync('scratch/fail')) throw new Error('task-memory sampler: injected');
+    };
+  `,
+    ['run', '--jobs', '2'],
+  );
+  try {
+    await until(() => f.has('ready') && f.has('c') && f.has('d'));
+    await Bun.sleep(200);
+    expect(f.has('a')).toBe(false);
+    f.mark('fail');
+    f.mark('release');
+    const out = await finish(running, 2);
+    expect(out).toContain('incomplete a');
+    expect(f.has('a')).toBe(false);
+  } finally {
+    f.mark('release');
+    running.child.kill('SIGKILL');
+    await running.child.exited;
+  }
+}, 15000);
+
+test('a run ends when the claim that would wake its only task fails', async () => {
+  const f = fixture({ a: command('a', '', 0, ['p']) }, { p: { start: 'true' } }, files);
+  const running = preloaded(
+    f,
+    `
+    import { CoreBudget } from ${JSON.stringify(new URL('../src/core-budget.ts', import.meta.url).pathname)};
+    const claim = CoreBudget.prototype.claim;
+    let fired = false;
+    CoreBudget.prototype.claim = function(...args) {
+      if (!fired && new Error().stack.includes('resumeReady')) {
+        fired = true;
+        throw new Error('injected ledger failure');
+      }
+      return claim.apply(this, args);
+    };
+  `,
+    ['run', '--jobs', '2'],
+  );
+  try {
+    await finish(running, 2);
+    expect((await running.output)[1]).toContain('injected ledger failure');
+  } finally {
+    running.child.kill('SIGKILL');
+    await running.child.exited;
+  }
+}, 15000);
+
+test('dispatch failure ends a task before stopping its provider', async () => {
+  const f = fixture(
+    {
+      a: task(`echo $$ > scratch/pid; ${wait('release')}`, ['p']),
+      b: task(`${wait('wake')}`),
+    },
+    {
+      p: {
+        start: 'true',
+        // Abort's SIGKILL ends the process before a stop that does not wait can spawn; the run's
+        // recorded result is what ends the task.
+        stop: `bun -e "import { Database } from 'bun:sqlite'; const db = new Database(process.env.PROOF_STATE_DIR + '/proof.db', { readonly: true }); console.log(db.query(\\"SELECT 1 FROM results WHERE task = 'a'\\").get() ? 'ended' : 'alive')" >> scratch/stops`,
+      },
+    },
+  );
+  const running = preloaded(
+    f,
+    `
+    import { existsSync, writeFileSync } from 'node:fs';
+    import { CoreBudget } from ${JSON.stringify(new URL('../src/core-budget.ts', import.meta.url).pathname)};
+    const solo = CoreBudget.prototype.solo;
+    let fired = false;
+    // Dispatch's solo write throws once a locked ledger outlasts its retries.
+    CoreBudget.prototype.solo = function(alone) {
+      if (!alone && !fired && existsSync('scratch/pid')) {
+        fired = true;
+        writeFileSync('scratch/injected', 'yes');
+        throw new Error('injected dispatch failure');
+      }
+      return solo.call(this, alone);
+    };
+  `,
+    ['run', '--jobs', '2'],
+  );
+  try {
+    await until(() => f.has('pid'));
+    f.mark('wake');
+    await until(() => f.has('stops'));
+  } finally {
+    f.mark('release');
+    f.mark('wake');
+    if (f.has('pid')) killGroup(Number(f.read('pid')));
+    await running.child.exited;
+  }
+  const [out, err] = await running.output;
+  expect(f.has('injected'), out + err).toBe(true);
+  expect([1, 2], out + err).toContain(await running.child.exited);
+  expect(out + err).toContain('injected dispatch failure');
+  expect(f.read('stops'), out + err).toBe('ended\n');
+  expect(
+    f
+      .rows()
+      .filter((row) => row.task === 'a')
+      .map((row) => row.outcome),
+  ).toEqual(['incomplete']);
+  expect(f.rows('proofs').filter((row) => row.task === 'a')).toEqual([]);
+});

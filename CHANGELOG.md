@@ -1,11 +1,25 @@
 # Changelog
 
-## 0.79.16
+## 0.79.17
 
 - Failed worker setup holds the listed job IDs aside locally for ten minutes from each failure,
   then makes them eligible again in the same worker. The failure line names the delay and
   retained log. Other commits keep running during the holdoff; key declines still last for
   the worker process. Restart workers running older releases to use this retry rule.
+
+## 0.79.16
+
+- A run whose memory sampler fails now ends with that error. A task waiting for a job slot or for
+  cores at that moment was never woken, so the run hung until it was killed.
+- A run also ends when the core ledger fails, for example on a full disk, while its only task
+  waits for cores. Before, it slept without printing the error.
+
+## 0.79.15
+
+- Each provider stop checks current local demand before marking the provider stopped. A job
+  returned during another provider’s stop keeps its provider until it finishes.
+- Dispatch failures, including a failed solo-ledger write, abort and drain running tasks before
+  provider teardown. Aborted tasks keep incomplete history without publishing a red or proof.
 
 ## 0.79.14
 
