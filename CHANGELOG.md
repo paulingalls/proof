@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.79.3
+
+- Workers and offered runs give a shared job room to start after it has waited 10 seconds from
+  its first budget refusal, when only startup cores are short. Siblings may pass before then;
+  afterward only siblings whose providers are all up or that are already proven pass. A job
+  short of running cores or memory does not hold siblings. The job stays unclaimed for other
+  hosts, and siblings resume on the next observation or refresh once it is taken or starts.
+
 ## 0.79.2
 
 - Idle while waiting is judged within each beat: 40% or more CPU free and the same eligible,
