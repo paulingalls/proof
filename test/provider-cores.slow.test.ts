@@ -1,10 +1,10 @@
+import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Provider } from '../src/declarations';
-import { claimedMemory, claims, command, hold, launch, seed, share } from './support/budget';
+import { claims, command, hold, launch, seed, share } from './support/budget';
 import { fixture, stop, task, until, wait } from './support/jobs';
-import { waitFile } from './support/wait-file';
 
 function declare(f: ReturnType<typeof fixture>, providers: Record<string, unknown>, lanes = {}) {
   const root = Bun.YAML.parse(readFileSync(join(f.repo.path, 'proof.yaml'), 'utf8')) as object;
@@ -100,61 +100,52 @@ test('startup releases cores and final RUN reserves the full provider price', as
   }
 }, 20000);
 
-test('start-cores hold the budget while each provider slot starts, then give way to the running price', async () => {
-  const start = `touch scratch/started-$PROOF_LANE_SLOT; ${waitFile('scratch', 'ready-$PROOF_LANE_SLOT', 0.02)}`;
-  const f = fixture({
-    a: { ...task(command('a'), ['device']), lane: 'devices' },
-    b: { ...task(command('b'), ['device']), lane: 'devices' },
-    warm: { ...task('true', ['device']), lane: 'devices' },
-    small: task('touch scratch/small'),
+test('a task retains one startup claim through all starts and shrinks it in place', async () => {
+  const f = fixture({ a: task(command('a'), ['first', 'last']) });
+  declare(f, {
+    first: { start: `touch scratch/first; ${wait('ready-first')}`, 'start-cores': 3 },
+    last: {
+      start: `touch scratch/last; ${wait('ready-last')}`,
+      'start-cores': 6,
+      'memory-gb': 0.5,
+    },
   });
-  declare(
-    f,
-    { device: { start, lane: 'devices', cores: 1, 'start-cores': 3, 'memory-gb': 0.5 } },
-    { devices: 2 },
-  );
+  seed(f, 'a', [2]);
   const blocker = fixture({ blocker: task(command('blocker')) });
-  share(f, blocker, '4');
-  seed(blocker, 'blocker', [2]);
-  const env = { ...f.env, PROOF_CPUS: '4' };
-  const first = launch(blocker, { ...blocker.env, PROOF_CPUS: '4' });
+  share(f, blocker, '8');
+  seed(blocker, 'blocker', [4]);
+  const first = launch(blocker, { ...blocker.env, PROOF_CPUS: '8' });
   let run: ReturnType<typeof launch> | undefined;
-  const started = () => ['0', '1'].filter((slot) => f.has(`started-${slot}`));
+  const row = () => {
+    using db = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
+    return db
+      .query('SELECT task, price, memory, claimed_at FROM claims WHERE task = ?')
+      .get('a') as { task: string; price: number; memory: number; claimed_at: number } | null;
+  };
   try {
     await until(() => blocker.has('blocker'));
-    run = launch(f, env, '--jobs', '2');
-    await until(
-      () => run?.text().includes('core budget: holding') === true && claims(f).length === 1,
-    );
-    await Bun.sleep(300);
-    expect(claims(f)).toEqual([{ task: 'blocker', price: 2 }]);
-    expect(started()).toEqual([]);
-    expect(f.has('small')).toBe(false);
+    run = launch(f, { ...f.env, PROOF_CPUS: '8' });
+    await until(() => f.has('first') || run?.text().includes('core budget: holding') === true);
+    expect(f.has('first'), run.text()).toBe(false);
+    expect(claims(f)).toEqual([{ task: 'blocker', price: 4 }]);
+    expect(f.has('first')).toBe(false);
     blocker.mark('release-blocker');
-    await until(() => started().length === 1);
-    const [slot] = started() as [string];
-    const other = slot === '0' ? '1' : '0';
-    expect(claims(f)).toEqual([{ task: `provider 'device[${slot}]'`, price: 3 }]);
-    expect(claimedMemory(f)).toEqual([{ task: `provider 'device[${slot}]'`, memory: 0.5 }]);
-    await Bun.sleep(500);
-    expect(started()).toEqual([slot]);
-    f.mark(`ready-${slot}`);
-    await until(() => f.has('a') || f.has('b'));
-    const running = f.has('a') ? 'a' : 'b';
-    const waiting = running === 'a' ? 'b' : 'a';
-    expect(claims(f)).toEqual([{ task: running, price: 2 }]);
-    expect(f.has('small')).toBe(false);
-    f.mark(`ready-${other}`);
-    f.mark(`release-${running}`);
-    await until(() => f.has(waiting));
-    f.mark(`release-${waiting}`);
+    await until(() => f.has('first'));
+    const initial = row();
+    if (!initial) throw new Error(run.text());
+    expect(initial).toMatchObject({ task: 'a', price: 6, memory: 0.5 });
+    f.mark('ready-first');
+    await until(() => f.has('last'));
+    expect(row()).toEqual(initial);
+    f.mark('ready-last');
+    await until(() => f.has('a'));
+    expect(row()).toEqual({ ...initial, price: 2 });
+    f.mark('release-a');
     await first.green();
-    const out = await run.green();
-    expect(out.match(/start ready/g)).toHaveLength(2);
-    expect(out).toMatch(/provider 'device\[[01]\]' start ready .*; cores \d+\.\d, host \d+\.\d/);
+    await run.green();
     expect(claims(f)).toEqual([]);
   } finally {
-    for (const id of ['ready-0', 'ready-1', 'release-a', 'release-b']) f.mark(id);
+    for (const id of ['ready-first', 'ready-last', 'release-a']) f.mark(id);
     blocker.mark('release-blocker');
     await stop(first.child);
     if (run) await stop(run.child);
