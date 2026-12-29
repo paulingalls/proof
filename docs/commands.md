@@ -1978,9 +1978,6 @@ nothing more, finishes the jobs it holds and exits; the command waits for that, 
 longest job takes. With no names, `--drain` drains every worker and the host itself exits 0, so its
 service manager starts it on updated code. `--stop` lasts until `--start` or a host restart.
 
-A worker needs proof 0.71.0 or newer: the signal kills older ones. If any chosen worker is older,
-nothing is drained. Update that clone, then restart the host with SIGTERM while the worker is idle.
-
 The host listens on a loopback port, recorded with its token in `host-control.json` in the state
 directory (mode 600). A worker started without a host drains on SIGUSR2; SIGTERM still returns
 its jobs unfinished.

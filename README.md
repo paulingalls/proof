@@ -1332,9 +1332,9 @@ Give every host the same shape, so a new one is a copy and a difference is a fin
 
 To restart one worker, bring its clone to the commit you want and run `proof host --drain <worker>`:
 it finishes its running jobs first. `proof host --drain` does that for all of them and then exits, so
-the service manager starts the host on new code; `--stop` and `--start` pause workers. Workers older
-than 0.71.0 cannot drain; stop those while idle, since SIGTERM returns a busy one's jobs unfinished. An idle worker keeps the version it started with until it takes a
-job from a newer commit; `proof doctor` in the project shows each worker's version.
+the service manager starts the host on new code; `--stop` and `--start` pause workers. SIGTERM
+returns a busy worker's jobs unfinished. An idle worker keeps the version it started with until it
+takes a job from a newer commit; `proof doctor` in the project shows each worker's version.
 
 `workers` maps names to `{path, fresh?, quiet?, env?}`. `fresh: true` runs `proof work --fresh`,
 so a clone that takes fresh jobs is a second entry with its own path. Paths are absolute git checkout roots (linked

@@ -6,8 +6,6 @@ import { ask, type HostAction, listen, refuseSecondHost } from './host-control';
 import { refuseDuplicateKeys } from './yaml-keys';
 
 export const hostUsage = 'usage: proof host [--drain | --stop | --start [<worker>...]]';
-/** SIGUSR2 kills an older worker outright, orphaning its tasks. */
-const drainsFrom = '0.71.0';
 type Quiet = { from: number; to: number; until: string };
 type Worker = {
   name: string;
@@ -46,7 +44,7 @@ function quietNow(entry: Worker) {
   );
 }
 function launch(path: string) {
-  let identity: { name?: unknown; version?: unknown } = {};
+  let identity: { name?: unknown } = {};
   try {
     identity = JSON.parse(readFileSync(join(path, 'package.json'), 'utf8'));
   } catch (error) {
@@ -56,10 +54,7 @@ function launch(path: string) {
   if (identity.name === pkg.name) {
     const cli = join(path, 'src/cli.ts');
     if (!statSync(cli).isFile()) throw new Error('missing source CLI');
-    return {
-      command: [process.execPath, '--no-env-file', cli, 'work'],
-      version: identity.version,
-    };
+    return [process.execPath, '--no-env-file', cli, 'work'];
   }
   const bin = join(path, 'node_modules/.bin/proof');
   try {
@@ -68,15 +63,7 @@ function launch(path: string) {
   } catch {
     throw new Error('missing executable installed proof at node_modules/.bin/proof');
   }
-  let version: unknown;
-  try {
-    version = JSON.parse(
-      readFileSync(join(path, 'node_modules', pkg.name, 'package.json'), 'utf8'),
-    ).version;
-  } catch {
-    // Only a drain needs the version, and it refuses a worker without one.
-  }
-  return { command: [bin, 'work'], version };
+  return [bin, 'work'];
 }
 /** Checked at every launch, for one worker: a clone changes after the host starts. */
 function checkClone(path: string) {
@@ -158,7 +145,6 @@ async function lines(stream: ReadableStream<Uint8Array>, name: string, output: N
   if (pending) output.write(`[${name}] ${pending}\n`);
 }
 
-type Running = { child: ReturnType<typeof Bun.spawn>; version: unknown };
 export async function host(args: string[]) {
   if (args.length) {
     const action = /^--(drain|stop|start)$/.exec(args[0] as string)?.[1] as HostAction | undefined;
@@ -172,7 +158,7 @@ export async function host(args: string[]) {
   let interrupted = 0;
   let leaving = false;
   const live = new Set<ReturnType<typeof Bun.spawn>>();
-  const running = new Map<string, Running>();
+  const running = new Map<string, ReturnType<typeof Bun.spawn>>();
   const draining = new Set<ReturnType<typeof Bun.spawn>>();
   const stopped = new Set<string>();
   const waits = new Set<() => void>();
@@ -207,17 +193,6 @@ export async function host(args: string[]) {
       for (const wake of waits) wake();
       return started.length ? `started: ${started.join(', ')}` : 'no stopped worker to start';
     }
-    const old = chosen.filter((name) => {
-      const version = running.get(name)?.version;
-      return (
-        running.has(name) &&
-        (typeof version !== 'string' || Bun.semver.order(version, drainsFrom) < 0)
-      );
-    });
-    if (old.length)
-      throw new Error(
-        `cannot drain ${old.join(', ')}: needs proof ${drainsFrom} there; nothing was drained. Update the clone, then restart the host with SIGTERM while that worker is idle: a busy one returns its jobs unfinished`,
-      );
     if (action === 'stop') for (const name of chosen) stopped.add(name);
     if (action === 'drain' && !names.length) {
       leaving = true;
@@ -225,7 +200,7 @@ export async function host(args: string[]) {
     }
     await Promise.all(
       chosen.map(async (name) => {
-        const child = running.get(name)?.child;
+        const child = running.get(name);
         if (!child) return;
         // One signal is enough, however many callers wait for it.
         if (!draining.has(child)) {
@@ -258,15 +233,14 @@ export async function host(args: string[]) {
       let drained = false;
       let problem = '';
       try {
-        let launcher: ReturnType<typeof launch>;
+        let command: ReturnType<typeof launch>;
         try {
           checkClone(entry.path);
-          launcher = launch(entry.path);
+          command = launch(entry.path);
         } catch (error) {
           problem = (error as Error).message;
           throw error;
         }
-        const { command, version } = launcher;
         const child = Bun.spawn([...command, ...(entry.fresh ? ['--fresh'] : [])], {
           cwd: entry.path,
           env: { ...process.env, ...entry.env, PROOF_HOST_PID: String(process.pid) },
@@ -275,7 +249,7 @@ export async function host(args: string[]) {
           stderr: 'pipe',
         });
         live.add(child);
-        running.set(entry.name, { child, version });
+        running.set(entry.name, child);
         const watch = setInterval(() => {
           // Leaving `live` keeps a host stop from sending a second signal, which kills tasks.
           if (quietNow(entry) && live.delete(child)) child.kill('SIGTERM');
