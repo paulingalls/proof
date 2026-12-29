@@ -11,9 +11,17 @@ function declare(f: ReturnType<typeof fixture>, providers: Record<string, unknow
   f.repo.commit({ 'proof.yaml': JSON.stringify({ ...root, providers, lanes }) });
 }
 
-test('provider cores, start-cores and memory-gb accept positive fractions and refuse invalid costs naming the provider', () => {
+test('provider number fields accept positive fractions and refuse invalid values naming the provider', () => {
   const f = fixture({ a: task('true', ['device']) });
-  declare(f, { device: { start: 'true', cores: 0.25, 'start-cores': 1.5, 'memory-gb': 0.5 } });
+  declare(f, {
+    device: {
+      start: 'true',
+      cores: 0.25,
+      'start-cores': 1.5,
+      'memory-gb': 0.5,
+      'start-timeout': 7.5,
+    },
+  });
   expect(f.run().code).toBe(0);
   const refused = (message: string) => {
     const result = f.repo.cli(['plan'], f.env);
@@ -21,7 +29,7 @@ test('provider cores, start-cores and memory-gb accept positive fractions and re
     expect(result.err).toContain("provider 'device'");
     expect(result.err).toContain(message);
   };
-  for (const field of ['cores', 'start-cores', 'memory-gb']) {
+  for (const field of ['cores', 'start-cores', 'memory-gb', 'start-timeout']) {
     for (const cost of [0, -1, '2', null, true]) {
       declare(f, { device: { start: 'true', [field]: cost } });
       refused(`${field}: expected a positive finite number`);

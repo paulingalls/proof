@@ -73,6 +73,7 @@ tasks:
       - test/orphan.slow.test.ts
       - test/jobs.slow.test.ts
       - test/task-cores.slow.test.ts
+      - test/support/fast-clock.ts
       - test/support/jobs.ts
       - test/support/wait-file.ts
       - test/support/repo.ts

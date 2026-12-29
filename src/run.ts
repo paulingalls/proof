@@ -108,7 +108,7 @@ export async function executeRun({
   let admitStart: ConstructorParameters<typeof Providers>[4] | undefined;
   const pool = new BlobPool();
   const providers = new Providers(
-    async (command, stopping, name, environment) => {
+    async (command, stopping, name, limit, environment) => {
       const start = new Date();
       const busy = hostBusySeconds();
       const result = await processes.execute(
@@ -124,12 +124,14 @@ export async function executeRun({
               task: name,
               live: jobs === 1,
             },
+        limit,
       );
       const end = new Date();
       if (!stopping) {
         refresh();
       }
-      const problem = result.code === 0 && !result.signal ? environment?.accept() : undefined;
+      let problem = result.code === 0 && !result.signal ? environment?.accept() : undefined;
+      if (result.budgetKilled === 'timeout') problem = `killed at budget after ${limit} seconds`;
       const ready = result.code === 0 && !result.signal && !problem;
       const outcome = ready
         ? 'ready'

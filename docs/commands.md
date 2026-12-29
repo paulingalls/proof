@@ -568,11 +568,23 @@ Providers without `lane` start once; laned providers start once per used slot. D
 await their instance’s readiness, and teardown waits for all running and pending users. Starts use the same capture and display rules, with `--- provider-<name>`
 blocks above one job. After every task summary and provider teardown, a failed-start block
 prints each provider's distinct blocked-task count, followed by each failed instance's exit
-code, absolute retained log path and last 20 log lines. An environment-channel problem
-replaces the exit code when exports are rejected or the channel cannot be created.
+code, absolute retained log path and last 20 log lines. A start-limit or environment-channel problem
+replaces the exit code when the limit expires, exports are rejected or the channel cannot be created.
 Provider-blocked `incomplete` lines name the failed providers, including allocated slots.
 Counts include exhausted-lane dependents needing that provider, even keyless tasks, and
 exclude PROVEN and unselected tasks. Each task counts once per provider across failed slots.
+
+A provider start has a 2,700-second (45-minute) limit from spawn, including waiting within
+the command for another run's resource. An admission wait before spawn consumes none of it.
+Optional provider `start-timeout: 120` replaces the default with 120 seconds; positive finite
+numbers, including fractions, are accepted. Invalid values refuse the declaration naming the
+provider. Changing it preserves task keys unless selected declaration bytes change.
+At expiry, proof kills and drains the whole process group, then runs the stop command.
+Dependents record incomplete; their lines name the provider and limit. The failed-start block
+retains the same limit and log. Every stop has a 300-second (five-minute) limit, both live and
+recovered. Expiry kills and drains its group and reports stop failed. Live failure ends the run
+with exit 1, preserving task proofs and removing the record; recovery failure retains its
+record for the next entry and continues this run's tasks without retrying within this entry.
 
 Each provider start and each configured stop command prints a timing line to stdout
 when it finishes, in every `--jobs` mode, before the final summary:
@@ -769,8 +781,8 @@ and sandbox construction consume none of the budget. Expiry immediately sends SI
 the whole task process group, including children that ignore SIGTERM; traps do not run.
 The group drains before sandbox cleanup and slot release. The task records red with its
 measured elapsed seconds, retains its log, and makes `run` exit 1. Siblings and queued tasks
-continue. An interrupt already in progress takes precedence: its handler can finish beyond
-the budget and the task records incomplete with exit 129/130/143. Timers are cleared on completion.
+continue. After an interrupt, the budget still kills a command that outlives it; the task
+records incomplete with exit 129/130/143. Timers are cleared on completion.
 `timeout` does not enter keys, except that editing a selected declaration file changes its
 input bytes as usual.
 
@@ -784,8 +796,8 @@ swapped out: resident size alone falls as memory runs short, when a cap matters 
 no subprocess. It sums process-group members and descendants and retains
 live tracked PIDs even after group changes or reparenting. Exceeding the cap takes the same
 SIGKILL, drain and marker cleanup path as timeout. The task records red, siblings continue,
-and the result says `; killed at 1 GB cap; peak <n.n> GB`. An interrupt already in progress
-wins and records incomplete. Sampling failure aborts and drains active work, then exits 2
+and the result says `; killed at 1 GB cap; peak <n.n> GB`. After an interrupt the cap still kills a command that exceeds it,
+while the task records incomplete. Sampling failure aborts and drains active work, then exits 2
 with a task-memory sampler diagnostic, also kept in each aborted task's incomplete line and log.
 On Linux, a process whose stat reports process group `-1` is already exiting: proof skips it,
 as it skips a process that disappears during the read. Other malformed stat lines still fail
@@ -831,7 +843,8 @@ parent is a hangup with the same behavior. A detached caller must keep a parent 
 Ten seconds after a hangup, even one following SIGINT or SIGTERM, remaining active groups are
 killed. Provider teardown still runs;
 a stop command begun after that escalation is killed by 60 seconds after the hangup at the
-latest. SIGINT and SIGTERM retain their existing behavior without an automatic deadline.
+latest. SIGINT and SIGTERM impose no additional deadline; declared task budgets and provider
+command limits still apply.
 Interrupted tasks record incomplete. After printing the preview, an ordinary run stops with
 exit 2 naming every missing or dangling link and its tasks, before starting any task or provider.
 This check covers RUN tasks with no `needs`; providers may create links for their dependents.
