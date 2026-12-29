@@ -1,3 +1,4 @@
+import pkg from '../package.json';
 import { declarations } from './declarations';
 import { hasCommit, RefTree, WorkingTree } from './git';
 import { keyParts } from './key-parts';
@@ -63,7 +64,18 @@ export async function why(args: string[]) {
       return;
     }
     const tree = new RefTree(proof.commit);
-    const previous = declarations(tree).tasks.get(id);
+    let historical: ReturnType<typeof declarations>;
+    try {
+      historical = declarations(tree);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const firstSentence = message.split(/(?<=\.)(?:\s|$)/)[0];
+      console.log(
+        `historical comparison unavailable: proof ${pkg.version} cannot read that commit's declarations: ${firstSentence}`,
+      );
+      return;
+    }
+    const previous = historical.tasks.get(id);
     if (!previous) throw new Error(`proof commit: undeclared task '${id}'`);
     const before = keyParts(previous, tree, true);
     if (proof.env_hashes === null) console.log('env comparison unavailable');
