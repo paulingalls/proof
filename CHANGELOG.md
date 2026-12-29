@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.80.1
+
+- Retained logs and their artifacts older than two days are deleted on the next failure
+  or incomplete log retained in that project. The newest-ten limit per label still applies.
+
 ## 0.80.0
 
 - A task that must start a provider now claims once, before the start: the larger of its own cores
