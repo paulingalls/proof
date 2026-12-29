@@ -553,7 +553,9 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   A job older than ten minutes wins oldest-first ahead of fit on a host that can run it
   alone under those same oversized rules. Its worker takes nothing else until it starts
   or ceases to be open, retaining its turns in the core and container lines.
-  **Proposed amendment, awaiting Paul:** a worker holding container memory it cannot use gives that memory back before keeping any turn; it may lose its core turn once.
+  **Amendment, Paul, 2026-12-29:** a worker holding container memory it cannot use gives that
+  memory back before keeping any turn. Paul: "yes, a stuck worker may lose its place in line once
+  when it gives memory back".
   Keep the checkout and providers while a job runs or a listed job fits. When idle with
   none fitting, reconsider open jobs at most every quarter second; yield for a different
   commit, otherwise retain the run and its waiter turn. Provider teardown finishes before
