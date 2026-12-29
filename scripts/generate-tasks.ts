@@ -56,7 +56,7 @@ const represents: Record<string, string> = {
   'jobs-schema': 'job-needs workers work post offer store-round-trips',
   jobs: 'work-fit job-needs workers work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips',
   'key-parts': 'version-key closure-manifests why unkeyed',
-  key: 'generated-input version-key imports delivered',
+  key: 'generated-input version-key imports delivered generate unkeyed',
   lanes: 'lanes lane-providers',
   lint: 'generate',
   logs: 'red-logs artifacts not-delivered provider-logs',

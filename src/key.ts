@@ -150,14 +150,14 @@ export function selection(task: Task, tree: RefTree, dirty: string[] = []) {
   const selected = select(task, tree, dirty, dirty.length > 0);
   return new Set([
     ...selected.paths,
-    ...task.inputs.flatMap((input) =>
-      typeof input !== 'string' &&
-      'path' in input &&
-      (tree.files.has(input.path) || dirty.includes(input.path))
-        ? [input.path]
-        : [],
-    ),
+    ...jsonPaths(task.inputs).filter((path) => tree.files.has(path) || dirty.includes(path)),
   ]);
+}
+
+export function jsonPaths(inputs: Task['inputs']) {
+  return inputs.flatMap((input) =>
+    typeof input !== 'string' && 'path' in input ? [input.path] : [],
+  );
 }
 
 const matches = new WeakMap<RefTree, Map<string, string[]>>();
@@ -185,13 +185,8 @@ function literalDirectory(pattern: string) {
 export function key(id: string, task: Task, tree: RefTree, dirty: string[] = []): Key {
   if (dirty.length) {
     const selection = select(task, tree, dirty);
-    const path = dirty.find(
-      (path) =>
-        selection.paths.has(path) ||
-        task.inputs.some(
-          (input) => typeof input !== 'string' && 'path' in input && input.path === path,
-        ),
-    );
+    const projected = jsonPaths(task.inputs);
+    const path = dirty.find((path) => selection.paths.has(path) || projected.includes(path));
     if (path && !selection.reason) return { reason: `dirty input '${path}'` };
     if (
       !selection.reason &&

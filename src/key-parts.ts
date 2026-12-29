@@ -1,7 +1,7 @@
 import type { Task } from './declarations';
 import { dimension } from './dimensions';
 import type { RefTree } from './git';
-import { select } from './key';
+import { jsonPaths, select } from './key';
 import { manifestMembers } from './workspaces';
 
 const contents = new WeakMap<RefTree, Map<string, { text: string; pinned: boolean }>>();
@@ -135,14 +135,7 @@ export function keyParts(task: Task, tree: RefTree, historical = false) {
     }
     env.sort(([a], [b]) => compare(a, b));
   }
-  const unkeyed = [
-    ...new Set([
-      ...selection.paths,
-      ...task.inputs.flatMap((input) =>
-        typeof input !== 'string' && 'path' in input ? [input.path] : [],
-      ),
-    ]),
-  ]
+  const unkeyed = [...new Set([...selection.paths, ...jsonPaths(task.inputs)])]
     .filter((path) => task.unkeyed?.has(path))
     .sort();
   return {
