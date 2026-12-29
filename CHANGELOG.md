@@ -10,6 +10,9 @@
 - `stats --by` and `stats --never-green` are gone; each is refused with usage (exit 2). Results no
   longer store dimension values; `doctor` still prints this machine's. Nothing replaces the
   never-green list: in `stats --json` a task whose `median` is `null` has no timed green.
+- `proof host --help` prints the forms of the command and the path of the installed
+  `docs/commands.md`; the host file, restart rules and service examples are in its sections
+  "Keeping a host's workers running" and "Draining workers", no longer in the help text.
 
 ## 0.73.1
 

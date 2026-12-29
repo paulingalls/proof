@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -255,27 +256,13 @@ test('work help describes preparation before generation and retry after failure'
   expect(help).toContain('retry after failure');
 });
 
-test('host help describes configuration, restart and service examples', () => {
+test('host help lists its forms and names the installed manual section', () => {
   const result = repo.cli(['host', '--help'], {}, outside);
   expect(result.code).toBe(0);
-  for (const text of [
-    'host.yaml',
-    'workers:',
-    'path:',
-    'env:',
-    'XDG_CONFIG_HOME',
-    'HOME/.config',
-    '30 seconds',
-    '1, 2, 4, 8, 16, 30',
-    'SIGTERM',
-    'SIGINT',
-    'older',
-    'launchd',
-    'systemd',
-    'ProgramArguments',
-    '<key>ProcessType</key><string>Interactive</string>',
-    'ExecStart=',
-    '--no-env-file',
-  ])
+  for (const text of ['usage: proof host', '--drain [<worker>...]', '--stop', '--start'])
     expect(result.out).toContain(text);
+  expect(result.out).not.toContain('launchd example');
+  expect(result.out).toContain(`sections "Keeping a host's workers running"`);
+  const general = repo.cli(['--help'], {}, outside).out.match(/Commands: (.+)$/m)?.[1];
+  expect(result.out).toContain(`\n  ${general}\n`);
 });
