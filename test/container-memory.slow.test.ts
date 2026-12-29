@@ -173,7 +173,7 @@ test('a background container waiter keeps its age across retries and joins the n
   }
 });
 
-function observe(f: Fixture, run: Run) {
+function observe(f: Fixture, run: Run, other: () => Run | undefined) {
   const db = new Database(join(f.env.PROOF_STATE_DIR, 'container-memory.db'));
   db.exec(`PRAGMA busy_timeout = 5000;
     CREATE TABLE audit (owner INTEGER, gb REAL, total REAL);
@@ -196,7 +196,7 @@ function observe(f: Fixture, run: Run) {
         await until(check);
       } catch (error) {
         throw new Error(
-          `${error}\n${run.text()}\nmarkers: ${readdirSync(join(f.repo.path, 'scratch'))}\nledger: ${JSON.stringify(rows())}`,
+          `${error}\n${run.text()}\nother run ${other()?.child.pid}, exit ${other()?.child.exitCode}:\n${other()?.text()}\nmarkers: ${readdirSync(join(f.repo.path, 'scratch'))}\nledger: ${JSON.stringify(rows())}\nnow: ${JSON.stringify(db.query('SELECT * FROM reservations').all())}`,
         );
       }
     },
@@ -227,7 +227,7 @@ for (const together of [false, true]) {
     let second: Run | undefined;
     try {
       await until(() => a.has('first'));
-      const audit = observe(a, first);
+      const audit = observe(a, first, () => second);
       using _db = audit.db;
       expect(audit.gb()).toBe(6);
       second = launch(b, b.env, '--jobs', '1');
@@ -291,7 +291,7 @@ test('a refused run gives back a stack it still needs, once no running task uses
     await until(() => b.has('b'));
     first = launch(a, a.env, '--jobs', '2');
     await until(() => a.has('one') && a.has('also'));
-    const audit = observe(a, first);
+    const audit = observe(a, first, () => second);
     using _db = audit.db;
     a.mark('release-one');
     await audit.wait(() => Boolean(first?.text().includes('container memory: holding')));
@@ -333,7 +333,7 @@ test('a run holding containers takes no more while another run waits in line', a
   let waiter: Run | undefined;
   try {
     await until(() => a.has('first') && a.has('tail'));
-    const audit = observe(a, holder);
+    const audit = observe(a, holder, () => waiter);
     using _db = audit.db;
     waiter = launch(b, b.env);
     await audit.wait(() => Boolean(waiter?.text().includes('container memory: holding')));
