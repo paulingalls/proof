@@ -167,12 +167,14 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
           before.at,
       );
     };
-    const verdicts: { phase: string; idle: unknown[]; readings: unknown }[] = [];
+    const verdicts: { phase: string; idle: unknown[]; waiting: unknown[]; readings: unknown }[] =
+      [];
     const verdict = async (phase: string) => {
       const rows = await f.sql`SELECT busy, waiting, idle_while_waiting FROM host_minutes`;
       verdicts.push({
         phase,
         idle: rows.map((row: { idle_while_waiting: boolean | null }) => row.idle_while_waiting),
+        waiting: rows.map((row: { waiting: boolean }) => row.waiting),
         readings: rows,
       });
     };
@@ -194,6 +196,10 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     await verdict('first observation');
     await beat();
     await verdict('whole quiet interval');
+    writeFileSync(burning, '0.9');
+    await beat();
+    await verdict('later busy beat');
+    writeFileSync(burning, '0.4');
     const other = clone(f.source);
     other.commit({
       'proof.yaml': JSON.stringify({ version: 1, project: 'other', tasks: { a: task() } }),
@@ -238,13 +244,14 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     await beat();
     await verdict('claimed after observation');
     expect(
-      verdicts.map(({ phase, idle }) => ({ phase, idle })),
+      verdicts.map(({ phase, idle, waiting }) => ({ phase, idle, waiting })),
       JSON.stringify(verdicts),
     ).toEqual([
-      { phase: 'first observation', idle: [false] },
-      { phase: 'whole quiet interval', idle: [true] },
-      { phase: 'busy waiting after quiet sample', idle: [false] },
-      { phase: 'claimed after observation', idle: [false] },
+      { phase: 'first observation', idle: [false], waiting: [true] },
+      { phase: 'whole quiet interval', idle: [true], waiting: [true] },
+      { phase: 'later busy beat', idle: [true], waiting: [true] },
+      { phase: 'busy waiting after quiet sample', idle: [false], waiting: [true] },
+      { phase: 'claimed after observation', idle: [false], waiting: [true] },
     ]);
     expect(JSON.parse(report.out).hosts).toMatchObject([
       { coveredMinutes: 1, idleWhileWaitingMinutes: 1 },
