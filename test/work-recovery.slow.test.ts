@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Postgres, waitFor } from './support/postgres';
 import { Repo } from './support/repo';
 import { waitFile } from './support/wait-file';
+import { directory, gated, launch, setup, task } from './support/work';
 
 const postgres = new Postgres();
 const repos: Repo[] = [];
@@ -282,3 +283,43 @@ test('renewal notices a superseded identity while its task is still running', as
     signal(first.child.pid, 'SIGCONT');
   }
 }, 40_000);
+
+test('names possible tree-changing jobs once and still refuses the next checkout', async () => {
+  const control = directory();
+  const f = await setup(
+    postgres,
+    {
+      a: task(gated(control, 'a'), { needs: ['p'] }),
+      b: task(gated(control, 'b'), { needs: ['q'] }),
+    },
+    { providers: { p: { start: 'echo x >> package.json' }, q: { start: 'true' } } },
+  );
+  const commit = f.poster.commit({ 'package.json': '{}' });
+  expect(f.post().code).toBe(0);
+  const jobs = await f.sql`SELECT id, task FROM jobs ORDER BY task`;
+  const worker = launch(f.worker, ['work'], { ...f.workerEnv, PROOF_CPUS: '2' });
+  try {
+    await waitFor(async () => existsSync(join(control, 'a')) && existsSync(join(control, 'b')));
+    const next = f.poster.commit({ input: 'new' });
+    expect(f.post().code).toBe(0);
+    writeFileSync(join(control, 'release-a'), '');
+    await waitFor(
+      async () =>
+        (await f.sql`SELECT outcome FROM jobs WHERE id = ${jobs[0].id}`)[0]?.outcome === 'green',
+    );
+    expect(worker.err()).toContain(
+      `work: package.json changed in ${commit}; one of these changed it: completed job ${jobs[0].id} a, needs p; running job ${jobs[1].id} b, needs q\n`,
+    );
+    writeFileSync(join(control, 'release-b'), '');
+    const result = await worker.done;
+    expect(result.code, result.err).toBe(2);
+    expect(result.err).toContain('work requires a clean tree: package.json');
+    expect(result.err.match(/one of these changed it/g)).toHaveLength(1);
+    expect(await f.sql`SELECT claim_host FROM jobs WHERE "commit" = ${next}`).toEqual([
+      { claim_host: null },
+      { claim_host: null },
+    ]);
+  } finally {
+    for (const id of ['a', 'b']) writeFileSync(join(control, `release-${id}`), '');
+  }
+});
