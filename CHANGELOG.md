@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- An offered run whose store connection drops while it posts falls back to local work and exits
+  by that work's outcome. Since 0.77.0 it could exit 1 after a green fallback.
+
 ## 0.77.0
 
 - A logged-in Postgres connection with pending work now fails after 45 seconds without a
