@@ -206,28 +206,22 @@ test('dispatch failure ends a task before stopping its provider', async () => {
     await until(() => f.has('pid'));
     f.mark('wake');
     await until(() => f.has('stops'));
-    expect(f.read('stops'), 'provider stop entry while the injected dispatch failure unwinds').toBe(
-      'ended\n',
-    );
-    await until(() => running.child.exitCode !== null);
-    const [out, err] = await running.output;
-    expect(f.has('injected'), out + err).toBe(true);
-    expect([1, 2], out + err).toContain(await running.child.exited);
-    expect(out + err).toContain('injected dispatch failure');
-    expect(f.read('stops'), out + err).toBe('ended\n');
-    expect(
-      f
-        .rows()
-        .filter((row) => row.task === 'a')
-        .map((row) => row.outcome),
-    ).toEqual(['incomplete']);
-    expect(f.rows('proofs').filter((row) => row.task === 'a')).toEqual([]);
   } finally {
     f.mark('release');
     f.mark('wake');
     if (f.has('pid')) killGroup(Number(f.read('pid')));
-    await stop(running.child);
-    const [out, err] = await running.output;
-    expect(f.has('stops') ? f.read('stops') : 'missing', out + err).toBe('ended\n');
+    await running.child.exited;
   }
+  const [out, err] = await running.output;
+  expect(f.has('injected'), out + err).toBe(true);
+  expect([1, 2], out + err).toContain(await running.child.exited);
+  expect(out + err).toContain('injected dispatch failure');
+  expect(f.read('stops'), out + err).toBe('ended\n');
+  expect(
+    f
+      .rows()
+      .filter((row) => row.task === 'a')
+      .map((row) => row.outcome),
+  ).toEqual(['incomplete']);
+  expect(f.rows('proofs').filter((row) => row.task === 'a')).toEqual([]);
 });
