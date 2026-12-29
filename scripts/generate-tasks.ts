@@ -66,7 +66,7 @@ const represents: Record<string, string> = {
   post: 'job-needs workers work-load post job-logs rerun-red work-fresh offer offer-recovery store-round-trips',
   postgres: 'postgres doctor replica',
   'process-signal': 'orphan interrupt host-workers',
-  'process-table-linux': 'linux linux-unreaped',
+  'process-table-linux': 'linux linux-unreaped task-memory',
   'process-table': 'task-memory orphan reap',
   'provider-inputs': 'providers build-wait',
   'provider-records': 'provider-records',
