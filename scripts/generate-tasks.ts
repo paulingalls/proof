@@ -82,8 +82,8 @@ const represents: Record<string, string> = {
     'run-on-platform background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
   'run-process': 'interrupt jobs-interrupt orphan reap task-memory timeout',
   'run-task':
-    'run-on-platform contested delivered job-logs rerun-red fresh-run provider-wait strict-inputs offer offer-recovery',
-  run: 'run-on-platform job-needs work-room background-runs immediate-runs contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips',
+    'start-room run-on-platform contested delivered job-logs rerun-red fresh-run provider-wait strict-inputs offer offer-recovery',
+  run: 'start-room run-on-platform job-needs work-room background-runs immediate-runs contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips',
   sandbox: 'sandbox sandbox-cleanup sandbox-pool workspace-sandbox symlinked-links delivered',
   scan: 'imports import-types',
   scratch: 'provider-records reap sandbox-cleanup',

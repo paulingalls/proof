@@ -1708,8 +1708,10 @@ pruned snapshots, including measured CPU use. NULL dimensions are unconstrained.
 admits one oversized task; oversized container demand clamps to the existing limit and waits
 for exclusive capacity. Published `no_room` is diagnostic only. See the
 [posted needs definition](store.md#shared-job-registry) for the stored memory figures and accepting-host calculation.
-After preparation each task reserves room using current history and provider costs, then
-atomically claims its own job under the project lock. Capacity uses `PROOF_CPUS` or the
+After preparation each task checks room for its running price and the highest `start-cores`
+it would trigger, records the running price, then atomically claims its own job under the
+project lock. A ready provider avoids the startup threshold only in an available slot the
+job can take. Offering runs apply the same check to their own shared claims. Capacity uses `PROOF_CPUS` or the
 ordinary host default; posted estimates never size the actual reservation.
 
 A job posted over ten minutes ago wins oldest-first ahead of fit. Its selecting worker takes
