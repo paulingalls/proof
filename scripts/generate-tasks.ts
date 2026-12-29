@@ -153,7 +153,7 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
       ...(reads[name] ?? []),
     ],
     sets: ['merge'],
-    platforms: mac ? ['darwin'] : ['darwin', 'linux'],
+    platforms: name === 'linux' ? ['linux'] : mac ? ['darwin'] : ['darwin', 'linux'],
     ...(split ? { dimensions: ['work-fit-mac'] } : {}),
   };
   tasks[`slow:${name}`] = declaration;
