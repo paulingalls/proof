@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { fixture, spawn, stop, task, until, wait } from './support/jobs';
+import { fixture, killGroup, preloaded, spawn, stop, task, until, wait } from './support/jobs';
 
 const worker = `import { existsSync, writeFileSync } from 'node:fs';
 const [id, barrier, delay] = process.argv.slice(2);
@@ -170,3 +170,61 @@ test('a task whose provider is already ready keeps its job slot', async () => {
     await stop(running.child);
   }
 }, 15000);
+
+test('dispatch failure ends a task before stopping its provider', async () => {
+  const f = fixture(
+    {
+      a: task(`echo $$ > scratch/pid; ${wait('release')}`, ['p']),
+      b: task(`${wait('wake')}`),
+    },
+    {
+      p: {
+        start: 'true',
+        // Abort's SIGKILL ends the process before a stop that does not wait can spawn; the run's
+        // recorded result is what ends the task.
+        stop: `bun -e "import { Database } from 'bun:sqlite'; const db = new Database(process.env.PROOF_STATE_DIR + '/proof.db', { readonly: true }); console.log(db.query(\\"SELECT 1 FROM results WHERE task = 'a'\\").get() ? 'ended' : 'alive')" >> scratch/stops`,
+      },
+    },
+  );
+  const running = preloaded(
+    f,
+    `
+    import { existsSync, writeFileSync } from 'node:fs';
+    import { CoreBudget } from ${JSON.stringify(new URL('../src/core-budget.ts', import.meta.url).pathname)};
+    const solo = CoreBudget.prototype.solo;
+    let fired = false;
+    // Dispatch's solo write throws once a locked ledger outlasts its retries.
+    CoreBudget.prototype.solo = function(alone) {
+      if (!alone && !fired && existsSync('scratch/pid')) {
+        fired = true;
+        writeFileSync('scratch/injected', 'yes');
+        throw new Error('injected dispatch failure');
+      }
+      return solo.call(this, alone);
+    };
+  `,
+    ['run', '--jobs', '2'],
+  );
+  try {
+    await until(() => f.has('pid'));
+    f.mark('wake');
+    await until(() => f.has('stops'));
+  } finally {
+    f.mark('release');
+    f.mark('wake');
+    if (f.has('pid')) killGroup(Number(f.read('pid')));
+    await running.child.exited;
+  }
+  const [out, err] = await running.output;
+  expect(f.has('injected'), out + err).toBe(true);
+  expect([1, 2], out + err).toContain(await running.child.exited);
+  expect(out + err).toContain('injected dispatch failure');
+  expect(f.read('stops'), out + err).toBe('ended\n');
+  expect(
+    f
+      .rows()
+      .filter((row) => row.task === 'a')
+      .map((row) => row.outcome),
+  ).toEqual(['incomplete']);
+  expect(f.rows('proofs').filter((row) => row.task === 'a')).toEqual([]);
+});
