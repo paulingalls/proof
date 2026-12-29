@@ -32,6 +32,7 @@ type Attempt = {
   settled: boolean;
   failure?: LogResult & { code?: number; problem?: string };
   stopped: boolean;
+  stopDone?: boolean;
   record?: string;
   abandon: AbortController;
   starting: Promise<boolean>;
@@ -64,13 +65,17 @@ export class Providers {
     return [...this.attempts.values()].flatMap((instances) => [...instances.values()]);
   }
 
+  retained() {
+    return this.instances().filter((attempt) => !attempt.stopDone);
+  }
+
   lane(name: string) {
     const provider = this.initial.get(name);
     if (!provider) throw new Error(`unknown provider '${name}' at run entry`);
     return provider.lane;
   }
 
-  private instanceSlot(name: string, slot?: number) {
+  instanceSlot(name: string, slot?: number) {
     return this.lane(name) === undefined ? undefined : slot;
   }
 
@@ -251,12 +256,17 @@ export class Providers {
     return attempt.ready;
   }
 
-  async stopExcept(remaining: () => Set<string>) {
+  async stopExcept(keep: (name: string, declaration: Provider) => boolean, settled = () => {}) {
     for (const attempt of this.instances()) {
-      if (attempt.stopped || remaining().has(attempt.name)) continue;
+      if (attempt.stopped || keep(attempt.name, attempt.declaration)) continue;
       attempt.stopped = true;
       attempt.stopping = this.stop(attempt);
-      await attempt.stopping;
+      try {
+        await attempt.stopping;
+      } finally {
+        attempt.stopDone = true;
+        settled();
+      }
     }
   }
 
@@ -282,7 +292,7 @@ export class Providers {
   }
 
   async drain() {
-    await this.stopExcept(() => new Set());
+    await this.stopExcept(() => false);
     await Promise.all(this.instances().map((attempt) => attempt.stopping));
   }
 }

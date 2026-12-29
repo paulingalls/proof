@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -48,6 +49,55 @@ test('remote takeover ends a zero start still waiting and then stops its provide
     expect(existsSync(join(control, `acquired-${pid}`)), offered.out()).toBe(false);
   } finally {
     for (const name of ['start', 'task']) writeFileSync(join(control, `release-${name}`), '');
+  }
+});
+
+test('a task keeps its container memory while its claim on a shared job is awaited', async () => {
+  const control = directory();
+  const f = await setup(
+    postgres,
+    {
+      a: task(gated(control, 'a'), { needs: ['p'] }),
+      // One lane, so that `b` is claimed only after the lock below is taken.
+      other: task(gated(control, 'other'), { lane: 'one' }),
+      b: task(gated(control, 'b'), { 'container-gb': 4, lane: 'one' }),
+    },
+    {
+      lanes: { one: 1 },
+      providers: { p: { start: 'true', stop: gated(control, 'stop'), 'container-gb': 4 } },
+    },
+  );
+  expect(f.post().code).toBe(0);
+  const env = { ...f.env, PROOF_CONTAINER_GB: '10', PROOF_CPUS: '8' };
+  const held = () => {
+    using ledger = new Database(join(env.PROOF_STATE_DIR, 'container-memory.db'));
+    ledger.exec('PRAGMA busy_timeout = 5000');
+    return ledger.query<{ gb: number }, []>('SELECT gb FROM reservations').get()?.gb;
+  };
+  const run = launch(f.poster, ['run', '--offer', '--jobs', '2'], env);
+  const seen = async (check: () => boolean) => {
+    await waitFor(async () => check()).catch((error) => {
+      throw new Error(`${error}; held ${held()}\n${run.out()}${run.err()}`);
+    });
+  };
+  try {
+    await seen(() => ['a', 'other'].every((id) => existsSync(join(control, id))));
+    await f.sql.begin(async (locked) => {
+      await locked`SELECT id FROM jobs WHERE task = 'b' FOR UPDATE`;
+      writeFileSync(join(control, 'release-a'), '');
+      await seen(() => existsSync(join(control, 'stop')));
+      writeFileSync(join(control, 'release-other'), '');
+      await seen(() => held() === 8);
+      writeFileSync(join(control, 'release-stop'), '');
+      await seen(() => held() !== 8);
+      expect(held(), run.out()).toBe(4);
+      expect(existsSync(join(control, 'b'))).toBe(false);
+    });
+    writeFileSync(join(control, 'release-b'), '');
+    expect((await run.done).code, run.out() + run.err()).toBe(0);
+    expect(held()).toBeUndefined();
+  } finally {
+    for (const id of ['a', 'other', 'b', 'stop']) writeFileSync(join(control, `release-${id}`), '');
   }
 });
 

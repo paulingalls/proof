@@ -1,20 +1,12 @@
 import { Database } from 'bun:sqlite';
-import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { expect, test } from 'bun:test';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Provider, Task } from '../src/declarations';
 import { cleanupGroup, command, launch, share } from './support/budget';
 import { fixture, stop, task, until } from './support/jobs';
-import { Postgres, waitFor } from './support/postgres';
 import { waitFile } from './support/wait-file';
-import {
-  directory,
-  gated,
-  launch as launchWork,
-  loaded,
-  task as posted,
-  setup,
-} from './support/work';
+import { loaded } from './support/work';
 
 type Run = ReturnType<typeof launch>;
 type Fixture = ReturnType<typeof fixture>;
@@ -83,22 +75,20 @@ test('a run waits, before its first provider, until another run’s containers h
     ledger.exec('PRAGMA busy_timeout = 5000');
     expect(
       ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
-    ).toEqual({ gb: 8 });
+    ).toEqual({ gb: 6 });
     writeFileSync(join(up, 'release-stop'), '');
     await until(() => !existsSync(up));
-    // Time for a wrong early release to reach the ledger.
-    await Bun.sleep(300);
-    expect(
-      ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
-    ).toEqual({ gb: 8 });
-    expect(b.has('b')).toBe(false);
-    a.mark('release-stopping-last');
-    await until(() => a.has('stopped-last'));
-    // The share comes back when the provider stops, while the first run still has work.
     await until(() => b.has('b'));
     expect(
       ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
-    ).toBeNull();
+    ).toEqual({ gb: 3 });
+    a.mark('release-stopping-last');
+    await until(() => a.has('stopped-last'));
+    // The share comes back when the provider stops, while the first run still has work.
+    await until(
+      () =>
+        ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid) === null,
+    );
     expect(a.has('release-tail')).toBe(false);
     a.mark('release-tail');
     b.mark('release-b');
@@ -183,18 +173,225 @@ test('a background container waiter keeps its age across retries and joins the n
   }
 });
 
-test('runs that each need two providers never hold half of them', async () => {
-  const providers = { p: provider(4), q: provider(4) };
-  const f = () =>
-    fixture({ one: task('sleep 0.3', ['p']), two: task('sleep 0.3', ['q']) }, providers);
-  const [a, b] = [f(), f()];
+function observe(f: Fixture, run: Run, other: () => Run | undefined) {
+  const db = new Database(join(f.env.PROOF_STATE_DIR, 'container-memory.db'));
+  db.exec(`PRAGMA busy_timeout = 5000;
+    CREATE TABLE audit (owner INTEGER, gb REAL, total REAL);
+    INSERT INTO audit SELECT owner, gb, (SELECT SUM(gb) FROM reservations WHERE held) FROM reservations WHERE held;
+    CREATE TRIGGER added AFTER INSERT ON reservations WHEN NEW.held BEGIN
+      INSERT INTO audit SELECT NEW.owner, NEW.gb, SUM(gb) FROM reservations WHERE held; END;
+    CREATE TRIGGER changed AFTER UPDATE ON reservations WHEN NEW.held BEGIN
+      INSERT INTO audit SELECT NEW.owner, NEW.gb, SUM(gb) FROM reservations WHERE held; END;`);
+  const rows = () =>
+    db.query<{ owner: number; gb: number; total: number }, []>('SELECT * FROM audit').all();
+  return {
+    db,
+    rows,
+    gb: () =>
+      db
+        .query<{ gb: number }, [number]>('SELECT gb FROM reservations WHERE owner = ? AND held')
+        .get(run.child.pid)?.gb ?? 0,
+    wait: async (check: () => boolean) => {
+      try {
+        await until(check);
+      } catch (error) {
+        throw new Error(
+          `${error}\n${run.text()}\nother run ${other()?.child.pid}, exit ${other()?.child.exitCode}:\n${other()?.text()}\nmarkers: ${readdirSync(join(f.repo.path, 'scratch'))}\nledger: ${JSON.stringify(rows())}\nnow: ${JSON.stringify(db.query('SELECT * FROM reservations').all())}`,
+        );
+      }
+    },
+  };
+}
+
+for (const together of [false, true]) {
+  test(`opposite stacks finish without over-reserving; second run=${together}`, async () => {
+    const stacks = {
+      p: provider(6, 'echo p >> scratch/starts'),
+      q: provider(6, 'echo q >> scratch/starts'),
+      free: { start: 'echo free >> scratch/starts', stop: 'echo stopped >> scratch/free-stops' },
+    };
+    const make = (reverse: boolean) =>
+      fixture(
+        {
+          first: task(command('first'), [reverse ? 'q' : 'p', 'free']),
+          second: task(command('second'), [reverse ? 'p' : 'q', 'free']),
+          third: task(command('third'), [reverse ? 'q' : 'p', 'free']),
+          fourth: task(command('fourth'), [reverse ? 'p' : 'q', 'free']),
+        },
+        stacks,
+      );
+    const a = make(false),
+      b = together ? make(true) : fixture({ beside: own(command('beside'), 4) });
+    host(a, b);
+    const first = launch(a, a.env, '--jobs', '1');
+    let second: Run | undefined;
+    try {
+      await until(() => a.has('first'));
+      const audit = observe(a, first, () => second);
+      using _db = audit.db;
+      expect(audit.gb()).toBe(6);
+      second = launch(b, b.env, '--jobs', '1');
+      if (together)
+        await audit.wait(() => Boolean(second?.text().includes('container memory: holding')));
+      else await audit.wait(() => b.has('beside'));
+      a.mark('release-first');
+      await audit.wait(() => a.has('third'));
+      expect(a.has('second')).toBe(false);
+      if (together) expect(b.has('first')).toBe(false);
+      a.mark('release-third');
+      if (together) {
+        // It gave its stack back and joined the line behind the run that was waiting.
+        await audit.wait(() => b.has('first'));
+        expect(a.has('second')).toBe(false);
+        b.mark('release-first');
+        b.mark('release-third');
+      }
+      await audit.wait(() => a.has('second'));
+      expect(a.has('free-stops')).toBe(false);
+      a.mark('release-second');
+      a.mark('release-fourth');
+      for (const id of ['first', 'second', 'third', 'fourth', 'beside']) b.mark(`release-${id}`);
+      await first.green();
+      await second.green();
+      expect(a.read('starts').trim().split('\n').sort()).toEqual(['free', 'p', 'q']);
+      expect(audit.rows().every(({ total }) => total <= 10)).toBe(true);
+      expect(
+        audit
+          .rows()
+          .filter(({ owner }) => owner === first.child.pid)
+          .every(({ gb }) => gb <= 6),
+      ).toBe(true);
+    } finally {
+      await finish(a, first, 'first', 'second', 'third', 'fourth');
+      await finish(b, second, 'first', 'second', 'third', 'fourth', 'beside');
+    }
+  });
+}
+
+test('a refused run gives back a stack it still needs, once no running task uses it', async () => {
+  const log = (name: string, gb?: number) => ({
+    start: `echo ${name} >> scratch/starts`,
+    stop: `echo ${name} >> scratch/stops`,
+    ...(gb ? { 'container-gb': gb } : {}),
+  });
+  const a = fixture(
+    {
+      one: task(command('one'), ['p', 'free']),
+      also: task(command('also'), ['p']),
+      two: task(command('two'), ['q']),
+      three: own(command('three'), 4, ['p', 'free']),
+    },
+    { p: log('p', 6), q: log('q', 6), free: log('free') } as never,
+  );
+  const b = fixture({ b: own(command('b'), 1) });
   host(a, b);
-  const runs = [launch(a, a.env, '--jobs', '1'), launch(b, b.env, '--jobs', '1')];
+  const second = launch(b, b.env);
+  let first: Run | undefined;
   try {
-    const out = await Promise.all(runs.map((run) => run.green()));
-    expect(out.join('').match(/needs 8.0 of 10.0 GB/g)).toHaveLength(1);
+    await until(() => b.has('b'));
+    first = launch(a, a.env, '--jobs', '2');
+    await until(() => a.has('one') && a.has('also'));
+    const audit = observe(a, first, () => second);
+    using _db = audit.db;
+    a.mark('release-one');
+    await audit.wait(() => Boolean(first?.text().includes('container memory: holding')));
+    await Bun.sleep(700);
+    expect(a.has('stops')).toBe(false);
+    a.mark('release-also');
+    await audit.wait(() => a.has('two'));
+    expect(a.read('stops')).toBe('p\n');
+    expect(a.has('three')).toBe(false);
+    a.mark('release-two');
+    b.mark('release-b');
+    await audit.wait(() => a.has('three'));
+    expect(a.read('starts').trim().split('\n').sort()).toEqual(['free', 'p', 'p', 'q']);
+    a.mark('release-three');
+    await first.green();
+    await second.green();
+    expect(audit.rows().every(({ total }) => total <= 10)).toBe(true);
   } finally {
-    for (const run of runs) await stop(run.child);
+    await finish(a, first, 'one', 'also', 'two', 'three');
+    await finish(b, second, 'b');
+  }
+});
+
+test('a stack taken up again while another one stops is not stopped under its task', async () => {
+  const log = (name: string, gb: number, end = 'true') => ({
+    ...provider(gb, `echo ${name} up >> scratch/log`, `${end}; echo ${name} down >> scratch/log`),
+  });
+  const turn = (start: string) => ({ start, 'start-cores': 0 }) as never;
+  const a = fixture(
+    {
+      one: task(command('one'), ['p', 'q']),
+      // Its turn comes just after the refusal below has begun to stop `p`.
+      two: task(command('two'), ['q', 'soon']),
+      big: task(command('big'), ['r']),
+      later: task(command('later'), ['p', 'late']),
+    },
+    {
+      p: log('p', 3, command('stopping')),
+      q: log('q', 3),
+      r: log('r', 6),
+      soon: turn('true'),
+      late: turn(command('late')),
+    },
+  );
+  Object.assign(a.env, { PROOF_CPUS: '8', PROOF_CONTAINER_GB: '10' });
+  const run = launch(a, a.env, '--jobs', '1');
+  try {
+    await until(() => a.has('one'));
+    const audit = observe(a, run, () => undefined);
+    using _db = audit.db;
+    a.mark('release-one');
+    await audit.wait(() => a.has('stopping') && a.has('two'));
+    a.mark('release-stopping');
+    await audit.wait(() => a.read('log').includes('p down'));
+    await Bun.sleep(500);
+    // On a slow host `q` may stop first and start again: either way it is up under its task.
+    expect(a.read('log').match(/q \w+/g)?.at(-1), a.read('log')).toBe('q up');
+    for (const id of ['two', 'big', 'late', 'later']) a.mark(`release-${id}`);
+    await run.green();
+  } finally {
+    await finish(a, run, 'one', 'two', 'big', 'late', 'later', 'stopping');
+  }
+});
+
+test('a run holding containers takes no more while another run waits in line', async () => {
+  const a = fixture(
+    {
+      first: task(command('first'), ['p']),
+      // One lane, so that `next` asks only after the other run has joined the line.
+      tail: { ...task(command('tail')), lane: 'one' },
+      next: { ...task(command('next'), ['q']), lane: 'one' },
+    },
+    { p: provider(4), q: provider(4) },
+    {},
+    { one: 1 },
+  );
+  const b = fixture({ b: own(command('b'), 7) });
+  host(a, b);
+  const holder = launch(a, a.env, '--jobs', '2');
+  let waiter: Run | undefined;
+  try {
+    await until(() => a.has('first') && a.has('tail'));
+    const audit = observe(a, holder, () => waiter);
+    using _db = audit.db;
+    waiter = launch(b, b.env);
+    await audit.wait(() => Boolean(waiter?.text().includes('container memory: holding')));
+    a.mark('release-tail');
+    await audit.wait(() => holder.text().includes('container memory: holding next'));
+    expect(audit.gb()).toBe(4);
+    a.mark('release-first');
+    await audit.wait(() => b.has('b'));
+    expect(a.has('next')).toBe(false);
+    b.mark('release-b');
+    await audit.wait(() => a.has('next'));
+    a.mark('release-next');
+    await holder.green();
+    await waiter.green();
+  } finally {
+    await finish(a, holder, 'first', 'tail', 'next');
+    await finish(b, waiter, 'b');
   }
 });
 
@@ -267,87 +464,6 @@ test('container-gb changes no key and refuses anything but a positive number', (
   }
 });
 
-const postgres = new Postgres();
-beforeAll(async () => {
-  await postgres.start();
-}, 180_000);
-afterAll(async () => {
-  await postgres.close();
-});
-
-test('a worker leaves a job whose containers do not fit and takes one that does', async () => {
-  const control = directory();
-  const f = await setup(postgres, {
-    big: posted(gated(control, 'big'), { 'container-gb': 8 }),
-    small: posted(gated(control, 'small'), { 'container-gb': 2 }),
-  });
-  expect(f.post('--priority', 'background').code).toBe(0);
-  const holder = fixture({ held: own(command('held'), 6) });
-  const env = { ...f.workerEnv, PROOF_CPUS: '8', PROOF_CONTAINER_GB: '10' };
-  Object.assign(holder.env, {
-    PROOF_STATE_DIR: env.PROOF_STATE_DIR,
-    PROOF_CPUS: '8',
-    PROOF_CONTAINER_GB: '10',
-  });
-  const running = launch(holder, holder.env);
-  try {
-    await until(() => holder.has('held'));
-    const worker = launchWork(f.worker, ['work', '--once'], env);
-    await waitFor(async () => existsSync(join(control, 'small')));
-    await Bun.sleep(700);
-    expect(await f.sql`SELECT claim_token IS NULL AS open FROM jobs WHERE task = 'big'`).toEqual([
-      { open: true },
-    ]);
-    writeFileSync(join(control, 'release-small'), '');
-    holder.mark('release-held');
-    await waitFor(async () => existsSync(join(control, 'big')));
-    writeFileSync(join(control, 'release-big'), '');
-    expect((await worker.done).code).toBe(0);
-    expect(worker.out()).not.toContain('; priority');
-    await running.green();
-  } finally {
-    writeFileSync(join(control, 'release-small'), '');
-    writeFileSync(join(control, 'release-big'), '');
-    await finish(holder, running, 'held');
-  }
-});
-
-test('a worker on an overloaded host, or without Docker, holds no memory from a run', async () => {
-  const load = loaded();
-  const bin = directory();
-  writeFileSync(join(bin, 'docker'), '#!/bin/sh\necho stopped >&2; exit 1\n', { mode: 0o755 });
-  const f = await setup(postgres, { job: posted('true', { 'container-gb': 20 }) });
-  expect(f.post().code).toBe(0);
-  await f.sql`UPDATE jobs SET poster_host = 'elsewhere'`;
-  load.set(9);
-  // An overloaded host may start one task, so another must be running.
-  const other = fixture({ held: task(command('held')) });
-  other.env.PROOF_STATE_DIR = f.workerEnv.PROOF_STATE_DIR;
-  const running = launch(other, other.env);
-  await until(() => other.has('held'));
-  const env = { ...f.workerEnv, PROOF_CPUS: '8', PROOF_CONTAINER_GB: '10' };
-  const busy = launchWork(f.worker, ['work'], { ...env, ...load.env });
-  await waitFor(async () => busy.out().includes('core budget: holding job'));
-  // The ledger exists only once something has reserved.
-  await Bun.sleep(700);
-  expect(existsSync(join(env.PROOF_STATE_DIR, 'container-memory.db'))).toBe(false);
-  busy.child.kill('SIGTERM');
-  await busy.done;
-  other.mark('release-held');
-  await running.green();
-  if (process.platform === 'linux') return;
-  const stopped = launchWork(f.worker, ['work'], {
-    ...env,
-    PROOF_CONTAINER_GB: undefined,
-    PATH: `${bin}:${process.env.PATH}`,
-  });
-  await waitFor(async () => stopped.out().includes('container memory: leaving job;'));
-  await Bun.sleep(500);
-  expect(stopped.child.exitCode).toBeNull();
-  expect(stopped.out().match(/leaving job/g)).toHaveLength(1);
-  expect(await f.sql`SELECT claim_host FROM jobs`).toEqual([{ claim_host: null }]);
-});
-
 test('on an overloaded host a run with containers keeps its place in line', async () => {
   const load = loaded();
   load.set(9);
@@ -380,100 +496,4 @@ test('on an overloaded host a run with containers keeps its place in line', asyn
     third.mark('release-later');
     for (const run of runs) await stop(run.child);
   }
-});
-
-async function retainedWorker(gb: number, load: ReturnType<typeof loaded>, gateStop = false) {
-  const control = directory();
-  const f = await setup(
-    postgres,
-    {
-      seed: posted(gated(control, 'seed'), { needs: ['p'], lane: 'one' }),
-      sibling: posted(gated(control, 'sibling'), { needs: ['p'], 'container-gb': 4, lane: 'one' }),
-      dependent: posted(gated(control, 'dependent'), { 'container-gb': gb, lane: 'one' }),
-      holder: posted(gated(control, 'holder'), {
-        platforms: undefined,
-        ...(gateStop ? { 'container-gb': 2 } : {}),
-      }),
-    },
-    {
-      lanes: { one: 1 },
-      providers: {
-        p: provider(
-          3,
-          `echo hit >> '${control}/provider'`,
-          `${gateStop ? gated(control, 'stopping', 'stop') : 'true'}; touch '${control}/stopped'`,
-        ),
-      },
-    },
-  );
-  expect(f.post('--tasks', 'seed', 'sibling', 'dependent').code).toBe(0);
-  const env = {
-    ...f.workerEnv,
-    ...load.env,
-    PROOF_CPUS: gateStop ? '8' : undefined,
-    PROOF_CONTAINER_GB: '8',
-  };
-  const has = (id: string) => existsSync(join(control, id));
-  const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
-  const holder = launchWork(f.poster, ['run', '--tasks', 'holder'], env);
-  await waitFor(async () => has('holder'));
-  const worker = launchWork(f.worker, ['work', '--once'], env);
-  await waitFor(async () => has('seed'));
-  const ledger = new Database(join(env.PROOF_STATE_DIR, 'container-memory.db'));
-  ledger.exec('PRAGMA busy_timeout = 5000');
-  const rows = () =>
-    ledger.query<{ gb: number; held: number }, []>('SELECT * FROM reservations').all();
-  const until = async (check: () => boolean) => {
-    try {
-      await waitFor(async () => check());
-    } catch (error) {
-      throw new Error(
-        `${error}\n${worker.out()}\n${worker.err()}\njobs: ${JSON.stringify(await f.sql`SELECT task, posted_at, claim_host, outcome FROM jobs`)}\nledger: ${JSON.stringify(rows())}`,
-      );
-    }
-  };
-  expect(rows().some((row) => row.held === 1 && row.gb === 3)).toBe(true);
-  await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()} WHERE task = 'dependent'`;
-  load.set(gateStop ? 0 : 9);
-  // Measured overload uses a ten-second CPU window; configured CPUs bypass it.
-  await Bun.sleep(gateStop ? 300 : 10_000);
-  release('seed');
-  return { has, release, holder, worker, ledger, rows, until, control };
-}
-
-test('a worker keeps returned memory reserved until its provider stop ends', async () => {
-  const f = await retainedWorker(7, loaded(undefined, 1), true);
-  using _ledger = f.ledger;
-  try {
-    await f.until(() => f.has('stopping'));
-    expect(f.rows().some((row) => row.held === 1 && row.gb === 3)).toBe(true);
-    f.release('stop');
-    await f.until(() => f.has('stopped') && !f.rows().some((row) => row.gb === 3));
-    f.release('holder');
-    await f.until(() => f.has('dependent'));
-    for (const id of ['dependent', 'sibling']) f.release(id);
-    expect((await f.holder.done).code).toBe(0);
-    expect((await f.worker.done).code).toBe(0);
-  } finally {
-    for (const id of ['stop', 'holder', 'seed', 'dependent', 'sibling']) f.release(id);
-  }
-});
-
-test('an idle worker keeps its memory and run when only cores refuse its aged job', async () => {
-  const load = loaded(undefined, 8);
-  load.set(0, 0, 1);
-  const f = await retainedWorker(4, load);
-  using _ledger = f.ledger;
-  await f.until(() => f.worker.out().includes('core budget: holding dependent'));
-  await Bun.sleep(300);
-  expect(f.rows().some((row) => row.held === 1 && row.gb === 3)).toBe(true);
-  expect(f.has('stopped')).toBe(false);
-  load.set(0, 0, 1);
-  await f.until(() => f.has('dependent'));
-  expect(f.has('stopped')).toBe(false);
-  for (const id of ['holder', 'dependent', 'sibling']) f.release(id);
-  expect((await f.holder.done).code).toBe(0);
-  expect((await f.worker.done).code).toBe(0);
-  expect(readFileSync(join(f.control, 'provider'), 'utf8').trim()).toBe('hit');
-  expect(f.worker.out().match(/run: /g)).toHaveLength(1);
 });

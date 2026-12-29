@@ -54,6 +54,8 @@ tasks:
     run: bun run test-linux
     keyed:
       - src/container-memory.ts
+      - src/providers.ts
+      - src/run-admission.ts
       - src/core-budget.ts
       - src/host-room.ts
       - src/process-table-linux.ts

@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import { positiveDecimal, statePath } from './config';
 import { backgroundPromotionMs, type RunPriority } from './core-budget';
 import type { Provider, Task } from './declarations';
-import type { Lanes } from './lanes';
 import { processAlive } from './process-table';
+import type { Providers } from './providers';
+
+type Use = { id: string; slot?: number };
 
 type Row = {
   sequence: number;
@@ -99,18 +101,16 @@ export function containerSnapshot(exclude?: string): ContainerSnapshot | undefin
 }
 
 /**
- * Holds a run until the containers it will need fit beside those other runs reserved. A run reserves
- * all of them before its first: two runs that each held half would wait for each other forever.
+ * A run reserves the containers it has up. It never waits for more while it holds any, or two runs
+ * that each held half would wait for each other forever: it stops its stacks and joins the line.
  * The line is of runs, so it is not in the core budget's ledger, whose line is of tasks.
  */
 export class ContainerMemory {
   private db: Database | undefined;
   private limit: number | undefined;
   private readonly run = crypto.randomUUID();
-  private readonly providers = new Map<string, number>();
-  private readonly running = new Map<string, number>();
-  /** The largest task's share, kept while tasks remain so that one can always start. */
-  private largest = 0;
+  /** Counts as up while its claim on a shared job is awaited, before it is active. */
+  private admitted: Use | undefined;
   private reserved = 0;
   private inLine = false;
   private awaited: string | undefined;
@@ -121,7 +121,8 @@ export class ContainerMemory {
   constructor(
     private readonly project: string,
     private readonly view: () => { tasks: Map<string, Task>; providers: Map<string, Provider> },
-    private readonly lanes: Lanes,
+    private readonly providers: Providers,
+    private readonly active: () => Use[],
     private readonly worker: boolean,
     private readonly priority: RunPriority = 'normal',
   ) {}
@@ -132,15 +133,8 @@ export class ContainerMemory {
     return task;
   }
 
-  private stacks(id: string) {
-    return (this.task(id).needs ?? []).flatMap((name) => {
-      const provider = this.view().providers.get(name);
-      return provider?.containerGb === undefined ? [] : [{ name, provider }];
-    });
-  }
-
   declares(id: string) {
-    return this.task(id).containerGb !== undefined || this.stacks(id).length > 0;
+    return containerNeed(this.task(id), this.view().providers) !== undefined;
   }
 
   fitting(ids: string[]) {
@@ -159,32 +153,27 @@ export class ContainerMemory {
     );
   }
 
-  private sum(largest = this.largest) {
-    return this.providers.values().reduce((total, gb) => total + gb, 0) + largest;
+  private up(added = this.admitted) {
+    const instances = new Map(
+      this.providers
+        .retained()
+        .map(({ name, slot, declaration }) => [`${name} ${slot}`, declaration.containerGb ?? 0]),
+    );
+    let own = 0;
+    for (const { id, slot } of added ? [...this.active(), added] : this.active()) {
+      const task = this.view().tasks.get(id);
+      own += task?.containerGb ?? 0;
+      for (const name of task?.needs ?? [])
+        instances.set(
+          `${name} ${this.providers.instanceSlot(name, slot)}`,
+          this.view().providers.get(name)?.containerGb ?? 0,
+        );
+    }
+    return instances.values().reduce((total, gb) => total + gb, own);
   }
 
-  private include(ids: string[]) {
-    const users = new Map<string, number>();
-    for (const id of ids)
-      for (const { name, provider } of this.stacks(id)) {
-        const count = (users.get(name) ?? 0) + 1;
-        users.set(name, count);
-        const slots =
-          provider.lane === undefined ? 1 : Math.min(count, this.lanes.capacity(provider.lane));
-        const gb = slots * (provider.containerGb as number);
-        this.providers.set(name, Math.max(this.providers.get(name) ?? 0, gb));
-      }
-    for (const id of ids) this.largest = Math.max(this.largest, this.task(id).containerGb ?? 0);
-  }
-
-  admit(
-    id: string,
-    others: { waiting: string[]; active: string[] },
-    priority = this.priority,
-    wait = false,
-  ) {
+  admit(id: string, slot?: number, priority = this.priority, wait = false) {
     if (!this.declares(id)) return true;
-    const own = this.task(id).containerGb ?? 0;
     if (this.limit === undefined) {
       if (performance.now() < this.unknownUntil) return false;
       try {
@@ -197,58 +186,36 @@ export class ContainerMemory {
         return false;
       }
     }
-    const before = { providers: new Map(this.providers), largest: this.largest };
-    if (this.worker) this.include([...others.active, id]);
-    else if (!this.reserved) this.include([...others.waiting, ...others.active, id]);
-    else this.include([id]);
-    const together = this.running.values().reduce((total, gb) => total + gb, 0) + own;
-    const needed = this.sum();
-    const wanted = this.sum(Math.max(this.largest, together));
-    let admitted = true;
-    if (!this.reserved)
-      admitted = this.take(id, wanted, this.worker && !wait ? 'try' : 'wait', priority);
-    else {
-      // What only a mid-run edit can add is already promised to nobody: waiting could deadlock.
-      if (needed > this.reserved && !this.worker) this.take(id, needed, 'force', priority);
-      if (wanted > this.reserved) admitted = this.take(id, wanted, 'try', priority);
-    }
-    if (admitted) return true;
-    if (this.worker || !this.reserved) {
-      this.providers.clear();
-      for (const [name, gb] of before.providers) this.providers.set(name, gb);
-      this.largest = before.largest;
-    }
-    return false;
+    const wanted = this.up({ id, slot });
+    const mode = this.reserved || (this.worker && !wait) ? 'try' : 'wait';
+    if (wanted > this.reserved + 1e-6 && !this.take(id, wanted, mode, priority)) return false;
+    this.admitted = { id, slot };
+    return true;
   }
 
   get holding() {
     return this.reserved > 0;
   }
 
-  started(id: string) {
-    const gb = this.task(id).containerGb;
-    if (gb !== undefined) this.running.set(id, gb);
+  /** The admitted task is active now, or never will be. */
+  handOver() {
+    this.admitted = undefined;
+    this.shrink();
   }
 
-  settle(needed: Set<string>, remaining: string[], remote: Set<string>, finished: string[]) {
-    for (const id of finished) this.running.delete(id);
-    if (!this.reserved) {
-      // Its container tasks all went to other hosts, or a worker lost the one job it may wait
-      // for: its place would hold up the runs behind it.
-      const lost = this.awaited !== undefined && !remaining.includes(this.awaited);
-      if (this.inLine && (lost || !remaining.some((id) => !remote.has(id) && this.declares(id))))
-        this.leave();
-      return;
-    }
-    for (const name of this.providers.keys()) if (!needed.has(name)) this.providers.delete(name);
-    const together = this.running.values().reduce((total, gb) => total + gb, 0);
-    const kept = this.worker
-      ? [...this.running.values()]
-      : remaining.map((id) => this.view().tasks.get(id)?.containerGb ?? 0);
-    this.largest = Math.min(this.largest, Math.max(0, ...kept));
-    const left = this.sum(Math.max(this.largest, together));
-    if (left > 0 && left < this.reserved) this.take('', left, 'force');
-    else if (left <= 0) this.leave();
+  settle(remaining: string[]) {
+    this.shrink();
+    // The task it asked for, or every container task, went to another host: its place would hold
+    // up the runs behind it.
+    const lost = this.awaited !== undefined && !remaining.includes(this.awaited);
+    if (this.inLine && (lost || !remaining.some((id) => this.declares(id)))) this.leave();
+  }
+
+  private shrink() {
+    if (!this.reserved) return;
+    const left = this.up();
+    if (left <= 0) this.leave();
+    else if (left < this.reserved) this.take('', left, 'force');
   }
 
   private open() {
@@ -341,7 +308,7 @@ export class ContainerMemory {
     }
     if (mode === 'wait') {
       this.inLine = true;
-      if (this.worker) this.awaited = id;
+      this.awaited = id;
     }
     this.checkedAt.set(check, performance.now());
     if (performance.now() - this.reportedAt >= 60_000) {

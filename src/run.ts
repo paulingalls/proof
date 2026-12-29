@@ -277,7 +277,8 @@ export async function executeRun({
     const containers = new ContainerMemory(
       initial.project,
       () => selected,
-      lanes,
+      providers,
+      () => running(),
       source?.worker === true,
       priority,
     );
@@ -303,21 +304,22 @@ export async function executeRun({
       new Set(
         ids.flatMap((id) => [...(runningNeeds.get(id) ?? selected.tasks.get(id)?.needs ?? [])]),
       );
-    // Tasks on other hosts still count: one that comes back must not have lost its share.
-    const settle = (finished: string[]) =>
-      containers.settle(needsOf([...unfinished]), [...unfinished], remote, finished);
-    let stopping = 0;
-    const finishedTasks: string[] = [];
-    async function stopProviders(finished?: string) {
+    const running = () =>
+      [...admissions.active.values()].filter(
+        ({ id }) => unfinished.has(id) && !preview.get(id)?.startsWith('PROVEN '),
+      );
+    const here = () => [...unfinished].filter((id) => !remote.has(id));
+    async function stopProviders(stacks = false) {
       if (processes.aborted) return;
-      if (finished !== undefined) finishedTasks.push(finished);
-      stopping++;
-      try {
-        await providers.stopExcept(() => needsOf([...unfinished].filter((id) => !remote.has(id))));
-      } finally {
-        stopping--;
-      }
-      if (!stopping) settle(finishedTasks.splice(0));
+      const settle = () => containers.settle(here());
+      settle();
+      await providers.stopExcept(
+        // Asked again before each stop: a task may have taken a stack up while another one stopped.
+        (name, { containerGb }) =>
+          needsOf(stacks ? running().map(({ id }) => id) : here()).has(name) ||
+          (stacks && containerGb === undefined),
+        settle,
+      );
     }
     async function complete(id: string, result: TaskResult) {
       if (result.gaps?.length) gaps.set(id, result.gaps);
@@ -327,7 +329,7 @@ export async function executeRun({
       if (!result.quiet) console.log(`progress: ${done}/${total} done; ${tally()}; task ${id}`);
       unfinished.delete(id);
       runningNeeds.delete(id);
-      await stopProviders(id);
+      await stopProviders();
     }
     async function execute(
       index: number,
@@ -388,7 +390,7 @@ export async function executeRun({
         } else {
           unfinished.delete(id);
           runningNeeds.delete(id);
-          await stopProviders(id);
+          await stopProviders();
         }
       } catch (error) {
         processes.abort(error);
@@ -413,6 +415,9 @@ export async function executeRun({
         unfinished.delete(id);
         total--;
         stopProviders().catch((error) => processes.abort(error));
+      },
+      stopStacks: () => {
+        stopProviders(true).catch((error) => processes.abort(error));
       },
       admissions,
       budget,
