@@ -10,8 +10,36 @@ function docker(args: string[], timeout = 30_000) {
   return result.stdout.toString().trim();
 }
 
-/** Pinned by digest, so a present image is the right one. Pulls of one image at once can fail. */
-function pull() {
+// Every fixture container ends itself 900 s after it starts and a test file is killed after 600,
+// so whatever is unused and older than this has no living owner to remove it.
+const ABANDONED_MS = 900_000;
+
+function sweep(kind: 'container' | 'volume', unused: string[], remove: string[]) {
+  const ids = docker([kind, 'ls', '-q', '--filter', 'label=proof.test', ...unused], 5_000);
+  for (const id of ids.split('\n').filter(Boolean)) {
+    try {
+      const [info] = JSON.parse(docker([kind, 'inspect', id], 5_000));
+      if (Date.parse(info.Created ?? info.CreatedAt) < Date.now() - ABANDONED_MS)
+        docker([kind, ...remove, id], 5_000);
+    } catch (error) {
+      // Another fixture is sweeping it, or has just started to use it.
+      if (!/no such|removal .*in progress|volume is in use/i.test(String(error))) throw error;
+    }
+  }
+}
+
+function prepare() {
+  try {
+    sweep(
+      'container',
+      ['-a', '--filter', 'status=exited', '--filter', 'status=created'],
+      ['rm', '-v'],
+    );
+    sweep('volume', ['--filter', 'dangling=true'], ['rm']);
+  } catch (error) {
+    console.error(`docker test sweep did not finish; continuing: ${(error as Error).message}`);
+  }
+  // Pinned by digest, so a present image is the right one. Concurrent pulls can fail.
   const present = Bun.spawnSync(['docker', 'image', 'inspect', image], { timeout: 30_000 });
   if (present.exitCode !== 0) docker(['pull', image], 120_000);
 }
@@ -42,7 +70,7 @@ export class Postgres {
   constructor(private readonly restartable = false) {}
 
   async start() {
-    pull();
+    prepare();
     const endpoint = this.restartable
       ? Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } })
       : undefined;
@@ -90,7 +118,7 @@ export class Postgres {
   }
 
   async startGuide(block: string) {
-    pull();
+    prepare();
     const endpoint = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
     const port = endpoint.port;
     endpoint.stop(true);
