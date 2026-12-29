@@ -306,7 +306,7 @@ for (const lane of [false, true]) {
         },
       },
     );
-    expect(f.post('--tasks', 'remote', '--tasks', 'probe').code).toBe(0);
+    expect(f.post('--tasks', 'remote,probe').code).toBe(0);
     await f.sql`UPDATE jobs SET claim_host = 'remote-host', claim_token = 'remote-token', claimed_at = clock_timestamp()::text`;
     const offered = launch(f.poster, ['run', '--offer', '--jobs', '3'], {
       ...f.env,
