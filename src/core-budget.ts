@@ -6,7 +6,8 @@ import { positiveDecimal, statePath } from './config';
 import type { Provider, Task } from './declarations';
 import { cpuWindowMs, idleShare, overload } from './host-load';
 import { groupAlive, processAlive } from './process-table';
-import { cores, memory } from './timing';
+import { taskPrices } from './task-prices';
+import { type cores, memory } from './timing';
 
 function configuredCpus() {
   const value = process.env.PROOF_CPUS;
@@ -37,21 +38,6 @@ function freeMemory() {
 /** The rest is for the system and for containers, whose memory no task's peak includes. */
 export function hostMemory() {
   return positiveDecimal('PROOF_MEMORY_GB') ?? (totalmem() / 2 ** 30) * 0.75;
-}
-
-export function taskPrices(
-  rows: Parameters<typeof cores>[0],
-  tasks: Map<string, Task>,
-  providers: Map<string, Provider>,
-) {
-  const prices = new Map<string, number>();
-  const own = Map.groupBy(rows, (row) => row.task);
-  for (const [id, task] of tasks) {
-    let price = Math.max(0.1, cores(own.get(id) ?? []) ?? 1);
-    for (const name of task.needs ?? []) price += providers.get(name)?.cores ?? 0;
-    prices.set(id, price);
-  }
-  return prices;
 }
 
 /** The recorded peak misses what a provider runs outside the task's process tree, as cores do.

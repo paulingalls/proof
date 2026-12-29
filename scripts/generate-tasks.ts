@@ -94,6 +94,8 @@ const represents: Record<string, string> = {
   'store-schema':
     'replica rerun-red stats why why-postgres store-round-trips postgres doctor job-needs workers',
   store: 'contested replica fresh-run stats store-list offer offer-recovery flakes why',
+  'task-prices':
+    'overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs offer offer-fresh',
   'task-memory': 'task-memory',
   'task-options': 'run-on-platform container-memory declarations jobs',
   timing: 'provider-times provider-cores task-cores work-room',
