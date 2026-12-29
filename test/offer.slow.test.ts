@@ -330,7 +330,8 @@ for (const lane of [false, true]) {
       await waitFor(async () => readFileSync(join(control, 'provider'), 'utf8').includes('stop'));
       expect(offered.child.exitCode).toBe(null);
       await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL WHERE task IN ('remote', 'probe')`;
-      await waitFor(async () => existsSync(join(control, 'probe')));
+      await waitFor(async () => /progress:.*task probe/.test(offered.out()));
+      await Bun.sleep(500);
       writeFileSync(join(control, 'release-stopping'), '');
       await waitFor(
         async () => existsSync(join(control, 'remote')) || offered.child.exitCode !== null,
