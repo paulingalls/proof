@@ -237,7 +237,15 @@ for (const together of [false, true]) {
       a.mark('release-first');
       await audit.wait(() => a.has('third'));
       expect(a.has('second')).toBe(false);
+      if (together) expect(b.has('first')).toBe(false);
       a.mark('release-third');
+      if (together) {
+        // It gave its stack back and joined the line behind the run that was waiting.
+        await audit.wait(() => b.has('first'));
+        expect(a.has('second')).toBe(false);
+        b.mark('release-first');
+        b.mark('release-third');
+      }
       await audit.wait(() => a.has('second'));
       expect(a.has('free-stops')).toBe(false);
       a.mark('release-second');
@@ -259,46 +267,6 @@ for (const together of [false, true]) {
     }
   });
 }
-
-test('a largest-task floor starts inside its reservation past a waiter', async () => {
-  const a = fixture(
-    {
-      first: task(command('first'), ['p']),
-      both: task(command('both'), ['p', 'q']),
-      other: task(command('other'), ['r']),
-    },
-    { p: provider(4), q: provider(4), r: provider(4, 'touch scratch/r-start') },
-  );
-  const b = fixture({ beside: own(command('beside'), 4) });
-  host(a, b);
-  const first = launch(a, a.env, '--offer', '--jobs', '2');
-  let second: Run | undefined;
-  try {
-    await until(() => a.has('first'));
-    const audit = observe(a, first);
-    using _db = audit.db;
-    expect(audit.gb()).toBe(8);
-    second = launch(b, b.env);
-    await audit.wait(() => Boolean(second?.text().includes('container memory: holding')));
-    // 'both' already fits, even if it is admitted after the waiter arrives.
-    await audit.wait(() => a.has('both'));
-    expect(a.has('r-start')).toBe(false);
-    a.mark('release-both');
-    await Bun.sleep(300);
-    expect(a.has('r-start')).toBe(false);
-    expect(audit.gb()).toBe(8);
-    a.mark('release-first');
-    await audit.wait(() => a.has('other'));
-    a.mark('release-other');
-    b.mark('release-beside');
-    await first.green();
-    await second.green();
-    expect(audit.rows().every(({ total }) => total <= 10)).toBe(true);
-  } finally {
-    await finish(a, first, 'first', 'both', 'other');
-    await finish(b, second, 'beside');
-  }
-});
 
 test('a run larger than the limit runs alone, first come first served', async () => {
   const a = fixture(

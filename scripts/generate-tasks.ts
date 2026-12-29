@@ -35,7 +35,7 @@ const represents: Record<string, string> = {
   check: 'declarations',
   cli: 'sets jobs',
   'container-memory':
-    'work-fit background-runs container-memory container-workers work-room job-needs',
+    'work-fit background-runs container-memory container-workers work-room job-needs offer-recovery',
   config: 'postgres host-workers',
   'host-load': 'work-load workers previous-release',
   'host-usage': 'workers previous-release stats',

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.80.3
+
+- A run reserves container memory for what it has up, not for every task it has left. So a long run
+  no longer waits for an empty host before its first container, and short runs fit beside it.
+- A run that needs more while others wait first finishes the tasks that fit. Then it stops its
+  providers that declare `container-gb`, gives their memory back and joins the line. **A provider can
+  now start more than once in a run**, so its start must work again after its own stop.
+- `container memory: holding` lines now ask for what the next task needs, not the run's total.
+
 ## 0.80.2
 
 - Retained logs and their artifacts older than two days are deleted on the next failure

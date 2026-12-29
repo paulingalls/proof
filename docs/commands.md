@@ -284,7 +284,14 @@ host's memory, so containers and other programs count; the hold then ends ` and 
 Declared containers reserve memory separately from process claims on every platform: three eighths
 of host memory on Linux, three quarters of Docker's memory on a Mac, or `PROOF_CONTAINER_GB`.
 A shared provider reserves once per instance, and its share returns after its stop command ends.
-A task's own `container-gb` is reserved once in that same container ledger.
+A task's own `container-gb` is reserved once in that same container ledger, until the task ends.
+A run reserves only what is up or about to start, and asks for more as its tasks need it. While
+another run waits in line, a run holding a reservation is refused more. It never waits while it
+holds: once no other task of the run can start and none of its running tasks uses containers, it
+stops its providers that declare `container-gb`, whatever still needs them, gives the reservation
+back and joins the line. So tasks that share a provider that is up run before a refused one, and a
+provider may start more than once in a run. An idle worker gives its reservation back the same way,
+by returning its jobs.
 An invalid value exits 2 before work starts, even with an empty selection.
 
 A refused run joins its priority line in arrival order. Retries refresh liveness, not order; each

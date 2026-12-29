@@ -628,13 +628,14 @@ a test runs, its start included. Containers go in `container-gb` instead.
 Optional `container-gb` declares the most memory, in binary GB, that one instance's containers
 use at once, image builds included. A task declares it for containers it starts itself; it adds to its
 providers' numbers. Fractions are fine, and it never changes a proof key by itself. On every host,
-a run reserves, before its first container, what its
-providers need, times the lane slots it can use, plus its largest task. Reservations on one host share
+a run reserves what it has up: each provider instance until its stop has ended, and each running
+task's own number. It asks before starting more. A run that holds some never waits for more: when it
+is refused, it finishes what fits, then stops the providers that declare containers, gives everything
+back and joins the line. They start again when a later task needs them. Reservations on one host share
 three eighths of the host's memory on Linux (6 GB on a 16 GB host), or three quarters of Docker's
 memory on a Mac. `PROOF_CONTAINER_GB` overrides either limit. Reservations are granted in order of arrival
 within each priority. Waiting normal runs pass waiting background runs; held reservations stay held. A run
-that needs more than all of it runs alone. Tasks that declare no containers do not wait, and a share
-returns when its provider stops. A worker leaves a job that does not fit for other hosts. The line
+that needs more than all of it runs alone. Tasks that declare no containers do not wait. A worker leaves a job that does not fit for other hosts. The line
 `container memory: holding a; needs 6.0 of 14.6 GB; reserved: site pid 812 12.0 GB` names what it
 waits for. Containers that nothing declares are not counted. Task containers are reserved once,
 separately from process-memory claims. On Linux, running containers also lower the current free

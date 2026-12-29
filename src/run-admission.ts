@@ -56,6 +56,7 @@ export async function dispatch({
   dropped,
   remoteCompleted,
   demandChanged,
+  stopStacks,
 }: {
   pending: Candidate[];
   admissions: Admissions;
@@ -81,6 +82,7 @@ export async function dispatch({
   dropped: (id: string) => void;
   remoteCompleted?: (id: string, result: TaskResult) => void;
   demandChanged?: (remote: Set<string>) => void;
+  stopStacks: () => void;
   fail: (error: unknown) => void;
   failed: () => boolean;
 }) {
@@ -155,6 +157,7 @@ export async function dispatch({
       zero.delete(id);
     }
     let gated = false;
+    let short = false;
     const excluded = new Set<string>();
     try {
       if (source?.refresh && pending.length && performance.now() - refreshedAt >= 250) {
@@ -217,7 +220,12 @@ export async function dispatch({
           admission(candidates, occupied, jobs, lanes, prices, longest, excluded, overloaded);
         const preferred = choose(normal);
         const entry = preferred < 0 ? eligible[choose(eligible)] : normal[preferred];
-        if (!entry) break;
+        if (!entry) {
+          // Only once nothing that fits is left, so a stack is not stopped before its last ready task.
+          if (short && ![...active.values()].some(({ id }) => containers.declares(id)))
+            stopStacks();
+          break;
+        }
         const next = pending.indexOf(entry);
         const needs = view().tasks.get(entry.id)?.needs ?? [];
         const allocation = zero.get(entry.id) ?? lanes.allocate(entry.lane);
@@ -279,17 +287,13 @@ export async function dispatch({
               room &&
               !containers.admit(
                 entry.id,
-                {
-                  waiting: pending
-                    .map(({ id }) => id)
-                    .filter((id) => preview.get(id)?.startsWith('RUN ')),
-                  active: [...active.values()].map(({ id }) => id),
-                },
+                allocation.slot,
                 source?.priority?.(entry.id),
                 exclusive === entry.id,
               );
             if (!room || memoryRefused) {
               gated = true;
+              short ||= memoryRefused && containers.holding && !source?.worker;
               excluded.add(entry.id);
               // Memory kept for jobs that cannot start would hold up the run they wait for.
               if (source?.worker && !active.size && containers.holding && memoryRefused) {
@@ -322,7 +326,6 @@ export async function dispatch({
           }
           pending.splice(next, 1);
           zero.delete(entry.id);
-          if (!proven) containers.started(entry.id);
           if (
             !proven &&
             !processes.cancelled &&
@@ -352,6 +355,7 @@ export async function dispatch({
           // Let execution release a proven task's slot before admitting the next task.
           await Promise.resolve();
         } finally {
+          containers.handOver();
           if (!dispatched) {
             budget.release(entry.id);
             if (!active.size) budget.releaseSolo();
