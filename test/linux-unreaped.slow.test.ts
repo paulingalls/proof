@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fixture, killGroup, spawn, task, until } from './support/jobs';
+import { waitFile } from './support/wait-file';
 
 test.skipIf(process.platform !== 'linux')(
   'a killed group member that nobody reaps does not hold the run',
@@ -26,7 +27,7 @@ test.skipIf(process.platform !== 'linux')(
   'a zombie run owner releases dead task core reservations to a replacement',
   async () => {
     const f = fixture({
-      a: task('touch scratch/ready; while ! test -f scratch/release; do sleep 0.05; done'),
+      a: task(`touch scratch/ready; ${waitFile('scratch', 'release', 0.05)}`),
     });
     const env = { ...f.env, PROOF_CPUS: '1' };
     const cli = new URL('../src/cli.ts', import.meta.url).pathname;

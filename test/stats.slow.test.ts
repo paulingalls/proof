@@ -2,9 +2,10 @@ import { Database } from 'bun:sqlite';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { output, Postgres, waitFor } from './support/postgres';
 import { Repo } from './support/repo';
+import { waitFile } from './support/wait-file';
 
 let postgres: Postgres;
 const repos: Repo[] = [];
@@ -173,7 +174,7 @@ test('a lost remote skip write keeps the local increment and task exit without r
       tasks: {
         a: { run: 'exit 0', inputs: ['input'] },
         wait: {
-          run: `touch ${ready}; while ! test -e ${release}; do sleep 0.02; done; exit 7`,
+          run: `touch ${ready}; ${waitFile(dirname(release), 'release', 0.02)}; exit 7`,
           inputs: ['missing/**'],
         },
       },

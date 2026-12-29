@@ -15,19 +15,20 @@ immediate`: that class is for a commit's own checks, and a held run waits or is 
 or fixing a card, push the branch after each commit and run slow tasks with `--offer --jobs 4`: an
 unpushed commit can only run on the host that made it.
 
-**Surfaces & acceptance**: CLI only (`proof plan|run|why|status|record|flakes|stats|check|
-lint|doctor`, `plan --json`). Acceptance spawns the CLI as a
+**Surfaces & acceptance**: CLI only (`proof plan|run|post|work|host|why|status|record|flakes|
+stats|check|lint|doctor`, `plan --json`). Acceptance spawns the CLI as a
 subprocess against a synthetic git repo built in a temp directory and asserts on
 exit code, stdout and stderr. Store-backed acceptance uses `test/support/postgres.ts`,
 which starts and removes its own labelled container; those tests are `*.slow.test.ts`.
 
 **Distribution**: consumers depend on
 `git+https://github.com/paulingalls/proof.git#vX.Y.Z` and call the `proof` bin
-(`src/cli.ts`, run directly by Bun, no build). Each sprint release is a tag.
+(`src/cli.ts`, run directly by Bun, no build). Each release is a tag; projects pin it.
 
 **Layout**:
 - `src/cli.ts`: the bin entry
-- `src/`: core (parser, hashing, key, store, planner, executor, sandboxes)
+- `src/`: core (parser, hashing, key, store, planner, executor, sandboxes, the core budget,
+  posted jobs, workers and the host that keeps them)
 - `src/adapters/`: shipped adapters (`imports-of`, `maestro`, `json`)
 - `test/`: behavior tests driving the CLI
 - `docs/`: requirements, design, adversarial review
@@ -40,3 +41,11 @@ task it runs has one too. The README is the user's manual: a card that adds or
 changes a command, flag, declaration field, exit code or setup step updates
 `README.md`, or `docs/commands.md` for a command's detail, in the same card, with examples run before they are written, and moves
 a command from Planned to Commands when it ships. Reviewers check it.
+
+**Card writing** (the lead reads this before writing a card; reviewers hold a card to it):
+- Read or run the code a card describes before writing it; a rule recalled from memory may be gone.
+- Acceptance is `bun --no-env-file src/cli.ts run --offer --jobs 4 --tasks ...`, naming every
+  slow suite `scripts/generate-tasks.ts` maps to the modules touched.
+- A card that adds to `src` says what it deletes and what it costs in lines.
+- Decide before the builder starts: a decision added later costs a second pass.
+- Public text uses the anonymized consumer names (app-a, app-b, app-c), never a real one.

@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { Repo } from './support/repo';
+import { waitFile } from './support/wait-file';
 
 const repos: Repo[] = [];
 afterEach(() => {
@@ -156,14 +157,13 @@ test('SIGINT during extraction prevents command start and cleans every folder', 
   doc.tasks.task.run = `touch '${marker}'`;
   r.commit({ 'proof.yaml': JSON.stringify(doc) });
   const started = join(r.path, '.git/started');
-  const release = join(r.path, '.git/release');
   const realGit = Bun.which('git');
   r.write(
     '.git/bin/git',
     `#!/bin/sh
 if [ "$1" = cat-file ] && [ "$2" = --batch ]; then
   touch '${started}'
-  while [ ! -e '${release}' ]; do sleep 0.01; done
+  ${waitFile(join(r.path, '.git'), 'release', 0.01)}
 fi
 exec '${realGit}' "$@"
 `,
