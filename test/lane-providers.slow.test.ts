@@ -109,9 +109,10 @@ for (const jobs of [1, 2]) {
 test('PROVEN dependents hold no slot and start no instance', () => {
   const f = setup({ a: addressed('a'), b: addressed('b') }, { stack });
   expect(f.repo.cli(['record', 'a', '--outcome', 'green'], f.env).code).toBe(0);
-  expect(f.run('--jobs', '2').code).toBe(0);
+  const first = f.run('--jobs', '2');
+  expect(first.code, first.out + first.err).toBe(0);
   expect(f.has('a')).toBe(false);
-  expect(f.read('b').trim()).toBe('0');
+  expect(f.read('b').trim(), first.out + first.err).toBe('0');
   expect(f.has('start-1')).toBe(false);
   const before = f.read('start-0');
   expect(f.run('--jobs', '2').code).toBe(0);

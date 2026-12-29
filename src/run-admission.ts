@@ -349,6 +349,8 @@ export async function dispatch({
             done,
           });
           dispatched = true;
+          // Let execution release a proven task's slot before admitting the next task.
+          await Promise.resolve();
         } finally {
           if (!dispatched) {
             budget.release(entry.id);
