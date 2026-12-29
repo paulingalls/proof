@@ -276,6 +276,7 @@ test('host help describes configuration, restart and service examples', () => {
     'launchd',
     'systemd',
     'ProgramArguments',
+    '<key>ProcessType</key><string>Interactive</string>',
     'ExecStart=',
     '--no-env-file',
   ])
