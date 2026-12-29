@@ -34,7 +34,8 @@ const represents: Record<string, string> = {
   'blob-pool': 'sandbox-pool sandbox-memory',
   check: 'declarations',
   cli: 'sets jobs',
-  'container-memory': 'work-fit background-runs container-memory work-room job-needs',
+  'container-memory':
+    'work-fit background-runs container-memory container-workers work-room job-needs',
   config: 'postgres host-workers',
   'host-load': 'work-load workers previous-release',
   'host-usage': 'workers previous-release stats',
@@ -43,7 +44,7 @@ const represents: Record<string, string> = {
   'host-room':
     'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
   declarations:
-    'provider-limits provider-cores container-memory declarations generate lanes providers sets unkeyed jobs provider-revision',
+    'provider-limits provider-cores container-memory container-workers declarations generate lanes providers sets unkeyed jobs provider-revision',
   dimensions: 'dimensions',
   doctor: '',
   flags: 'stats sets',
@@ -82,18 +83,18 @@ const represents: Record<string, string> = {
   'provider-inputs': 'providers build-wait',
   'provider-records': 'provider-records',
   providers:
-    'provider-limits providers provider-records provider-wait provider-logs provider-env provider-times lane-providers build-wait offer offer-recovery provider-cores host-core-budget start-room previous-release jobs provider-revision',
+    'container-memory container-workers provider-limits providers provider-records provider-wait provider-logs provider-env provider-times lane-providers build-wait offer offer-recovery provider-cores host-core-budget start-room previous-release jobs provider-revision',
   python: 'python-imports',
   record: '',
   'run-admission':
-    'start-room overload-order work-fit immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-recovery host-core-budget build-wait previous-release jobs provider-revision',
+    'start-room overload-order work-fit immediate-runs admission container-memory container-workers core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-recovery host-core-budget build-wait previous-release jobs provider-revision',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options':
     'run-on-platform background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
   'run-process': 'provider-limits interrupt jobs-interrupt orphan reap task-memory timeout',
   'run-task':
     'start-room run-on-platform contested delivered job-logs rerun-red fresh-run provider-wait strict-inputs offer offer-recovery provider-cores host-core-budget build-wait previous-release jobs provider-revision',
-  run: 'provider-limits provider-wait offer-stop start-room run-on-platform job-needs work-room background-runs immediate-runs contested container-memory fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips provider-cores build-wait previous-release provider-revision',
+  run: 'provider-limits provider-wait offer-stop start-room run-on-platform job-needs work-room background-runs immediate-runs contested container-memory container-workers fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips provider-cores build-wait previous-release provider-revision',
   sandbox: 'sandbox sandbox-cleanup sandbox-pool workspace-sandbox symlinked-links delivered',
   scan: 'imports import-types',
   scratch: 'provider-records reap sandbox-cleanup',
@@ -107,12 +108,12 @@ const represents: Record<string, string> = {
   'task-prices':
     'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs offer offer-fresh provider-wait build-wait previous-release jobs provider-revision',
   'task-memory': 'task-memory',
-  'task-options': 'run-on-platform container-memory declarations jobs',
+  'task-options': 'run-on-platform container-memory container-workers declarations jobs',
   timing: 'provider-times provider-cores task-cores work-room',
   unkeyed: 'unkeyed super-only delivered',
   why: '',
   'worker-setup': 'work-setup',
-  work: 'work-fit background-runs work-recovery work-drain job-needs container-memory',
+  work: 'work-fit background-runs work-recovery work-drain job-needs container-memory container-workers',
   workspaces: 'workspaces workspace-sandbox',
   'yaml-keys': 'declarations host-workers',
 };

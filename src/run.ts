@@ -313,7 +313,9 @@ export async function executeRun({
       if (finished !== undefined) finishedTasks.push(finished);
       stopping++;
       try {
-        await providers.stopExcept(() => needsOf([...unfinished].filter((id) => !remote.has(id))));
+        await providers.stopExcept((name) =>
+          needsOf([...unfinished].filter((id) => !remote.has(id))).has(name),
+        );
       } finally {
         stopping--;
       }
