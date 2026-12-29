@@ -691,8 +691,8 @@ recomputes lane pressure at each admission: the sum of the lane's pending task m
 divided by its current capacity. Unlaned tasks form one group divided by `--jobs`.
 Highest pressure goes first, then longest task median, then declared order; lanes at
 capacity are skipped. Tasks waiting before admission for unlaned providers still count
-toward pending lane pressure. Prices are frozen at run start and use the same all-time, all-host
-timed-green medians as `plan`. A task without a median counts as the longest known median
+toward pending lane pressure. Prices are frozen at run start and use the same last-ten
+timed-green medians as `plan`, across hosts. A task without a median counts as the longest known median
 across the project, or zero with no history. With no history, non-solo tasks retain declared
 order. On an overloaded host, non-solo admission instead selects the smallest known median,
 then unknown durations, breaking ties in declared order. Normal work still precedes background
@@ -989,8 +989,9 @@ RUN rows with `needs` also include `providers`, the names a run would start;
 PROVEN, REFUSED and UNREACHED rows and tasks without needs omit `providers`.
 
 Plain `plan` ends with RUN, PROVEN, UNREACHED and REFUSED counts and an estimate for only the
-selected RUN tasks. It uses the same all-time timed-green medians as `stats`, including
-zero-second and dirty results. It sums unrounded task seconds, then prints minutes rounded
+selected RUN tasks. It uses the same medians as `stats`: the last ten timed greens by finish
+time (all when fewer), across keys and hosts, including zero-second and dirty results.
+It sums unrounded task seconds, then prints minutes rounded
 to two decimal places. These are summed task minutes, not a prediction of parallel elapsed
 time. `unpriced` always counts RUN tasks without a timed green; their time is omitted.
 `plan --json` remains the decision array, without summary or timing fields.
@@ -1162,8 +1163,9 @@ suffix restates the declaration rather than reporting an inspection.
 `proof stats [--since Nd] [--set <name>] [--json]` reports the current declaration roster in
 its declared order. `--set` scopes task counts and savings totals to that set;
 an unknown set exits 2 as in `plan`. Removed or renamed tasks leave all figures.
-Each task's median uses every timed green result across keys, hosts and dates,
-including dirty results. An even sample averages its middle two values; untimed
+Each task's median uses its last ten timed green results by finish time (all when fewer),
+across keys and hosts, including dirty results, independently of `--since`.
+An even sample averages its middle two values; untimed
 and non-green results do not price skips. Run counts include green, red and incomplete results,
 timed or untimed, in the current window; the `manual` rows that the removed `invalidate`
 command left in a store are excluded.
@@ -1254,8 +1256,9 @@ and non-NULL measurement count in the window, or `null` when none was measured.
 It has no top-level counterpart.
 Dimension values are stored: commands must not print secrets, even from ambient env.
 
-The last line measures recorded savings: each skip costs the same all-time median in
-both windows. Its total adds actual timed result seconds of every outcome. Numbers
+The last line measures recorded savings: each skip, including past skips, costs the current
+last-ten median in both windows. Stored skip counts stay unchanged. Its total adds actual
+timed result seconds of every outcome. Numbers
 round to two decimal places with trailing zeroes stripped; percentages use unrounded
 totals. A zero total prints `unavailable`. Unpriced skips append
 `; unpriced skips: <count> current, <count> previous`; they never silently cost zero.

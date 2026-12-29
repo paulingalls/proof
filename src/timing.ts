@@ -1,16 +1,11 @@
-type TimedResult = { task: string; outcome: string; seconds: number | null };
+type Recorded = { outcome: string; finished_at: string };
+type TimedResult = Recorded & { task: string; seconds: number | null };
 
 export const format = (value: number) => String(Number(value.toFixed(2)));
 
 export function median(rows: TimedResult[]) {
-  return midpoint(
-    rows
-      .filter((row) => row.outcome === 'green' && row.seconds !== null)
-      .map((row) => row.seconds as number),
-  );
+  return midpoint(recentValues(rows, (row) => row.seconds));
 }
-
-type Recorded = { outcome: string; finished_at: string };
 
 function recentValues<Row extends Recorded>(rows: Row[], value: (row: Row) => number | null) {
   return rows
@@ -30,7 +25,7 @@ export function memory(rows: (Recorded & { peak_gb: number | null })[]) {
   return recentHighest(rows, (row) => row.peak_gb);
 }
 
-export function cores(rows: (TimedResult & Recorded & { cpu_seconds: number | null })[]) {
+export function cores(rows: (TimedResult & { cpu_seconds: number | null })[]) {
   return recentHighest(rows, ({ cpu_seconds, seconds }) =>
     cpu_seconds !== null && seconds !== null && seconds > 0 ? cpu_seconds / seconds : null,
   );

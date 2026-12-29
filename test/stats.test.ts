@@ -66,7 +66,7 @@ test('only final PROVEN decisions increment one daily row; plan and fresh do not
   expect(skips()).toEqual(first.map((row) => ({ ...row, count: 3 })));
 });
 
-test('all-time green medians price actual skips and expose unpriced tasks', () => {
+test('green medians price actual skips and expose unpriced tasks', () => {
   const { cli } = fixture({ a: task(), b: task(), c: task(), d: task() });
   for (const [id, outcome, seconds] of [
     ['a', 'green', '10'],
@@ -92,7 +92,7 @@ test('all-time green medians price actual skips and expose unpriced tasks', () =
   );
 });
 
-test('cores use the highest of the last ten eligible timed greens and preserve zero', () => {
+test('medians and cores use the last ten eligible timed greens and preserve zero', () => {
   const { cli, db } = fixture({ a: task(), b: task(), c: task() });
   expect(cli('plan').code).toBe(0);
   using history = db();
@@ -101,10 +101,10 @@ test('cores use the highest of the last ten eligible timed greens and preserve z
     VALUES ('stats', ?, 'history', ?, ?, ?, 'host', 'commit', 0, ?)`);
   const sample = (id: string, outcome: string, seconds: number | null, cpu: number | null) =>
     insert.run(id, outcome, seconds, cpu, new Date().toISOString());
-  for (let i = 0; i < 10; i++)
-    insert.run('a', 'green', 5.5, 5.5 * 9, `2000-01-01T00:00:0${i}.000Z`);
   for (const [i, ratio] of [4, 0.25, 0.25, 0.25, 4, 0.25, 0.25, 0.25, 0.25, 0.25].entries())
     sample('a', 'green', i + 1, (i + 1) * ratio);
+  for (let i = 0; i < 10; i++) insert.run('a', 'green', 100, 900, `2000-01-01T00:00:0${i}.000Z`);
+  for (let i = 0; i < 2; i++) sample('a', 'red', 1000, 9000);
   for (const outcome of ['red', 'incomplete'])
     for (let i = 0; i < 2; i++) sample('b', outcome, 4, 16);
   for (let i = 0; i < 2; i++) {
@@ -115,16 +115,19 @@ test('cores use the highest of the last ten eligible timed greens and preserve z
   sample('c', 'green', 4, 0);
   const text = cli('stats');
   expect(text.code).toBe(0);
-  expect(text.out).toContain('a: median 5.5s; 10 runs in 30d; cores 4.0');
+  expect(text.out).toContain('a: median 5.5s; 12 runs in 30d; cores 4.0');
   expect(text.out.split('\n').find((line) => line.startsWith('b:'))).not.toContain('cores');
   expect(text.out).toContain('c: median 4s; 1 runs in 30d; cores 0.0');
   const json = cli('stats', '--json');
   expect(json.code).toBe(0);
   expect(JSON.parse(json.out).tasks).toMatchObject([
-    { task: 'a', cores: 4 },
+    { task: 'a', median: 5.5, cores: 4 },
     { task: 'b', cores: null },
     { task: 'c', cores: 0 },
   ]);
+  const plan = cli('plan');
+  expect(plan.code).toBe(0);
+  expect(plan.out).toContain('estimated 0.19m; unpriced 0');
 });
 
 test('calendar windows and roster scope use exactly the selected history', () => {
