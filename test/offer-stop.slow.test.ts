@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { command, launch as launchRun, share } from './support/budget';
 import { fixture, task as local, stop, until } from './support/jobs';
@@ -15,9 +15,10 @@ afterAll(async () => {
   await postgres?.close();
 });
 
-for (const trigger of ['local', 'remote']) {
+for (const trigger of ['local', 'remote', 'return']) {
   test(`an offer keeps admitting and drains a ${trigger} provider stop`, async () => {
-    const remote = trigger === 'remote';
+    const remote = trigger !== 'local';
+    const returning = trigger === 'return';
     const control = directory();
     const f = await setup(
       postgres,
@@ -29,7 +30,7 @@ for (const trigger of ['local', 'remote']) {
       {
         providers: {
           p: {
-            start: 'true',
+            start: `if [ -f '${control}/stopping' ] && [ ! -f '${control}/stopped' ]; then echo premature-start; exit 1; fi; echo start >> '${control}/provider'`,
             stop: `if [ "$HOLD_STOP" = yes ]; then ${gated(control, 'stopping')}; touch '${control}/stopped'; fi`,
           },
         },
@@ -68,11 +69,17 @@ for (const trigger of ['local', 'remote']) {
       if (remote) {
         await waitFor(async () => /progress:.*task seed/.test(offered?.out() ?? ''));
         expect(existsSync(join(control, 'stopping'))).toBe(false);
-        worker = launch(f.worker, ['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '2' });
-        await waitFor(async () => existsSync(join(control, 'dependent')));
+        if (returning) {
+          await f.sql`UPDATE jobs SET claim_host = 'remote-host', claim_token = 'remote-token', claimed_at = clock_timestamp()::text WHERE task = 'dependent'`;
+        } else {
+          worker = launch(f.worker, ['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '2' });
+          await waitFor(async () => existsSync(join(control, 'dependent')));
+        }
       }
       await waitFor(async () => existsSync(join(control, 'stopping')));
       if (!remote) await Bun.sleep(3100);
+      if (returning)
+        await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL WHERE task = 'dependent'`;
       holder.mark('release-holder');
       await waitFor(async () => existsSync(join(control, 'pending')) || later.has('later'));
       expect(
@@ -81,11 +88,28 @@ for (const trigger of ['local', 'remote']) {
       ).toEqual({ pending: true, later: false });
       if (remote) {
         writeFileSync(join(control, 'release-pending'), '');
+        if (returning) {
+          await waitFor(async () => /progress:.*task pending/.test(offered?.out() ?? ''));
+          await waitFor(async () => {
+            const [job] =
+              await f.sql`SELECT claim_host, outcome FROM jobs WHERE task = 'dependent'`;
+            return job.claim_host !== null || job.outcome !== null;
+          });
+          await Bun.sleep(500);
+          writeFileSync(join(control, 'release-stopping'), '');
+          await waitFor(
+            async () => existsSync(join(control, 'dependent')) || offered?.child.exitCode !== null,
+          );
+          expect(existsSync(join(control, 'dependent')), offered.out() + offered.err()).toBe(true);
+          expect(readFileSync(join(control, 'provider'), 'utf8')).toBe('start\nstart\n');
+        }
         writeFileSync(join(control, 'release-dependent'), '');
         await waitFor(async () => /progress: 3\/3 done/.test(offered?.out() ?? ''));
         await Bun.sleep(300);
-        expect(offered.out()).not.toContain('summary:');
-        expect(offered.child.exitCode).toBe(null);
+        if (!returning) {
+          expect(offered.out()).not.toContain('summary:');
+          expect(offered.child.exitCode).toBe(null);
+        }
       }
     } catch (error) {
       throw new Error(
@@ -104,7 +128,7 @@ for (const trigger of ['local', 'remote']) {
         expect(result.out.indexOf("provider 'p' stop done")).toBeLessThan(
           result.out.indexOf('summary:'),
         );
-        if (remote) expect(result.out.match(/finished job/g)).toHaveLength(1);
+        if (remote && !returning) expect(result.out.match(/finished job/g)).toHaveLength(1);
       }
       if (worker) expect((await worker.done).code).toBe(0);
       if (behind) await behind.green();
