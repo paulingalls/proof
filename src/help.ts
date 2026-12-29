@@ -99,6 +99,7 @@ Provider fields:
   start: command (required); stop: teardown command (optional).
   lane: declared lane name (optional); one instance per used slot when laned.
   cores: positive finite number (optional); added to each dependent task's core price.
+  start-cores: positive finite number (optional); claimed only while the provider starts.
   memory-gb: positive GB (optional); added to each dependent task's memory claim.
 
 Input forms:

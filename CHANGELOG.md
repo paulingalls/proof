@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A provider may declare `start-cores`, claimed with its `memory-gb` only while it starts; the
+  start waits for that room, and a posted job's price is at least that figure. Without it nothing
+  changes. A provider's start line now ends `; cores <n.n>, host <n.n>`; a script that matches the
+  end of that line must allow for it.
 - A red task's result line and the end of its log give the command's exit status, such as `exit 139`.
   A command that printed a pass and then crashed while exiting left no trace of why it was red.
 

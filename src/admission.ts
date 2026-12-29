@@ -63,6 +63,7 @@ type Active = {
 export class Admissions {
   readonly active = new Map<number, Active>();
   private wake = () => {};
+  private readonly starts = new Map<string, { tasks: string[]; resume: () => void }>();
   changed = Promise.resolve();
   constructor(
     readonly jobs: number,
@@ -96,6 +97,13 @@ export class Admissions {
       this.notify();
     });
   }
+  /** Resolves once `id`, a provider start needed by `tasks`, holds its claim, or on cancellation. */
+  async claimStart(id: string, tasks: string[]) {
+    await new Promise<void>((resume) => {
+      this.starts.set(id, { tasks, resume });
+      this.notify();
+    });
+  }
   resumeReady(cancelled: boolean, priority?: (id: string) => RunPriority) {
     let held = false;
     for (const [, entry] of [...this.active].sort(([a], [b]) => a - b)) {
@@ -110,6 +118,18 @@ export class Admissions {
       entry.ownsJob = true;
       const resume = entry.resume;
       entry.resume = undefined;
+      resume();
+    }
+    // After the tasks: one whose provider is up should not idle while another provider starts.
+    for (const [id, { tasks, resume }] of this.starts) {
+      const classes = tasks.map((task) => priority?.(task));
+      const urgent = classes.find((jobClass) => jobClass !== 'background');
+      const background = classes.length > 0 && classes.every((value) => value === 'background');
+      if (!cancelled && !this.budget.claim(id, background ? 'background' : urgent)) {
+        held = true;
+        continue;
+      }
+      this.starts.delete(id);
       resume();
     }
     return held;

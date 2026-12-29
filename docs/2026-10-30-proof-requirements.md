@@ -186,6 +186,11 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     its start, stop and idle time between tasks are uncounted. A provider shared by concurrent
     tasks declares each task's share. Admission, oversized-task progress and waiter rules
     are unchanged. `cores` never enters keys; R3 still keys selected declaration bytes.
+  - **Amendment, Paul, 2026-12-28:** a provider may also declare `start-cores`, claimed with its
+    `memory-gb` by each instance only while its start command runs, under the ordinary admission
+    rules. This replaces "its start ... uncounted" above for providers that declare it. A posted
+    job's price is at least that figure. It never enters keys. Paul: "yes, split start and run for
+    phones. may be useful for other things too where there is a big startup cost".
   - **Amendment, Paul, 2026-12-28:** a provider or a task may declare `container-gb`, a positive finite
     number: the peak memory of its containers. Where Docker runs in a VM, a run reserves its containers'
     total before starting the first, within three quarters of Docker's memory, in order of arrival; a

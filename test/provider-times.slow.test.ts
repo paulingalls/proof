@@ -3,7 +3,10 @@ import { fixture, stop, task, until, wait } from './support/jobs';
 
 const iso = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`;
 const timing = (phase: string) =>
-  new RegExp(`^provider 'p' ${phase} (\\d+\\.\\d)s, (${iso})\\.\\.(${iso})$`, 'gm');
+  new RegExp(
+    `^provider 'p' ${phase} (\\d+\\.\\d)s, (${iso})\\.\\.(${iso})${phase.startsWith('start') ? '; cores \\d+\\.\\d, host \\d+\\.\\d' : ''}$`,
+    'gm',
+  );
 
 test('provider timings arrive at completion while unrelated work remains held', async () => {
   const f = fixture(

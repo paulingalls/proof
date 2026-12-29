@@ -72,12 +72,13 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
       proven: task(['darwin']),
       other: task(['linux'], ['other']),
       historic: task(['linux'], ['other']),
-      declared: { ...task(['linux'], ['other']), 'container-gb': 1 },
+      declared: { ...task(['linux'], ['other']), needs: ['heavy'], 'container-gb': 1 },
     },
     {
       providers: {
-        p: { start: 'true', cores: 2, 'memory-gb': 2.5, 'container-gb': 3 },
+        p: { start: 'true', cores: 2, 'start-cores': 2.5, 'memory-gb': 2.5, 'container-gb': 3 },
         q: { start: 'true', 'container-gb': 4 },
+        heavy: { start: 'true', cores: 0.5, 'start-cores': 6 },
       },
     },
   );
@@ -128,7 +129,7 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   expect(supported.out).not.toContain('no live worker');
   expect(await sql`SELECT task, price FROM jobs ORDER BY task`).toEqual([
     { task: 'a', price: 3 },
-    { task: 'declared', price: 1 },
+    { task: 'declared', price: 6 },
     { task: 'historic', price: 4 },
     { task: 'other', price: 1 },
   ]);

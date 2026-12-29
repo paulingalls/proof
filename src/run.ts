@@ -1,7 +1,7 @@
 import { Admissions } from './admission';
 import { BlobPool } from './blob-pool';
 import { ContainerMemory } from './container-memory';
-import { CoreBudget, hostCapacity } from './core-budget';
+import { CoreBudget, hostBusySeconds, hostCapacity } from './core-budget';
 import { declarations, selectTasks } from './declarations';
 import { RefTree, resolveRef } from './git';
 import { key } from './key';
@@ -103,10 +103,12 @@ export async function executeRun({
     if (!budget) throw new Error('core budget is not open');
     budget.bind(id, pid);
   });
+  let admitStart: ConstructorParameters<typeof Providers>[4] | undefined;
   const pool = new BlobPool();
   const providers = new Providers(
     async (command, stopping, name, environment) => {
       const start = new Date();
+      const busy = hostBusySeconds();
       const result = await processes.execute(
         command,
         process.cwd(),
@@ -139,8 +141,14 @@ export async function executeRun({
       if (log.error) logFailed = true;
       const phase = stopping ? `stop ${ready ? 'done' : 'failed'}` : `start ${outcome}`;
       const seconds = ((end.getTime() - start.getTime()) / 1000).toFixed(1);
+      // A simulator runs outside the start command's process tree, so only the host's use shows it.
+      const elapsed = Math.max(0.001, (end.getTime() - start.getTime()) / 1000);
+      const use =
+        stopping || result.cpuSeconds === undefined
+          ? ''
+          : `; cores ${(result.cpuSeconds / elapsed).toFixed(1)}, host ${((hostBusySeconds() - busy) / elapsed).toFixed(1)}`;
       console.log(
-        `provider '${name}' ${phase} ${seconds}s, ${start.toISOString()}..${end.toISOString()}`,
+        `provider '${name}' ${phase} ${seconds}s, ${start.toISOString()}..${end.toISOString()}${use}`,
       );
       return { ready, code: result.code, problem, ...log };
     },
@@ -150,6 +158,7 @@ export async function executeRun({
     },
     () => selected.tasks.values(),
     selected.providers,
+    (...start) => (admitStart ? admitStart(...start) : Promise.resolve(() => {})),
   );
   const providerMismatches = new Map<string, string>();
   try {
@@ -285,6 +294,17 @@ export async function executeRun({
     const summaries: string[][] = [];
     const pending = ids.map((id, index) => ({ index, id, lane: initial.tasks.get(id)?.lane }));
     const admissions = new Admissions(jobs, budget);
+    const ledger = budget;
+    admitStart = async (display, name, { startCores, memoryGb }) => {
+      if (startCores === undefined) return () => {};
+      const id = `provider '${display}'`;
+      ledger.price(id, startCores, memoryGb ?? 0);
+      await admissions.claimStart(
+        id,
+        [...unfinished].filter((task) => selected.tasks.get(task)?.needs?.includes(name)),
+      );
+      return () => ledger.release(id);
+    };
     let fatal: { error: unknown } | undefined;
     let remote = new Set<string>();
     const needsOf = (ids: string[]) =>

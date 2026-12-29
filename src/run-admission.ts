@@ -263,7 +263,7 @@ export async function dispatch({
             excluded.add(candidate.id);
             const start = !starting && !providers.startingUnlaned();
             // A provider starts only when its task could, or services boot into a full host. The
-            // claim is given back at once: provider starts hold no cores.
+            // claim is given back at once: a start holds only its own `start-cores`.
             if (start && !budget.claim(candidate.id, source?.priority?.(candidate.id))) {
               gated = true;
               continue;

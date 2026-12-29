@@ -175,7 +175,7 @@ is joined. An ordinary job never stands in for a fresh one.
 Above one job, a laned task waits for unlaned providers before admission, leaving its lane
 slot free for other tasks. These admission-triggered starts run one at a time, and wait for
 any unlaned provider start already in progress. A provider starts only once the task that needs it
-has room by the admission rules below; the start itself then claims no cores.
+has room by the admission rules below; the start itself then claims only its provider's `start-cores`, if declared.
 A task starting a laned provider retains its lane slot and releases its job slot while waiting;
 unlaned tasks also release their job slot during startup. When ready, an admitted task
 reacquires a job slot before running its command.
@@ -244,6 +244,16 @@ with one core for missing history and a minimum of 0.1 cores,
 plus the declared `cores` of every provider it needs, each added once. Provider `cores`
 is optional and accepts positive finite numbers, including fractions. A provider shared by
 tasks running at once declares each task's share. Without `cores`, its added cost is zero.
+A provider whose start costs more than its running, such as a phone simulator that boots at eight
+cores and then idles near one, may also declare `start-cores`, a positive finite number. While its
+start command runs, the run claims `start-cores` and the provider's `memory-gb` for each instance,
+under the name `provider '<name>'`; the start waits for that room by the same rules and priority as
+a task, and gives it back when the command ends. The task then claims its own price. A provider
+already up claims nothing more. Without `start-cores` a start claims nothing. A posted job's price
+is the larger of its task's price and its providers' highest `start-cores`, on every host.
+A start line ends `; cores <n.n>, host <n.n>`: the average cores of the start command's own
+processes, and of everything on the host meanwhile. A simulator runs outside the command's
+processes, so set `start-cores` from the host figure of a start on an otherwise quiet host.
 These costs are read at run entry with history. They never enter proof keys, except when
 a task selects the declaration's changed bytes (for example, `proof.yaml`) as input.
 Capacity is `PROOF_CPUS` (a positive safe integer in decimal notation, without leading
@@ -537,7 +547,7 @@ Each provider start and each configured stop command prints a timing line to std
 when it finishes, in every `--jobs` mode, before the final summary:
 
 ```text
-provider 'p' start ready 1.0s, 2026-11-26T22:00:00.000Z..2026-11-26T22:00:01.000Z
+provider 'p' start ready 1.0s, 2026-11-26T22:00:00.000Z..2026-11-26T22:00:01.000Z; cores 0.0, host 2.1
 provider 'p' stop done 0.0s, 2026-11-26T22:00:01.100Z..2026-11-26T22:00:01.103Z
 ```
 
@@ -1452,7 +1462,8 @@ and fresh requests coexist. A terminal attempt permits another post when eligibl
 Each invocation makes its eligible jobs visible together in one transaction.
 For compatibility with 0.52 workers, each new job stores the ordinary core-budget price from
 the committed declarations and shared history available at posting: the highest cores of the task's last ten greens (one
-without history, minimum 0.1), plus each needed provider's declared `cores`. History is not filtered to the commit.
+without history, minimum 0.1), plus each needed provider's declared `cores`, or the highest `start-cores` among those
+providers when that is larger. History is not filtered to the commit.
 
 `--fresh` selects platform tasks even when PROVEN, using the existing fresh decision path.
 It also permits unchanged reds. Fresh jobs carry no posted rerun reason: the worker determines
