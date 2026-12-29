@@ -12,7 +12,7 @@ import {
   unlinkSync,
   writeSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { statePath } from './config';
 import type { RefTree } from './git';
 import { source } from './imports';
@@ -63,6 +63,10 @@ export function newestRedLog(project: string, task: string, key: string) {
 
 function logDirectory(root: string, project: string, kind: string, task: string) {
   return join(root, segment(project), kind, segment(task));
+}
+
+function logTimestamp(date: Date) {
+  return date.toISOString().replace(/[-:.]/g, '');
 }
 
 function removeLogs(paths: Iterable<string>) {
@@ -287,7 +291,7 @@ export class Capture {
           this.identity.task,
         );
         mkdirSync(directory, { recursive: true, mode: 0o700 });
-        const timestamp = new Date().toISOString().replace(/[-:.]/g, '');
+        const timestamp = logTimestamp(new Date());
         path = join(
           directory,
           `${timestamp}-${this.id}-${this.identity.key?.slice(0, 8) ?? 'no-key'}-${outcome}.log`,
@@ -297,6 +301,12 @@ export class Capture {
           .filter((name) => name.endsWith('.log'))
           .sort();
         removeLogs(logs.slice(0, -10).map((name) => join(directory, name)));
+        const cutoff = logTimestamp(new Date(Date.now() - 48 * 60 * 60 * 1000));
+        const project = join(this.root, segment(this.identity.project));
+        const expired = [...new Bun.Glob('*/*/*.log').scanSync({ cwd: project, dot: true })].filter(
+          (name) => /^\d{8}T\d{9}Z-/.test(basename(name)) && basename(name).slice(0, 19) < cutoff,
+        );
+        removeLogs(expired.map((name) => join(project, name)));
         if (sandbox?.patterns.length) {
           artifactDirectory = path.slice(0, -4);
           const files = new Set(
