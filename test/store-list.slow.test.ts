@@ -68,8 +68,6 @@ test('unlisted commands and doctor use SQLite without contacting the file endpoi
         [['why', 'lint'], 'PROVEN lint'],
         [['flakes'], 'no contradictions'],
         [['stats'], 'lint: median'],
-        [['invalidate', '--task', 'lint'], 'deleted 1 proof(s)'],
-        [['plan'], 'RUN lint'],
       ] as [string[], string][]) {
         const result = await output(repo.spawnCli(args, env));
         expect(result.code).toBe(0);

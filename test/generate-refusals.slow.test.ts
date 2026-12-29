@@ -30,25 +30,29 @@ function failed(result: ReturnType<Repo['cli']>, reason: string, log = true) {
   }
 }
 
-for (const form of ['task', 'generate']) {
-  test(`${form} refuses the removed names input form`, () => {
-    const env = fixture();
-    r.commit({
-      'x/a': 'hello',
-      'proof.yaml':
-        form === 'task'
-          ? "version: 1\nproject: generator-refusals\ntasks:\n  gate: {run: 'true', inputs: [{names: 'x/**'}]}\n"
-          : root.replace('generator.sh, data', "generator.sh, data, {names: 'x/**'}"),
+for (const [field, input] of [
+  ['names', "{names: 'x/**'}"],
+  ['dotenv', '{dotenv: x/a}'],
+])
+  for (const form of ['task', 'generate']) {
+    test(`${form} refuses the removed ${field} input form`, () => {
+      const env = fixture();
+      r.commit({
+        'x/a': 'hello',
+        'proof.yaml':
+          form === 'task'
+            ? `version: 1\nproject: generator-refusals\ntasks:\n  gate: {run: 'true', inputs: [${input}]}\n`
+            : root.replace('generator.sh, data', `generator.sh, data, ${input}`),
+      });
+      const result = r.cli(['plan'], env);
+      if (form === 'generate') failed(result, `unknown field '${field}'`, false);
+      else {
+        expect(result.code, result.out + result.err).toBe(2);
+        expect(result.err).toContain("task 'gate'");
+        expect(result.err).toContain(`unknown field '${field}'`);
+      }
     });
-    const result = r.cli(['plan'], env);
-    if (form === 'generate') failed(result, "unknown field 'names'", false);
-    else {
-      expect(result.code, result.out + result.err).toBe(2);
-      expect(result.err).toContain("task 'gate'");
-      expect(result.err).toContain("unknown field 'names'");
-    }
-  });
-}
+  }
 
 test('every declaration reader fails on a broken generator despite warm cache and ignored output', () => {
   const env = fixture();
@@ -71,7 +75,6 @@ test('every declaration reader fails on a broken generator despite warm cache an
     ['stats'],
     ['record', 'gate', '--outcome', 'green'],
     ['flakes'],
-    ['invalidate', '--task', 'gate', '--all'],
   ];
   for (const args of commands) failed(r.cli(args, env), 'exited 17');
   r.commit({ 'generator.sh': 'cp data "$PROOF_DECLARATIONS/tasks.yaml"' });
@@ -118,15 +121,6 @@ test('generator rejects missing inputs, undeclared reads and unsafe or invalid o
       { data: 'inputs: {same: [source]}\n', 'proof.yaml': `${root}inputs: {same: [source]}\n` },
       'duplicate input set',
       false,
-    ],
-    [
-      {
-        'proof.yaml':
-          root.replace('generator.sh, data', 'generator.sh, $ignored') +
-          'inputs: {ignored: [{dotenv: ignored}]}\n',
-      },
-      'dotenv',
-      true,
     ],
   ] as [Record<string, string>, string, boolean][]) {
     r.git('reset', '--hard', 'HEAD');

@@ -245,7 +245,6 @@ test('task budgets reject invalid values through every reader', () => {
                 'status --ref HEAD',
                 'stats --since 7d',
                 'flakes',
-                'invalidate --task lint --all',
                 'doctor',
               ].map((command) => repo.cli(command.split(' '))),
             ]
@@ -326,7 +325,6 @@ test('imports-of types requires literal true and a non-Python entry through ever
               'status --ref HEAD',
               'stats --since 7d',
               'flakes',
-              'invalidate --task lint --all',
               'doctor',
             ].map((command) => repo.cli(command.split(' '))),
           ]

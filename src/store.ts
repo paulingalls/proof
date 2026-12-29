@@ -32,7 +32,6 @@ type HistoryResult = {
   peak_gb: number | null;
   held_seconds: number | null;
   finished_at: string;
-  dimension_value: string | null;
 };
 type Skip = { task: string; day: string; count: number };
 
@@ -223,7 +222,6 @@ export class Store {
     dirty: boolean,
     dirtyInputs: boolean,
     envHashes: [string, string][],
-    dimensionValues: [string, string][],
     mode: 'ordinary' | 'super' = 'ordinary',
     rerunReason?: string,
     cpuSeconds: number | null = null,
@@ -254,8 +252,6 @@ export class Store {
           process.platform,
         );
         if (!result) throw new Error('store did not return the inserted result');
-        for (const [name, value] of dimensionValues)
-          await query('INSERT INTO dimension_values VALUES (?, ?, ?)', result.id, name, value);
         if (outcome === 'green' && !dirty)
           await query(
             `
@@ -354,76 +350,6 @@ export class Store {
     }
   }
 
-  async invalidate(
-    project: string,
-    task: string,
-    selected: string | undefined,
-    host: string,
-    commit: string,
-  ) {
-    const finishedAt = new Date().toISOString();
-    const write = async (backend: Backend) => {
-      const keys =
-        selected === undefined
-          ? await backend.query<{ key: string }>(
-              'SELECT key FROM proofs WHERE project = ? AND task = ?',
-              project,
-              task,
-            )
-          : [{ key: selected }];
-      let deleted = 0;
-      for (const { key } of keys) {
-        deleted += await backend.transaction(
-          JSON.stringify([project, task, key]),
-          async (query) => {
-            const proof = await lookup(project, task, key, query, !backend.remote);
-            if (!proof) return 0;
-            const [result] = await query<{ id: number | string }>(
-              `INSERT INTO results (project, task, key, outcome, seconds, host, "commit", dirty, finished_at)
-            VALUES (?, ?, ?, 'manual', NULL, ?, ?, 0, ?) RETURNING id`,
-              project,
-              task,
-              key,
-              host,
-              commit,
-              finishedAt,
-            );
-            if (!result) throw new Error('store did not return the inserted result');
-            await query(
-              `INSERT INTO contradictions
-            (project, task, key, green_result, red_result, kind, deleted_proof, recorded_at)
-            VALUES (?, ?, ?, ?, ?, 'manual', 1, ?)`,
-              project,
-              task,
-              key,
-              proof.result_id,
-              result.id,
-              finishedAt,
-            );
-            await query(
-              'DELETE FROM proofs WHERE project = ? AND task = ? AND key = ?',
-              project,
-              task,
-              key,
-            );
-            return 1;
-          },
-        );
-      }
-      return deleted;
-    };
-    const local = await write(this.local);
-    if (!this.remote) return { local };
-    if (!this.offline) {
-      try {
-        return { local, shared: await write(this.remote) };
-      } catch (error) {
-        this.fallback(error);
-      }
-    }
-    throw new Error(`deleted ${local} local proof(s); shared proof may survive`);
-  }
-
   async flakes(project: string, start: string) {
     const read = async (query: Query) =>
       (
@@ -449,12 +375,7 @@ export class Store {
   }
 
   /** Name `tasks` unless every one is needed: a long history is hundreds of megabytes in memory. */
-  async history(
-    project: string,
-    start: string,
-    end: string,
-    { dimension, tasks }: { dimension?: string; tasks?: string[] } = {},
-  ) {
+  async history(project: string, start: string, end: string, { tasks }: { tasks?: string[] } = {}) {
     const only = !tasks
       ? ''
       : tasks.length
@@ -462,10 +383,8 @@ export class Store {
         : 'AND 1 = 0';
     const read = async (query: Query) => ({
       results: await query<HistoryResult>(
-        `SELECT r.task, r.outcome, r.seconds, r.cpu_seconds, r.held_seconds, r.peak_gb, r.finished_at, d.value AS dimension_value
-        FROM results r LEFT JOIN dimension_values d ON d.result_id = r.id AND d.name = ?
-        WHERE r.project = ? AND r.outcome <> 'manual' ${only}`,
-        dimension ?? null,
+        `SELECT r.task, r.outcome, r.seconds, r.cpu_seconds, r.held_seconds, r.peak_gb, r.finished_at
+        FROM results r WHERE r.project = ? AND r.outcome <> 'manual' ${only}`,
         project,
         ...(tasks ?? []),
       ),

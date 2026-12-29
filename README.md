@@ -65,7 +65,7 @@ of all test time.
   meaning of its declaration, the content of its tree-derived inputs, and declared
   dimensions. OS, CPU and Bun version are deliberately not in the key.
 - **Proofs live in one shared store.** Postgres (optional) stores proof metadata: task, key,
-  outcome, host, timings, dimension hashes, declared dimension values and contradictions,
+  outcome, host, timings, dimension hashes and contradictions,
   plus encrypted failed posted-job tails, never readable logs. Each machine keeps a local
   SQLite copy of its own results.
 - **Declarations are enforced, not trusted.** Tasks run in a sandbox holding their selected
@@ -236,7 +236,7 @@ exempt:
 
   Ordinary globs consider tracked paths and untracked paths that Git does not ignore. An ignored literal
   input is missing: it stays outside the sandbox and prevents recording, with its path reported.
-  Use `links` for ignored file access. Remove deprecated `{dotenv: path}` inputs; they are ignored.
+  Use `links` for ignored file access. A `{dotenv: path}` input is refused as an unknown field.
 - **Python closures** use `{imports-of: entry.py, python-path: [src, tests]}`.
   Roots are searched in order; omitting `python-path` uses the entry's directory.
   Only tracked `.py` modules and package initializers are followed. Regular packages
@@ -426,10 +426,10 @@ exempt:
 
   This applies to direct inputs, including every file a glob input matches (a glob a generator
   writes to stand in for a dynamic import is stripped too: list the files that must key in that
-  task's `keyed`), JSON and dotenv-name projections, resolver manifest members,
+  task's `keyed`), JSON projections, resolver manifest members,
   and files reached through `imports-of` or `maestro`. Traversal continues through an unkeyed
   file, so its imports still key. Sandboxes keep exact bytes, and dirty inputs still RUN.
-  Environment values and deprecated `{dotenv: path}` inputs do not enter keys. The commit first adopting `unkeyed` moves affected keys once;
+  Environment values do not enter keys. The commit first adopting `unkeyed` moves affected keys once;
   subsequent committed file edits retain proof for nonrepresentatives. `why` lists each
   received unkeyed path as `delivered not keyed unkeyed <path>`.
 - **Test edits that wait for the super.** Root `super-only` excludes paths or globs from
@@ -470,8 +470,8 @@ exempt:
   `assertScreenshot` reference images, with globs. For a declared task `a`, use
   `proof plan --json`, `proof run --tasks a`, and `proof lint` to inspect, execute and check ownership.
 
-  `{dotenv: path, exclude: [names]}` is deprecated and ignored, even if the file is missing
-  or malformed. Remove it and use `links: [stack.conf]` when a task needs an ignored file.
+  `{dotenv: path, exclude: [names]}` is refused as an unknown field. Use `links: [stack.conf]`
+  when a task needs an ignored file.
   `env` is only a pass-through allowlist; caller values, including absence, never enter keys.
   To read and key a tracked file's bytes, list its ordinary path as an input. Links cannot
   reach tracked files. Nonignored untracked files prevent publication only for tasks selecting them.
@@ -512,15 +512,13 @@ exempt:
   the dimension with `command exited <code>`, `command killed by <signal>`,
   `command timed out after 60s` or `empty output`; it runs and publishes nothing.
   Each distinct command has a 60-second deadline; a timeout kills its whole process group.
-  Successful trimmed dimension values are stored per result
-  by `record` and `run`, for `stats --by tool`. A dimension declares a non-secret fact:
-  it must not print a secret, even when its command reads ambient env. Task env and dotenv
+  A dimension declares a non-secret fact:
+  it must not print a secret, even when its command reads ambient env. Task env
   values remain excluded from the store. General command output stays out of diagnostics
   and the store.
   `why` compares stored hashes and reports `changed env dimension:tool`; it never executes the
   historical command. `status --ref` uses that ref's commands on the current machine.
-  Dimension names cannot contain `:`, and `dotenv` cannot name a file exactly `dimension`,
-  keeping tuple names distinct from ordinary env and dotenv names. `doctor` is the diagnostic
+  Dimension names cannot contain `:`. `doctor` is the diagnostic
   exception: it evaluates every declared dimension and prints raw values, continuing through
   failures and exiting 1 if any fail.
 - **`run`** executes in a sandbox holding the task's inputs and root `delivered` files, with the environment cleared to
@@ -760,7 +758,7 @@ proof help run
 Both print the same usage and description; `proof run -h` also works. Every command supports
 these help forms.
 
-`plan`, `run`, `why`, `status`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`,
+`plan`, `run`, `why`, `status`, `record`, `flakes`, `stats`, `check`, `lint`,
 `doctor`, `post`, `work`, `host` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
 
 `proof post` asks a worker to run unproven tasks declaring `platforms`. The field accepts a
@@ -1142,9 +1140,8 @@ suite. The shape, using Docker and [Tailscale](https://tailscale.com):
 
 If the store is unreachable, proof-reading and execution commands say so and use that machine's own proofs;
 `post` and `work` refuse instead of falling back. Results recorded
-meanwhile aren't uploaded later. `invalidate` deletes locally but exits 2 if shared deletion cannot
-be confirmed, warning that the shared proof may survive. The store holds proof metadata
-(task, key, outcome, host, timings, dimension hashes, declared dimension values), plus the
+meanwhile aren't uploaded later. The store holds proof metadata
+(task, key, outcome, host, timings, dimension hashes), plus the
 encrypted failed posted-job tails described above. Readable logs and general command output
 never enter the stores. Losing the store costs re-runs and any pending job requests.
 

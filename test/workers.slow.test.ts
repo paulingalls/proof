@@ -282,8 +282,10 @@ test('two clones register both kinds on one host and stopping one preserves the 
   }
 });
 
-test('previous-release workers and waiting posters keep working after the room migration', async () => {
+test('previous-release workers and waiting posters keep working on a current store', async () => {
   const f = await setup(postgres);
+  // The store is created by this version: one created by the older worker is not migrated.
+  expect(f.poster.cli(['plan'], f.env).code).toBe(0);
   const oldCli = new URL('../node_modules/proof-previous/src/cli.ts', import.meta.url).pathname;
   const old = (repo: typeof f.worker, args: string[], env: typeof f.env) =>
     Bun.spawn([process.execPath, '--no-env-file', oldCli, ...args], {

@@ -101,30 +101,3 @@ test('newest remote proof crosses clone/key boundaries without importing remote 
     false,
   );
 });
-
-test('remote and replica schema-one proofs migrate preserving files and unavailable env', async () => {
-  const { sql, PROOF_STORE } = await postgres.database();
-  const repo = fixture();
-  const env = { PROOF_STORE, PROOF_STATE_DIR: state(), PROOF_WHY_MODE: 'private' };
-  expect(repo.cli(['record', 'gate', '--outcome', 'green'], env).code).toBe(0);
-  await sql`ALTER TABLE proofs DROP COLUMN env_hashes`;
-  await sql`UPDATE schema_version SET version = 1`;
-  await sql`DELETE FROM schema_stamps`;
-  const db = new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
-  try {
-    db.exec(
-      'ALTER TABLE proofs DROP COLUMN env_hashes; UPDATE schema_version SET version = 1; DELETE FROM schema_stamps',
-    );
-    repo.commit({ 'src/a': 'changed' });
-    const result = repo.cli(['why', 'gate'], env);
-    expect(result.code).toBe(0);
-    expect(result.out).toContain('env comparison unavailable');
-    expect(changes(result.out)).toEqual(['changed file src/a']);
-    expect(await sql`SELECT version FROM schema_version`).toEqual([{ version: 2 }]);
-    expect(db.query('SELECT version FROM schema_version').all()).toEqual([{ version: 2 }]);
-    expect(await sql`SELECT env_hashes FROM proofs`).toEqual([{ env_hashes: null }]);
-    expect(db.query('SELECT env_hashes FROM proofs').all()).toEqual([{ env_hashes: null }]);
-  } finally {
-    db.close();
-  }
-});

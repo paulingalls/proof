@@ -320,21 +320,6 @@ for (const backend of ['postgres', 'sqlite']) {
   });
 }
 
-test('an unversioned SQLite history is adopted without losing its proof', () => {
-  const repo = fixture();
-  const env = { PROOF_STATE_DIR: directory() };
-  expect(repo.cli(['record', 'lint', '--outcome', 'green'], env).code).toBe(0);
-  const db = new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
-  try {
-    db.exec('ALTER TABLE proofs DROP COLUMN env_hashes; DROP TABLE IF EXISTS schema_version');
-    expect(repo.cli(['plan'], env).out).toContain('PROVEN lint');
-    expect(db.query('SELECT version FROM schema_version').all()).toEqual([{ version: 2 }]);
-    expect(db.query('SELECT outcome FROM results').all()).toEqual([{ outcome: 'green' }]);
-  } finally {
-    db.close();
-  }
-});
-
 for (const outcome of ['green', 'red', 'initialize']) {
   test(`overlapping ${outcome} writers serialize even without an existing proof`, async () => {
     const { repo, env, sql, record, plan } = await setup();

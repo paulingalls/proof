@@ -12,7 +12,6 @@ export type Input =
   | string
   | { generated: string }
   | { path: string; json: string[] }
-  | { dotenv: string; exclude?: string[] }
   | { 'imports-of': string; 'python-path'?: string[]; types?: true }
   | { maestro: string };
 export type Provider = {
@@ -112,22 +111,6 @@ function patterns(value: unknown, context: string): Input[] {
           `${label}: python-path must be a nonempty list of repo-relative directories`,
         );
       return { ...input, 'python-path': roots };
-    }
-    if ('dotenv' in projection) {
-      fields(projection, ['dotenv', 'exclude'], label);
-      const path = text(projection.dotenv, `${label} dotenv`);
-      if (path === 'dimension') throw new Error(`${label}: reserved dotenv '${path}'`);
-      if (isAbsolute(path) || path.split('/').some((p) => ['', '.', '..', '.git'].includes(p)))
-        throw new Error(`${label}: unsafe dotenv '${path}'`);
-      if (
-        'exclude' in projection &&
-        (!Array.isArray(projection.exclude) || !projection.exclude.length)
-      )
-        throw new Error(`${label}: exclude must be a nonempty list`);
-      const exclude = (projection.exclude as unknown[] | undefined)?.map((name) =>
-        text(name, `${label} exclude name`),
-      );
-      return { dotenv: path, ...(exclude ? { exclude: [...new Set(exclude)].sort() } : {}) };
     }
     fields(projection, ['path', 'json'], label);
     if (!Array.isArray(projection.json) || !projection.json.length) {

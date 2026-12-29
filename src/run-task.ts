@@ -320,7 +320,6 @@ export async function runTask(
               unstaged !== undefined ||
               key(id, task, tree, afterDirty).key === undefined,
             current.env,
-            current.dimensionValues,
             fresh ? 'super' : 'ordinary',
             decision.rerunReason,
             recorded.cpuSeconds,
