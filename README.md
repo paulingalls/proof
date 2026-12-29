@@ -236,7 +236,7 @@ exempt:
 
   Ordinary globs consider tracked paths and untracked paths that Git does not ignore. An ignored literal
   input is missing: it stays outside the sandbox and prevents recording, with its path reported.
-  Use `links` for ignored file access. Remove deprecated `{dotenv: path}` inputs; they are ignored.
+  Use `links` for ignored file access. A `{dotenv: path}` input is refused as an unknown field.
 - **Python closures** use `{imports-of: entry.py, python-path: [src, tests]}`.
   Roots are searched in order; omitting `python-path` uses the entry's directory.
   Only tracked `.py` modules and package initializers are followed. Regular packages
@@ -426,10 +426,10 @@ exempt:
 
   This applies to direct inputs, including every file a glob input matches (a glob a generator
   writes to stand in for a dynamic import is stripped too: list the files that must key in that
-  task's `keyed`), JSON and dotenv-name projections, resolver manifest members,
+  task's `keyed`), JSON projections, resolver manifest members,
   and files reached through `imports-of` or `maestro`. Traversal continues through an unkeyed
   file, so its imports still key. Sandboxes keep exact bytes, and dirty inputs still RUN.
-  Environment values and deprecated `{dotenv: path}` inputs do not enter keys. The commit first adopting `unkeyed` moves affected keys once;
+  Environment values do not enter keys. The commit first adopting `unkeyed` moves affected keys once;
   subsequent committed file edits retain proof for nonrepresentatives. `why` lists each
   received unkeyed path as `delivered not keyed unkeyed <path>`.
 - **Test edits that wait for the super.** Root `super-only` excludes paths or globs from
@@ -470,8 +470,8 @@ exempt:
   `assertScreenshot` reference images, with globs. For a declared task `a`, use
   `proof plan --json`, `proof run --tasks a`, and `proof lint` to inspect, execute and check ownership.
 
-  `{dotenv: path, exclude: [names]}` is deprecated and ignored, even if the file is missing
-  or malformed. Remove it and use `links: [stack.conf]` when a task needs an ignored file.
+  `{dotenv: path, exclude: [names]}` is refused as an unknown field. Use `links: [stack.conf]`
+  when a task needs an ignored file.
   `env` is only a pass-through allowlist; caller values, including absence, never enter keys.
   To read and key a tracked file's bytes, list its ordinary path as an input. Links cannot
   reach tracked files. Nonignored untracked files prevent publication only for tasks selecting them.
@@ -513,13 +513,12 @@ exempt:
   `command timed out after 60s` or `empty output`; it runs and publishes nothing.
   Each distinct command has a 60-second deadline; a timeout kills its whole process group.
   A dimension declares a non-secret fact:
-  it must not print a secret, even when its command reads ambient env. Task env and dotenv
+  it must not print a secret, even when its command reads ambient env. Task env
   values remain excluded from the store. General command output stays out of diagnostics
   and the store.
   `why` compares stored hashes and reports `changed env dimension:tool`; it never executes the
   historical command. `status --ref` uses that ref's commands on the current machine.
-  Dimension names cannot contain `:`, and `dotenv` cannot name a file exactly `dimension`,
-  keeping tuple names distinct from ordinary env and dotenv names. `doctor` is the diagnostic
+  Dimension names cannot contain `:`. `doctor` is the diagnostic
   exception: it evaluates every declared dimension and prints raw values, continuing through
   failures and exiting 1 if any fail.
 - **`run`** executes in a sandbox holding the task's inputs and root `delivered` files, with the environment cleared to

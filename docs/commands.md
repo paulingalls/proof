@@ -844,7 +844,7 @@ the existing `not recorded` reason.
 
 Ordinary globs consider tracked paths and untracked paths that Git does not ignore. An ignored literal
 input is missing: it stays outside the sandbox and prevents recording, with its path reported.
-Use `links` for ignored file access. Remove deprecated `{dotenv: path}` inputs; they are ignored.
+Use `links` for ignored file access. A `{dotenv: path}` input is refused as an unknown field.
 
 A dirty tree still executes and records results. Dirt blocks publication only for tasks selecting
 that path, including selected `unkeyed` and `super-only` files. A blocked task says
@@ -1039,7 +1039,7 @@ machine's own proofs.
 `proof status --ref <ref> [--set <name>] [--json]` judges selected tasks using that ref's committed
 `proof.yaml`, included declarations and input bytes, plus this machine's declared dimension values.
 It resolves branches, commit ids, lightweight tags and annotated tags without checking out the
-ref, running tasks or starting providers. Input bytes come from the ref; dimension values come from this invocation. Env and deprecated dotenv inputs do not enter keys. For example:
+ref, running tasks or starting providers. Input bytes come from the ref; dimension values come from this invocation. Env does not enter keys. For example:
 
 ```sh
 bunx proof status --ref HEAD --json
@@ -1215,8 +1215,8 @@ ordinary duplicate, exclusion and representative checks. Generated text has the 
 committed text; adding `generate` alone does not change task keys.
 
 `inputs` uses the task input language, including named sets from the root and committed includes,
-ordered patterns, imports-of, maestro and path projections. `{dotenv}` and
-`{generated: glob}` are refused, including through named sets. Every selected file is delivered
+ordered patterns, imports-of, maestro and path projections.
+`{generated: glob}` is refused, including through named sets. Every selected file is delivered
 with its real contents. Ordered plain `!` negations remove paths from delivery and identity.
 Selected files are hashed whole, including filenames, executable mode and package versions;
 explicit projections also retain whole-byte generator identity.

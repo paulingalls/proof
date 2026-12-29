@@ -63,7 +63,7 @@ Postgres configuration, `plan`, `run` and `record` print no replica or sharing d
 
 New proofs store only `dimension:<name>` identities in `env_hashes`, with SHA-256 of each
 selected dimension's trimmed stdout, captured with the key by both `record` and `run`.
-Task env and deprecated dotenv inputs contribute no identities. `why` ignores those identities
+Task env contributes no identities. `why` ignores those identities
 in historical proofs and compares dimensions only. Scheme 4 and schema 2 remain unchanged.
 Nullable `proofs.env_hashes` is JSON name/identity pairs: NULL denotes unavailable historical
 metadata; `[]` denotes no dimensions. Opening older stores preserves results and proofs

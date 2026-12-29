@@ -16,6 +16,9 @@
 - A Python `import_module("...")` or `__import__("...")` name written with a backslash escape is no
   longer decoded: the task is undecidable, as for a computed name, and runs every time. Write the
   module name plainly or in a raw string.
+- A `{dotenv: path, exclude: [names]}` input is refused as an unknown field, naming the task, input
+  set or `generate`; it was accepted and ignored. Take it out, and use `links` when a task needs an
+  ignored file.
 
 ## 0.73.1
 

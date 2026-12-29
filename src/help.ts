@@ -105,8 +105,7 @@ Input forms:
   Strings/globs, ordered quoted '!' negation, and $name references to named inputs.
   {generated: glob} keys whole generated YAML files, delivered through $PROOF_DECLARATIONS.
     Task-only; requires root generate; each glob must match. Named sets are supported.
-  {path, json: [members]}, {dotenv, exclude?: [names]},
-  {imports-of: entry}, {imports-of: entry, types: true}, {maestro: flow}.
+  {path, json: [members]}, {imports-of: entry}, {imports-of: entry, types: true}, {maestro: flow}.
   JS/TS closures omit whole-statement import type/export type forms by default.
   Inline-only import { type T } / export { type T } forms keep their target because
   some runtimes still load the module. types must be
@@ -116,7 +115,6 @@ Input forms:
   python-path is only for .py entries; ordered roots default to the entry directory.
   Python follows tracked modules and package initializers; unresolved local/relative
   imports and computed dynamic imports are undecidable. External imports are ignored.
-  {dotenv} is deprecated and ignored; use links.
 
 Configuration environment:
   PROOF_STORE: Postgres URL; overrides the store configuration file.
