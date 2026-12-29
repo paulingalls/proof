@@ -88,7 +88,7 @@ test('all-time green medians price actual skips and expose unpriced tasks', () =
   expect(result.out).toBe(
     'a: median 20s; 5 runs in 30d\nb: median 20s; 2 runs in 30d\n' +
       'c: median unavailable; 1 runs in 30d\nd: median unavailable; 0 runs in 30d\n' +
-      'saved 1m of 13.67m in 30d (7.32%); previous 30d: unavailable; unpriced skips: 3 current, 0 previous\n',
+      'hosts: unavailable\nqueue: unavailable\nsaved 1m of 13.67m in 30d (7.32%); previous 30d: unavailable; unpriced skips: 3 current, 0 previous\n',
   );
 });
 
@@ -188,7 +188,7 @@ test('calendar windows and roster scope use exactly the selected history', () =>
       TZ: 'Etc/GMT-14',
     });
   const expected =
-    'a: median 20s; 3 runs in 2d; cores 4.0; held 1.23s in 1 of 2 runs\nb: median 40s; 1 runs in 2d; held 2.5s in 1 of 1 runs\nc: median unavailable; 0 runs in 2d\nproven: median 30s; 0 runs in 2d\nheld 3.73s in 2 of 3 runs\nsaved 1m of 2m in 2d (50%); previous 2d: 25%\n';
+    'a: median 20s; 3 runs in 2d; cores 4.0; held 1.23s in 1 of 2 runs\nb: median 40s; 1 runs in 2d; held 2.5s in 1 of 1 runs\nc: median unavailable; 0 runs in 2d\nproven: median 30s; 0 runs in 2d\nheld 3.73s in 2 of 3 runs\nhosts: unavailable\nqueue: unavailable\nsaved 1m of 2m in 2d (50%); previous 2d: 25%\n';
   expect(stats('--since', '2d', '--set', 'push')).toEqual({ code: 0, out: expected, err: '' });
   expect(stats('--set', 'push', '--since', '2d').out).toBe(expected);
   expect(stats('--since', '2d').out).toContain('excluded: median 9999s; 1 runs in 2d');
@@ -219,7 +219,7 @@ test('calendar windows and roster scope use exactly the selected history', () =>
   history.exec("UPDATE results SET held_seconds = 0 WHERE task = 'a'");
   const zeroText = stats('--since', '2d').out.trim().split('\n');
   expect(zeroText[0]).not.toContain('held');
-  expect(zeroText.at(-2)).toBe('held 0s in 0 of 1 runs');
+  expect(zeroText).toContain('held 0s in 0 of 1 runs');
   skip('a', 0, 2);
   expect(stats('--since', '2d').out.trim().split('\n').at(-1)).toBe(
     'saved 0m of 0m in 2d (unavailable); previous 2d: unavailable',

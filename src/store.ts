@@ -3,6 +3,7 @@ import { lookup, newestResult, type Proof, redHost } from './store-proof';
 export { lookup } from './store-proof';
 
 import { storeConfig } from './config';
+import { hostUsage } from './host-usage';
 import { Jobs } from './jobs';
 import { postgres, UnreachableStore } from './postgres';
 import { sqlite } from './sqlite';
@@ -140,6 +141,15 @@ export class Store {
       }
     }
     return local;
+  }
+
+  async hostUsage(start: Date, end: Date) {
+    if (!this.remote || this.offline) return;
+    try {
+      return await hostUsage(this.remote.query, start, end);
+    } catch (error) {
+      this.fallback(error);
+    }
   }
 
   async newestRedJob(project: string, task: string, key: string) {

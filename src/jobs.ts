@@ -1,6 +1,6 @@
 import type { CoreUsage } from './core-budget';
 import type { JobNeeds } from './job-needs';
-import { expireTails } from './jobs-schema';
+import { expireHistory } from './jobs-schema';
 import type { Backend, Outcome, Query } from './store';
 import { supportedPlatforms } from './task-options';
 
@@ -99,6 +99,8 @@ export { initializeJobs } from './jobs-schema';
 const columns =
   'id::text AS id, project, "commit", task, key, price, class, expected_seconds, peak_gb, task_container_gb, container_gb, platforms, poster_host, posted_at, log_public_key, tail_payload, tail_created_at::text AS tail_created_at, tail_reason, tail_path, claim_host, claimed_at, claim_token, renewed_at::text AS renewed_at, lease_lapses, rerun_reason, outcome, finishing_host, finished_at, generated';
 
+const unclaimed = 'outcome IS NULL AND claim_host IS NULL AND claim_token IS NULL';
+
 function eligibility(
   project: string,
   platform: string | undefined,
@@ -107,8 +109,7 @@ function eligibility(
 ) {
   // Bun encodes a jsonb-bound string as a JSON string; bind the serialized list as text.
   return {
-    predicate: `project = ? AND outcome IS NULL AND claim_host IS NULL
-      AND claim_token IS NULL
+    predicate: `project = ? AND ${unclaimed}
       ${platform === undefined ? `AND key ${kind === 'fresh' ? 'LIKE' : 'NOT LIKE'} 'fresh:%'` : `AND (platforms::jsonb @> ?::text::jsonb${kind === 'ordinary' ? ' OR platforms::jsonb @> ?::text::jsonb' : ''})`}
       ${declined.length ? `AND id NOT IN (${declined.map(() => '?').join(', ')})` : ''}`,
     values: [
@@ -164,13 +165,24 @@ export class Jobs {
     usage: CoreUsage,
     kind: JobKind = 'ordinary',
     noRoom?: string,
+    figure?: { busy: number; cpus: number },
   ) {
+    const waiting = eligibility(project, platform, [], kind);
     await this.query(
-      `INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, no_room, seen_at)
+      `${figure ? 'WITH registered AS (' : ''}INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, no_room, seen_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, clock_timestamp())
        ON CONFLICT (project, host) DO UPDATE SET platform = excluded.platform,
        capacity = excluded.capacity, claimed = excluded.claimed,
-       proof_version = excluded.proof_version, no_room = excluded.no_room, seen_at = excluded.seen_at`,
+       proof_version = excluded.proof_version, no_room = excluded.no_room, seen_at = excluded.seen_at
+       ${
+         figure
+           ? `) INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting)
+         SELECT ?, date_trunc('minute', clock_timestamp()), ?, ?,
+           (SELECT count(*) FROM jobs WHERE ${unclaimed}),
+           EXISTS (SELECT 1 FROM jobs WHERE ${waiting.predicate})
+         ON CONFLICT (host, minute) DO UPDATE SET waiting = host_minutes.waiting OR excluded.waiting`
+           : ''
+}`,
       project,
       encode(host, kind),
       encode(platform, kind),
@@ -178,6 +190,7 @@ export class Jobs {
       usage.claimed,
       version,
       noRoom ?? null,
+      ...(figure ? [host, figure.busy, figure.cpus, ...waiting.values] : []),
     );
   }
 
@@ -234,7 +247,7 @@ export class Jobs {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       // A run that only offers never opens the store as a poster, so expiry rides on the post itself.
       // Awaited with the posts: left on its own, its rejection on a dropped connection went unhandled.
-      const expiring = expireTails(query);
+      const expiring = expireHistory(query);
       // The connection keeps their order, so ids still follow the declarations.
       const [posted] = await Promise.all([
         Promise.all(

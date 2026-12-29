@@ -119,15 +119,98 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
   await f.sql`DELETE FROM generated`; // The worker has to generate for itself.
   rmSync(plan);
   rmSync(join(control, 'planning'));
-  const child = f.worker.spawnCli(['work'], { ...f.workerEnv, FAST_CLOCK_MS: '20000' });
-  const done = watchOutput(child, () => {});
+  const preload = join(control, 'cpu.ts');
+  const readings = join(control, 'readings');
+  writeFileSync(readings, '');
+  writeFileSync(
+    preload,
+    `import { mock } from 'bun:test';
+    import * as os from 'node:os';
+    import { isMainThread } from 'node:worker_threads';
+    import { appendFileSync } from 'node:fs';
+    const real = { ...os }, start = performance.now();
+    const Thread = globalThis.Worker;
+    globalThis.Worker = class extends Thread {
+      constructor(url, options) { super(url, { ...options, preload: [import.meta.path] }); }
+    };
+    const interval = setInterval;
+    globalThis.setInterval = (fn, ms, ...args) => interval(fn, ms === 20000 ? 500 : ms, ...args);
+    mock.module('node:os', () => ({ ...real, cpus: () => {
+      const at = performance.now(), user = Math.min(at - start, 200);
+      if (!isMainThread) appendFileSync(${JSON.stringify(readings)}, JSON.stringify({at, busy: user * 4 / 1000}) + '\\n');
+      return Array.from({length: 4}, () => ({times: {user, nice: 0, sys: 0, irq: 0, idle: at - start - user}}));
+    }}));`,
+  );
+  const running = launch(f.worker, ['work'], { ...f.workerEnv, PROOF_CPUS: '2' }, preload);
+  const { child, done } = running;
   try {
     await waitFor(async () => existsSync(join(control, 'planning')));
+    await waitFor(async () => (await f.sql`SELECT 1 FROM host_minutes`).length > 0);
+    const [sample] = await f.sql`SELECT * FROM host_minutes`;
+    const [first, second] = readFileSync(readings, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(sample.cpus).toBe(4);
+    expect(sample.busy).toBeCloseTo(
+      (second.busy - first.busy) / ((second.at - first.at) / 1000),
+      1,
+    );
+    expect(sample.busy).toBeGreaterThan(0.5);
+    expect(sample.waiting).toBe(true);
+    await f.sql`CREATE FUNCTION pin_minute() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN NEW.minute := coalesce((SELECT min(minute) FROM host_minutes), NEW.minute); RETURN NEW; END $$`;
+    await f.sql`CREATE TRIGGER pin_minute BEFORE INSERT ON host_minutes FOR EACH ROW EXECUTE FUNCTION pin_minute()`;
+    const other = clone(f.source);
+    other.commit({
+      'proof.yaml': JSON.stringify({ version: 1, project: 'other', tasks: { a: task() } }),
+    });
+    const secondWorker = launch(
+      other,
+      ['work', '--fresh'],
+      { ...f.workerEnv, PROOF_CPUS: '2' },
+      preload,
+    );
+    await waitFor(
+      async () =>
+        (
+          await f.sql`SELECT 1 FROM workers WHERE project = 'other' AND seen_at > ${sample.observed_at}::timestamptz + interval '1 second'`
+        ).length > 0,
+    );
+    expect(await f.sql`SELECT busy, cpus, depth, waiting FROM host_minutes`).toEqual([
+      { busy: sample.busy, cpus: 4, depth: 1, waiting: true },
+    ]);
+    secondWorker.child.kill('SIGTERM');
+    await exited(secondWorker.child, secondWorker.done);
+    await f.sql`DROP TRIGGER pin_minute ON host_minutes`;
+    await f.sql`UPDATE jobs SET platforms = '["another-platform"]'`;
+    await f.sql`DELETE FROM host_minutes`;
+    await waitFor(
+      async () => (await f.sql`SELECT 1 FROM host_minutes WHERE NOT waiting`).length > 0,
+    );
+    await f.sql`UPDATE jobs SET platforms = ${JSON.stringify([process.platform])}`;
     await f.sql`UPDATE workers SET seen_at = clock_timestamp() - interval '91 seconds'`;
     await waitFor(async () => f.poster.cli(['doctor'], f.env).out.includes('live; last seen'));
     writeFileSync(plan, '');
     await waitFor(
       async () => (await f.sql`SELECT 1 FROM jobs WHERE outcome = 'green'`).length === 1,
+    );
+    await f.sql`CREATE FUNCTION unavailable() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'sample unavailable' USING ERRCODE = '57P01'; END $$`;
+    await f.sql`CREATE TRIGGER unavailable BEFORE INSERT ON host_minutes FOR EACH ROW EXECUTE FUNCTION unavailable()`;
+    await f.sql`DELETE FROM host_minutes`;
+    await waitFor(async () => running.err().includes('heartbeat unavailable; retrying:'));
+    const reads = readFileSync(readings, 'utf8').split('\n').length;
+    await waitFor(async () => readFileSync(readings, 'utf8').split('\n').length >= reads + 6);
+    expect(running.err().match(/heartbeat unavailable; retrying:/g)).toHaveLength(1);
+    expect(child.exitCode).toBeNull();
+    expect(await f.sql`SELECT * FROM host_minutes`).toEqual([]);
+    await f.sql`DROP TRIGGER unavailable ON host_minutes`;
+    await waitFor(async () => (await f.sql`SELECT 1 FROM host_minutes`).length > 0);
+    expect((await f.sql`SELECT busy FROM host_minutes`)[0].busy).toBe(0);
+    await f.sql`DELETE FROM host_minutes`;
+    await waitFor(
+      async () => (await f.sql`SELECT 1 FROM host_minutes WHERE NOT waiting`).length > 0,
     );
     child.kill('SIGTERM');
     await exited(child, done);
@@ -286,6 +369,14 @@ test('previous-release workers and waiting posters keep working on a current sto
   const f = await setup(postgres);
   // The store is created by this version: one created by the older worker is not migrated.
   expect(f.poster.cli(['plan'], f.env).code).toBe(0);
+  await f.sql`DROP TABLE host_minutes`;
+  await f.sql`DELETE FROM schema_stamps`;
+  const current = launch(f.worker, ['work'], { ...f.workerEnv, FAST_CLOCK_MS: '20000' });
+  await waitFor(async () => current.out().includes('waiting for jobs'));
+  await waitFor(async () => (await f.sql`SELECT 1 FROM host_minutes`).length > 0);
+  current.child.kill('SIGTERM');
+  await exited(current.child, current.done);
+  await f.sql`DELETE FROM host_minutes`;
   const oldCli = new URL('../node_modules/proof-previous/src/cli.ts', import.meta.url).pathname;
   const old = (repo: typeof f.worker, args: string[], env: typeof f.env) =>
     Bun.spawn([process.execPath, '--no-env-file', oldCli, ...args], {
@@ -305,6 +396,7 @@ test('previous-release workers and waiting posters keep working on a current sto
     expect(doctor.code, doctor.err).toBe(0);
     expect(doctor.out).toContain('proof 0.60.2; live');
     expect(await f.sql`SELECT no_room FROM workers`).toEqual([{ no_room: null }]);
+    expect(await f.sql`SELECT * FROM host_minutes`).toEqual([]);
     f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
     const poster = old(f.poster, ['post', '--wait'], f.env);
     const posted = await output(poster);

@@ -108,6 +108,18 @@ export async function stats(args: string[]) {
     const prior = window(previous, start);
     const percentage = (value: number | null) =>
       value === null ? 'unavailable' : `${format(value)}%`;
+    const usage = await store.hostUsage(start, now);
+    for (const host of usage?.hosts ?? [])
+      lines.push(
+        `${host.host}: busy ${format(host.busyCores)} of ${format(host.cpus)} CPUs; idle while waiting ${host.idleWhileWaitingMinutes}/${host.coveredMinutes} minutes (${percentage((100 * host.idleWhileWaitingMinutes) / host.coveredMinutes)}); waiting ${host.waitingMinutes} minutes (${percentage(host.waitingMinutes ? (100 * host.idleWhileWaitingMinutes) / host.waitingMinutes : null)} idle); coverage ${percentage(host.coverage)}`,
+      );
+    if (!usage?.hosts.length) lines.push('hosts: unavailable');
+    const queue = usage?.queue;
+    lines.push(
+      queue
+        ? `queue: median ${format(queue.median)}; p90 ${format(queue.p90)}; sampled peak ${queue.peak}; coverage ${percentage(queue.coverage)} (${queue.coveredMinutes} minutes)`
+        : 'queue: unavailable',
+    );
     lines.push(
       `saved ${format(current.seconds / 60)}m of ${format(current.totalSeconds / 60)}m in ${days}d (${percentage(current.percent)}); previous ${days}d: ${percentage(prior.percent)}${current.unpricedSkips || prior.unpricedSkips ? `; unpriced skips: ${current.unpricedSkips} current, ${prior.unpricedSkips} previous` : ''}`,
     );
@@ -117,6 +129,8 @@ export async function stats(args: string[]) {
             days,
             ...(generation ? { generate: generation } : {}),
             tasks: reports,
+            hosts: usage?.hosts ?? [],
+            queue: queue ?? null,
             saved: { current, previous: prior },
           })
         : lines.join('\n'),

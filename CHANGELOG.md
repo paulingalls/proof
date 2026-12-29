@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.79.0
+
+- Worker beats record all-process CPU use averaged over the interval since the previous beat,
+  host CPU count, eligible waiting work and unclaimed queue depth. One host-minute keeps the
+  first CPU and depth reading across projects and worker kinds; eligible waiting merges by OR.
+  Existing stores upgrade automatically and older workers keep registering without readings.
+- `stats` reports each host's average busy cores, idle-while-waiting minutes at 40% or more free
+  CPU, both covered and waiting denominators, and reading coverage. Queue median, p90 and
+  sampled peak use one reading per covered minute across hosts. Missing minutes are excluded;
+  offline or absent telemetry is unavailable. Readings expire after 30 days when jobs are posted.
+  These are beat samples, not complete queue history, process attribution or reasons for holds.
+- `stats` drops its current RUN estimate and planning walk; `plan` retains its estimate.
+
 ## 0.78.0
 
 - Normal and background admission counts the larger of claimed cores and measured host CPU use,
