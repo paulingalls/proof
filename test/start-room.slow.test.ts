@@ -118,7 +118,8 @@ for (const offer of [false, true])
         await f.wait(async () => f.has('local'));
         const first = f.start(offer, false, { PROOF_MEMORY_GB: '8' });
         await f.wait(
-          async () => siblings.filter(f.has).length === 2 && first.out().includes('holding a'),
+          async () =>
+            siblings.filter(f.has).length === 2 && first.out().includes('core budget: holding'),
         );
         expect((await f.rows()).find((r) => r.task === 'a')?.claim_token).toBeNull();
         expect(f.has('p')).toBe(false);
@@ -131,7 +132,10 @@ for (const offer of [false, true])
           await f.wait(async () => siblings.filter(f.has).length > 2);
         } else {
           await Bun.sleep(500);
-          expect(siblings.filter(f.has).length).toBe(2);
+          expect(
+            siblings.filter(f.has),
+            `aged=${f.has('aged')}; order=${readFileSync(join(f.control, 'order'), 'utf8')}`,
+          ).toHaveLength(2);
         }
         const executor = mode === 'remote' ? f.start(false, true) : first;
         if (mode !== 'remote') {
