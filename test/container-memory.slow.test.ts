@@ -85,10 +85,10 @@ test('a run waits, before its first provider, until another run’s containers h
     a.mark('release-stopping-last');
     await until(() => a.has('stopped-last'));
     // The share comes back when the provider stops, while the first run still has work.
-    await until(() => b.has('b'));
-    expect(
-      ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
-    ).toBeNull();
+    await until(
+      () =>
+        ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid) === null,
+    );
     expect(a.has('release-tail')).toBe(false);
     a.mark('release-tail');
     b.mark('release-b');
@@ -267,6 +267,92 @@ for (const together of [false, true]) {
     }
   });
 }
+
+test('a refused run gives back a stack it still needs, once no running task uses it', async () => {
+  const log = (name: string, gb?: number) => ({
+    start: `echo ${name} >> scratch/starts`,
+    stop: `echo ${name} >> scratch/stops`,
+    ...(gb ? { 'container-gb': gb } : {}),
+  });
+  const a = fixture(
+    {
+      one: task(command('one'), ['p', 'free']),
+      also: task(command('also'), ['p']),
+      two: task(command('two'), ['q']),
+      three: own(command('three'), 4, ['p', 'free']),
+    },
+    { p: log('p', 6), q: log('q', 6), free: log('free') } as never,
+  );
+  const b = fixture({ b: own(command('b'), 1) });
+  host(a, b);
+  const second = launch(b, b.env);
+  let first: Run | undefined;
+  try {
+    await until(() => b.has('b'));
+    first = launch(a, a.env, '--jobs', '2');
+    await until(() => a.has('one') && a.has('also'));
+    const audit = observe(a, first);
+    using _db = audit.db;
+    a.mark('release-one');
+    await audit.wait(() => Boolean(first?.text().includes('container memory: holding')));
+    await Bun.sleep(700);
+    expect(a.has('stops')).toBe(false);
+    a.mark('release-also');
+    await audit.wait(() => a.has('two'));
+    expect(a.read('stops')).toBe('p\n');
+    expect(a.has('three')).toBe(false);
+    a.mark('release-two');
+    b.mark('release-b');
+    await audit.wait(() => a.has('three'));
+    expect(a.read('starts').trim().split('\n').sort()).toEqual(['free', 'p', 'p', 'q']);
+    a.mark('release-three');
+    await first.green();
+    await second.green();
+    expect(audit.rows().every(({ total }) => total <= 10)).toBe(true);
+  } finally {
+    await finish(a, first, 'one', 'also', 'two', 'three');
+    await finish(b, second, 'b');
+  }
+});
+
+test('a run holding containers takes no more while another run waits in line', async () => {
+  const a = fixture(
+    {
+      first: task(command('first'), ['p']),
+      // One lane, so that `next` asks only after the other run has joined the line.
+      tail: { ...task(command('tail')), lane: 'one' },
+      next: { ...task(command('next'), ['q']), lane: 'one' },
+    },
+    { p: provider(4), q: provider(4) },
+    {},
+    { one: 1 },
+  );
+  const b = fixture({ b: own(command('b'), 7) });
+  host(a, b);
+  const holder = launch(a, a.env, '--jobs', '2');
+  let waiter: Run | undefined;
+  try {
+    await until(() => a.has('first') && a.has('tail'));
+    const audit = observe(a, holder);
+    using _db = audit.db;
+    waiter = launch(b, b.env);
+    await audit.wait(() => Boolean(waiter?.text().includes('container memory: holding')));
+    a.mark('release-tail');
+    await audit.wait(() => holder.text().includes('container memory: holding next'));
+    expect(audit.gb()).toBe(4);
+    a.mark('release-first');
+    await audit.wait(() => b.has('b'));
+    expect(a.has('next')).toBe(false);
+    b.mark('release-b');
+    await audit.wait(() => a.has('next'));
+    a.mark('release-next');
+    await holder.green();
+    await waiter.green();
+  } finally {
+    await finish(a, holder, 'first', 'tail', 'next');
+    await finish(b, waiter, 'b');
+  }
+});
 
 test('a run larger than the limit runs alone, first come first served', async () => {
   const a = fixture(
