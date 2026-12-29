@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.79.12
+
+- Provider stops overlap again, so an offering run keeps starting ready tasks and retains its
+  place in the core line during another task’s stop. Container memory stays reserved until all
+  overlapping stops finish, then returns for every task completed meanwhile.
+
 ## 0.79.11
 
 - Posted background jobs yield between starts: only a worker's oldest eligible background job

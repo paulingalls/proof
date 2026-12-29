@@ -170,15 +170,22 @@ test('offer with since posts reached tasks and leaves unreached ones alone', asy
   ]);
 });
 
-test('offer refills local room while a worker holds a sibling', async () => {
+test('offer refills local room during a provider stop and remote completion', async () => {
   const control = directory();
-  const f = await setup(postgres, {
-    a: task(gated(control, 'a')),
-    b: task(gated(control, 'b')),
-    local: task(`echo hit >> '${control}/local'`, { platforms: undefined }),
-    c: task(gated(control, 'c')),
-    d: task(`echo hit >> '${control}/d'`),
-  });
+  // Only the offering run may take these, so a freed worker cannot stand in for it.
+  const other = [process.platform === 'darwin' ? 'linux' : 'darwin'];
+  const f = await setup(
+    postgres,
+    {
+      a: task(gated(control, 'a'), { needs: ['p'] }),
+      b: task(gated(control, 'b')),
+      local: task(`echo hit >> '${control}/local'`, { platforms: undefined }),
+      c: task(gated(control, 'c')),
+      d: task(gated(control, 'd'), { platforms: other }),
+      e: task(`echo hit >> '${control}/e'`, { platforms: other }),
+    },
+    { providers: { p: { start: 'true', stop: gated(control, 'stopping') } } },
+  );
   expect(f.post('--tasks', 'b').code).toBe(0);
   const worker = launch(f.worker, ['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '1' });
   await waitFor(async () => existsSync(join(control, 'b')));
@@ -195,31 +202,39 @@ test('offer refills local room while a worker holds a sibling', async () => {
     );
     expect(offered.out()).toContain('waiting for job');
     expect(offered.child.exitCode).toBe(null);
+    writeFileSync(join(control, 'release-a'), '');
+    await waitFor(async () => existsSync(join(control, 'stopping')));
+    // The stop's gate opens only in `finally`, so both refills happen while it is held.
     writeFileSync(join(control, 'release-c'), '');
     await waitFor(async () => existsSync(join(control, 'd')));
-    expect(offered.child.exitCode).toBe(null);
-    await waitFor(
-      async () =>
-        (await f.sql`SELECT task FROM jobs WHERE task IN ('c', 'd') AND outcome = 'green'`)
-          .length === 2,
-    );
     expect(
-      await f.sql`SELECT task FROM jobs WHERE claim_host IS NOT NULL AND outcome IS NULL ORDER BY task`,
-    ).toEqual([{ task: 'a' }, { task: 'b' }]);
+      await f.sql`SELECT claim_host IS NOT NULL AS held, outcome FROM jobs WHERE task = 'b'`,
+    ).toEqual([{ held: true, outcome: null }]);
+    writeFileSync(join(control, 'release-b'), '');
+    await waitFor(async () => /progress:.*task b/.test(offered.out()));
+    writeFileSync(join(control, 'release-d'), '');
+    await waitFor(async () => existsSync(join(control, 'e')));
+    expect(offered.child.exitCode).toBe(null);
+  } catch (error) {
+    throw new Error(
+      `${error}\noffer: ${offered.out()} ${offered.err()}\nworker: ${worker.out()} ${worker.err()}\njobs: ${JSON.stringify(await f.sql`SELECT task, claim_host, outcome FROM jobs`)}`,
+    );
   } finally {
-    for (const id of ['a', 'b', 'c']) writeFileSync(join(control, `release-${id}`), '');
+    for (const id of ['a', 'b', 'c', 'd', 'stopping'])
+      writeFileSync(join(control, `release-${id}`), '');
+    await Promise.all([worker.done, offered.done]);
   }
   expect((await worker.done).code).toBe(0);
   const result = await offered.done;
   expect(result.code, result.out + result.err).toBe(0);
-  expect(result.out).toContain('summary: green 5');
-  for (const id of ['a', 'b', 'local', 'c', 'd'])
+  expect(result.out).toContain('summary: green 6');
+  for (const id of ['a', 'b', 'local', 'c', 'd', 'e'])
     expect(readFileSync(join(control, id), 'utf8')).toBe('hit\n');
   expect(await f.sql`SELECT task FROM results ORDER BY task`).toEqual(
-    ['a', 'b', 'c', 'd', 'local'].map((task) => ({ task })),
+    ['a', 'b', 'c', 'd', 'e', 'local'].map((task) => ({ task })),
   );
   expect(await f.sql`SELECT task, outcome FROM jobs ORDER BY task`).toEqual(
-    ['a', 'b', 'c', 'd'].map((task) => ({ task, outcome: 'green' })),
+    ['a', 'b', 'c', 'd', 'e'].map((task) => ({ task, outcome: 'green' })),
   );
 });
 

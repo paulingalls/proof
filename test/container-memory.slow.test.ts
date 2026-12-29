@@ -37,14 +37,14 @@ async function finish(f: Fixture, run: Run | undefined, ...ids: string[]) {
 
 test('a run waits, before its first provider, until another run’s containers have stopped', async () => {
   const tasks = {
-    a: task(command('a'), ['p']),
-    last: task(command('last')),
+    a: own(command('a'), 1, ['p']),
+    last: own(command('last'), 1, ['q']),
     tail: task(command('tail')),
   };
   const a = fixture(tasks);
   const up = join(a.directory(), 'up');
   const only = provider(
-    6,
+    3,
     `mkdir '${up}'`,
     `touch '${up}/stopping'; ${waitFile(up, 'release-stop', 0.05)}; rm '${up}/stopping' '${up}/release-stop'; rmdir '${up}'`,
   );
@@ -52,7 +52,10 @@ test('a run waits, before its first provider, until another run’s containers h
     'proof.yaml': JSON.stringify({
       version: 1,
       project: 'jobs',
-      providers: { p: only },
+      providers: {
+        p: only,
+        q: provider(3, 'true', `${command('stopping-last')}; touch scratch/stopped-last`),
+      },
       tasks,
     }),
   });
@@ -68,23 +71,34 @@ test('a run waits, before its first provider, until another run’s containers h
     second = launch(b, b.env, '--jobs', '2');
     await until(() => b.has('free') && Boolean(second?.text().includes('container memory:')));
     expect(second.text()).toContain(
-      `container memory: holding b; needs 6.0 of 10.0 GB; reserved: jobs pid ${first.child.pid} 6.0 GB\n`,
+      `container memory: holding b; needs 6.0 of 10.0 GB; reserved: jobs pid ${first.child.pid} 8.0 GB\n`,
     );
     await Bun.sleep(700);
     expect(b.has('b')).toBe(false);
     a.mark('release-a');
     await until(() => existsSync(join(up, 'stopping')));
     a.mark('release-last');
-    await until(() => first.text().includes('task last'));
-    await Bun.sleep(300);
+    await until(() => a.has('stopping-last'));
     using ledger = new Database(join(a.env.PROOF_STATE_DIR, 'container-memory.db'));
     ledger.exec('PRAGMA busy_timeout = 5000');
     expect(
       ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
-    ).toEqual({ gb: 6 });
+    ).toEqual({ gb: 8 });
     writeFileSync(join(up, 'release-stop'), '');
+    await until(() => !existsSync(up));
+    // Time for a wrong early release to reach the ledger.
+    await Bun.sleep(300);
+    expect(
+      ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
+    ).toEqual({ gb: 8 });
+    expect(b.has('b')).toBe(false);
+    a.mark('release-stopping-last');
+    await until(() => a.has('stopped-last'));
     // The share comes back when the provider stops, while the first run still has work.
     await until(() => b.has('b'));
+    expect(
+      ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
+    ).toBeNull();
     expect(a.has('release-tail')).toBe(false);
     a.mark('release-tail');
     b.mark('release-b');
@@ -93,7 +107,7 @@ test('a run waits, before its first provider, until another run’s containers h
     await second.green();
   } finally {
     if (existsSync(up)) writeFileSync(join(up, 'release-stop'), '');
-    await finish(a, first, 'a', 'last', 'tail');
+    await finish(a, first, 'a', 'last', 'tail', 'stopping-last');
     await finish(b, second, 'b', 'free');
   }
 });
