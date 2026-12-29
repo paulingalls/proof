@@ -231,6 +231,7 @@ export async function work(args: string[]) {
         ),
         source: {
           worker: true,
+          expired: claims.expired,
           exclusive: () => runnable.find((job) => job.id === intent)?.task,
           refresh: async (ids, reconsider) => {
             try {
@@ -339,9 +340,9 @@ export async function work(args: string[]) {
         }
       } finally {
         clearInterval(hostTimer);
-        budget?.close();
         for (const { signal, handler } of handlers) process.off(signal, handler);
         process.off('SIGUSR2', drain);
+        budget?.close();
       }
     }
   }

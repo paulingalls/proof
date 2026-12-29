@@ -350,7 +350,8 @@ reporting; provider starts and PROVEN skips do not.
 Each pass over the waiting tasks reads the ledger once and asks again only for a task that
 reading leaves room for. A ledger that another process keeps locked holds the task, with
 `; <file> is locked` in place of the claimed cores. Recording a started or finished task
-retries a locked ledger for about a minute, then fails the run by file and operation. Immediate
+retries a locked ledger for about a minute, then fails the run by file and operation. Closing
+the run uses the same retry and fails by file and operation if the ledger stays locked. Immediate
 admission uses that same bounded write retry, fails loudly if it cannot record the claim,
 and prints no budget holding line.
 
@@ -1840,8 +1841,10 @@ job is finished or returned immediately while siblings continue.
 Every claimed job has its own identity. Work renews held claims every 20 seconds during
 execution, provider teardown and reporting. After 90 seconds without renewal, a claim is open
 again to another worker. The third lapse finishes the job `incomplete`, naming the last claimant's host;
-voluntary returns do not count. Renewal uses store time. An unavailable renewal is reported
-once per outage and retried on the next tick while retaining the claim.
+voluntary returns do not count. Renewal uses store time. A failed renewal, whether the store is unavailable or returns another error, is reported
+once per outage and retried while retaining the claim. If no renewal succeeds within one
+renewal interval of the lease’s end, the worker kills its tasks, finishes and returns no jobs,
+and exits 2. Cancelled tasks publish no proof; their incomplete results remain recorded.
 
 Work fetches the posted SHA from configured remotes in Git order until one supplies it,
 checks it out detached without force, and leaves HEAD there. Fetch or checkout failure is

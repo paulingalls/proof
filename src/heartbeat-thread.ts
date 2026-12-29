@@ -56,8 +56,8 @@ async function run({ url, project, capacity, kind, every }: Beat, stopped: Promi
   } finally {
     clearInterval(timer);
     await beating;
-    budget.close();
     await backend.close();
+    budget.close();
   }
 }
 

@@ -430,12 +430,11 @@ export class CoreBudget {
 
   close() {
     try {
-      this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
-      this.db.query('DELETE FROM background_waiters WHERE run = ?').run(this.run);
-      this.db.query('DELETE FROM solos WHERE run = ?').run(this.run);
-    } catch (error) {
-      // Other runs drop these rows once this one is gone, so a busy ledger costs it nothing.
-      if (!busy(error)) throw error;
+      this.write('closing', () => {
+        this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
+        this.db.query('DELETE FROM background_waiters WHERE run = ?').run(this.run);
+        this.db.query('DELETE FROM solos WHERE run = ?').run(this.run);
+      });
     } finally {
       this.db.close();
     }

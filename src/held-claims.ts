@@ -1,7 +1,7 @@
 import { hostname } from 'node:os';
 import type { Task } from './declarations';
 import { prepareJobTail } from './job-logs';
-import { type Job, type Jobs, LostClaim, renewalMilliseconds } from './jobs';
+import { type Job, type Jobs, LostClaim, leaseSeconds, renewalMilliseconds } from './jobs';
 import { UnreachableStore } from './postgres';
 import type { TaskResult } from './run-task';
 
@@ -35,7 +35,9 @@ export function heldClaims({
   let renewalTimer: ReturnType<typeof setInterval> | undefined;
   let renewing: Promise<void> | undefined;
   let renewalFailure: unknown;
-  let renewalWarning = false;
+  let renewalWarning = '';
+  let renewedAt: number | undefined;
+  const expiry = new AbortController();
   function takeover(id: string) {
     if (held.delete(id))
       console.error(
@@ -44,31 +46,39 @@ export function heldClaims({
   }
   async function renew() {
     const claims = [...held];
+    const started = Date.now();
+    if (!claims.length) renewedAt = undefined;
     try {
       if (inactive() || !claims.length) return;
       const renewed = await registry().renew(claims);
-      renewalWarning = false;
+      renewedAt = started;
+      renewalWarning = '';
       for (const [id, token] of claims)
         if (!renewed.has(id) && held.get(id) === token) takeover(id);
     } catch (error) {
-      if (error instanceof UnreachableStore) {
-        if (unavailable) {
-          unavailable(error);
-          return;
-        }
-        if (!renewalWarning)
-          console.error(`renewal unavailable; retaining claims and retrying: ${error.message}`);
-        renewalWarning = true;
-      } else {
-        renewalFailure = error;
-        console.error(`renewal failed: ${error instanceof Error ? error.message : String(error)}`);
-      }
+      if (error instanceof UnreachableStore && unavailable) return unavailable(error);
+      const message = error instanceof Error ? error.message : String(error);
+      if (!renewalWarning)
+        console.error(`renewal unavailable; retaining claims and retrying: ${message}`);
+      renewalWarning = message;
     }
   }
   function startRenewal() {
+    renewedAt ??= Date.now();
     if (closing || inactive() || renewalTimer) return;
     renewalTimer = setInterval(() => {
-      if (!renewing && renewalFailure === undefined)
+      if (
+        !inactive() &&
+        held.size &&
+        Date.now() - (renewedAt as number) >= leaseSeconds * 1000 - renewalMilliseconds
+      ) {
+        renewalFailure = new Error(
+          `held jobs ${[...held.keys()].join(', ')}: no renewal within ${leaseSeconds}s lease: ${renewalWarning || 'renewal still in flight'}`,
+        );
+        held.clear();
+        expiry.abort(renewalFailure);
+      }
+      if (!renewing && !expiry.signal.aborted)
         renewing = renew().finally(() => {
           renewing = undefined;
         });
@@ -161,6 +171,7 @@ export function heldClaims({
   let completing = Promise.resolve();
   return {
     held,
+    expired: expiry.signal,
     startRenewal,
     check() {
       if (renewalFailure !== undefined) throw renewalFailure;

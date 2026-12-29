@@ -4,7 +4,7 @@ import { expireHistory } from './jobs-schema';
 import type { Backend, Outcome, Query } from './store';
 import { supportedPlatforms } from './task-options';
 
-const leaseSeconds = 90;
+export const leaseSeconds = 90;
 export const renewalMilliseconds = 20_000;
 
 export class LostClaim extends Error {

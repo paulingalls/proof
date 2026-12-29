@@ -504,7 +504,10 @@ Renewal and finish share the ownership predicate: until expiry actually revokes 
 a holder can still renew or finish. Concurrent expiry rechecks the committed row, so it
 cannot reopen a renewed or replacement claim. Renewal shutdown awaits the in-flight query
 before closing or replacing the registry connection. Renewal outages are reported and
-retried; an unavailable store is not evidence that another worker owns the claim.
+retried for either error class; an unavailable store is not evidence that another worker owns
+the claim. If no renewal succeeds within one renewal interval of the lease’s end, the worker
+kills its tasks, finishes and returns no jobs, and exits 2. Cancelled tasks publish no proof;
+their incomplete results remain recorded.
 
 Clean worker exit and handled SIGINT/SIGTERM/SIGHUP release unfinished owned claims after
 ordinary run teardown. Ownership loss from renewal, finish or release reports a takeover
