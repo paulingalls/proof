@@ -6,6 +6,7 @@ import type { currentTree } from './plan';
 import type { Providers } from './providers';
 import type { RunProcesses } from './run-process';
 import type { TaskResult } from './run-task';
+import { startPrice } from './task-prices';
 
 type Candidate = { index: number; id: string; lane?: string };
 
@@ -68,7 +69,13 @@ export async function dispatch({
   processes: RunProcesses;
   view: () => ReturnType<typeof currentTree>;
   startProvider: Providers['start'];
-  execute: (index: number, id: string, lane?: string, rerunReason?: string) => Promise<void>;
+  execute: (
+    index: number,
+    id: string,
+    lane: string | undefined,
+    rerunReason: string | undefined,
+    allocation: ReturnType<Lanes['allocate']>,
+  ) => Promise<void>;
   source?: ClaimSource;
   offline: () => boolean;
   dropped: (id: string) => void;
@@ -79,6 +86,16 @@ export async function dispatch({
 }) {
   const { active, jobs, notify } = admissions;
   const jobCount = () => admissions.count();
+  const sharing = (id: string) => source?.worker || source?.posted?.(id);
+  /** The start room a shared job needs before it is claimed: held, no other host could take it. */
+  const startRoom = (id: string, { slot, exhausted }: ReturnType<Lanes['allocate']>) => {
+    if (!sharing(id) || exhausted) return 0;
+    const needs = view().tasks.get(id)?.needs ?? [];
+    return startPrice(
+      needs.filter((name) => !providers.attemptedInstance(name, slot)),
+      view().providers,
+    );
+  };
   let starting: Promise<void> | undefined;
   const watched = new Map<string, Candidate>();
   let soloReportedAt = -Infinity;
@@ -139,7 +156,11 @@ export async function dispatch({
         if (idle && !source.exclusive?.()) {
           const usage = budget.placement();
           const containerRoom = containers.fitting(pending.map(({ id }) => id));
-          reconsider = !pending.some(({ id }) => budget.fits(id, usage) && containerRoom.has(id));
+          reconsider = !pending.some(({ id, lane }) => {
+            const allocation = lanes.allocate(lane);
+            lanes.release(lane, allocation.slot);
+            return budget.fits(id, usage, startRoom(id, allocation)) && containerRoom.has(id);
+          });
         }
         const current = await source.refresh(
           pending.map(({ id }) => id),
@@ -198,167 +219,189 @@ export async function dispatch({
             : pending.indexOf(normal[preferred] as Candidate);
         if (next < 0) break;
         const candidate = pending[next] as (typeof pending)[number];
-        const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
-        if (!proven && !processes.cancelled) {
-          const soloElsewhere = source?.worker === true && budget.soloElsewhere();
-          let room = !soloElsewhere;
-          // Asked before memory is reserved: an overloaded host can hold a task for minutes. The
-          // claim is kept, since giving it back would cost the run its place in line.
-          if (room && containers.declares(candidate.id) && overloaded)
-            room = budget.claim(candidate.id, source?.priority?.(candidate.id));
-          if (soloElsewhere && performance.now() - soloReportedAt >= 60_000) {
-            console.log('work: no room; a solo task is running on this host');
-            soloReportedAt = performance.now();
-          }
-          if (
-            !room ||
-            !containers.admit(
-              candidate.id,
-              {
-                waiting: pending
-                  .map(({ id }) => id)
-                  .filter((id) => preview.get(id)?.startsWith('RUN ')),
-                active: [...active.values()].map(({ id }) => id),
-              },
-              source?.priority?.(candidate.id),
-              exclusive === candidate.id,
-            )
-          ) {
-            gated = true;
-            excluded.add(candidate.id);
-            budget.release(candidate.id);
-            // The run holding the memory may be waiting for this host's solo turn.
-            if (!active.size) budget.solo(false);
-            // Memory kept for jobs that cannot start would hold up the run they wait for.
-            if (source?.worker && !exclusive && !active.size && containers.holding) {
-              for (const { id } of pending.splice(0)) dropped(id);
-              break;
+        const shared = sharing(candidate.id);
+        const needs = view().tasks.get(candidate.id)?.needs ?? [];
+        const allocation = lanes.allocate(candidate.lane);
+        let dispatched = false;
+        try {
+          const minimum = startRoom(candidate.id, allocation);
+          const proven = preview.get(candidate.id)?.startsWith('PROVEN ');
+          if (!proven && !processes.cancelled) {
+            const soloElsewhere = source?.worker === true && budget.soloElsewhere();
+            let room = !soloElsewhere;
+            // Asked before memory is reserved: an overloaded host can hold a task for minutes. The
+            // claim is kept, since giving it back would cost the run its place in line.
+            if (room && containers.declares(candidate.id) && overloaded)
+              room = budget.claim(candidate.id, source?.priority?.(candidate.id), minimum);
+            if (soloElsewhere && performance.now() - soloReportedAt >= 60_000) {
+              console.log('work: no room; a solo task is running on this host');
+              soloReportedAt = performance.now();
             }
-            continue;
+            if (
+              !room ||
+              !containers.admit(
+                candidate.id,
+                {
+                  waiting: pending
+                    .map(({ id }) => id)
+                    .filter((id) => preview.get(id)?.startsWith('RUN ')),
+                  active: [...active.values()].map(({ id }) => id),
+                },
+                source?.priority?.(candidate.id),
+                exclusive === candidate.id,
+              )
+            ) {
+              gated = true;
+              excluded.add(candidate.id);
+              budget.release(candidate.id);
+              // The run holding the memory may be waiting for this host's solo turn.
+              if (!active.size) budget.solo(false);
+              // Memory kept for jobs that cannot start would hold up the run they wait for.
+              if (source?.worker && !exclusive && !active.size && containers.holding) {
+                for (const { id } of pending.splice(0)) dropped(id);
+                break;
+              }
+              continue;
+            }
           }
-        }
-        if (source && (source.worker || source.posted?.(candidate.id))) {
-          const needs = view().tasks.get(candidate.id)?.needs ?? [];
-          const sharedStartup = [...active.values()].some((entry) =>
-            needs.some(
+          if (shared) {
+            const sharedStartup = needs.some(
               (name) =>
                 providers.lane(name) === undefined &&
                 !providers.settled(name) &&
-                view().tasks.get(entry.id)?.needs?.includes(name),
-            ),
-          );
-          if (sharedStartup) {
-            excluded.add(candidate.id);
-            budget.release(candidate.id);
-            continue;
-          }
-        }
-        if (
-          !source?.worker &&
-          jobs > 1 &&
-          !processes.cancelled &&
-          candidate.lane !== undefined &&
-          candidate.lane !== 'solo' &&
-          !lanes.exhausted(candidate.lane) &&
-          preview.get(candidate.id)?.startsWith('RUN ')
-        ) {
-          const task = view().tasks.get(candidate.id);
-          if (!task) throw new Error(`undeclared task '${candidate.id}'`);
-          const waiting = task.needs?.find(
-            (name) => providers.lane(name) === undefined && !providers.settled(name),
-          );
-          if (waiting !== undefined) {
-            excluded.add(candidate.id);
-            const start = !starting && !providers.startingUnlaned();
-            // A provider starts only when its task could, or services boot into a full host. The
-            // claim is given back at once: a start holds only its own `start-cores`.
-            if (start && !budget.claim(candidate.id, source?.priority?.(candidate.id))) {
-              gated = true;
+                // An admitted dependent may still be deciding, before its provider attempt exists.
+                (providers.attemptedInstance(name) ||
+                  [...active.values()].some((entry) =>
+                    view().tasks.get(entry.id)?.needs?.includes(name),
+                  )),
+            );
+            if (sharedStartup) {
+              excluded.add(candidate.id);
+              budget.release(candidate.id);
               continue;
             }
-            budget.release(candidate.id);
-            if (start) {
-              const provider = view().providers.get(waiting);
-              if (!provider) throw new Error(`unknown provider '${waiting}'`);
-              starting = startProvider(waiting, provider)
-                .then(
-                  () => {},
-                  (error) => {
-                    fail(error);
-                  },
-                )
-                .finally(() => {
-                  starting = undefined;
-                  notify();
-                });
-            }
-            continue;
           }
-        }
-        if (
-          !proven &&
-          !processes.cancelled &&
-          !budget.claim(candidate.id, source?.priority?.(candidate.id))
-        ) {
-          gated = true;
-          excluded.add(candidate.id);
-          continue;
-        }
-        if (!proven && !processes.cancelled && candidate.lane === 'solo') budget.solo(true);
-        const entry = candidate;
-        const running = { id: entry.id, lane: entry.lane, ownsJob: true, done: Promise.resolve() };
-        active.set(entry.index, running);
-        let rerunReason: string | undefined;
-        if (source && !processes.cancelled) {
-          try {
-            const claim = await source.claim(entry.id);
-            if (claim.state === 'unavailable') {
-              console.error(`claim unavailable; this run claims no more jobs: ${claim.message}`);
-              budget.release(entry.id);
-              active.delete(entry.index);
-              for (const { id } of pending.splice(0)) dropped(id);
-              break;
-            }
-            if (processes.cancelled && !source.worker) {
-              budget.release(entry.id);
-              active.delete(entry.index);
-              break;
-            }
-            if (claim.state === 'taken' || processes.cancelled) {
-              budget.release(entry.id);
-              active.delete(entry.index);
-              pending.splice(next, 1);
-              if (source.observe && !processes.cancelled) {
-                watched.set(entry.id, entry);
-                await demandChanged?.(new Set(watched.keys()));
-              } else dropped(entry.id);
+          if (
+            !shared &&
+            jobs > 1 &&
+            !processes.cancelled &&
+            candidate.lane !== undefined &&
+            candidate.lane !== 'solo' &&
+            !lanes.exhausted(candidate.lane) &&
+            preview.get(candidate.id)?.startsWith('RUN ')
+          ) {
+            const task = view().tasks.get(candidate.id);
+            if (!task) throw new Error(`undeclared task '${candidate.id}'`);
+            const waiting = task.needs?.find(
+              (name) => providers.lane(name) === undefined && !providers.settled(name),
+            );
+            if (waiting !== undefined) {
+              excluded.add(candidate.id);
+              const start = !starting && !providers.startingUnlaned();
+              // A provider starts only when its task could, or services boot into a full host. The
+              // claim is given back at once: a start holds only its own `start-cores`.
+              if (start && !budget.claim(candidate.id, source?.priority?.(candidate.id))) {
+                gated = true;
+                continue;
+              }
+              budget.release(candidate.id);
+              if (start) {
+                const provider = view().providers.get(waiting);
+                if (!provider) throw new Error(`unknown provider '${waiting}'`);
+                starting = startProvider(waiting, provider)
+                  .then(
+                    () => {},
+                    (error) => {
+                      fail(error);
+                    },
+                  )
+                  .finally(() => {
+                    starting = undefined;
+                    notify();
+                  });
+              }
               continue;
             }
-            if (claim.state === 'claimed') rerunReason = claim.rerunReason;
-          } catch (error) {
-            budget.release(entry.id);
+          }
+          if (
+            !proven &&
+            !processes.cancelled &&
+            !budget.claim(candidate.id, source?.priority?.(candidate.id), minimum)
+          ) {
+            gated = true;
+            excluded.add(candidate.id);
+            continue;
+          }
+          if (!proven && !processes.cancelled && candidate.lane === 'solo') budget.solo(true);
+          const entry = candidate;
+          const running = {
+            id: entry.id,
+            lane: entry.lane,
+            ownsJob: true,
+            done: Promise.resolve(),
+          };
+          active.set(entry.index, running);
+          let rerunReason: string | undefined;
+          if (source && !processes.cancelled) {
+            try {
+              const claim = await source.claim(entry.id);
+              if (claim.state === 'unavailable') {
+                console.error(`claim unavailable; this run claims no more jobs: ${claim.message}`);
+                budget.release(entry.id);
+                active.delete(entry.index);
+                for (const { id } of pending.splice(0)) dropped(id);
+                break;
+              }
+              if (processes.cancelled && !source.worker) {
+                budget.release(entry.id);
+                active.delete(entry.index);
+                break;
+              }
+              if (claim.state === 'taken' || processes.cancelled) {
+                budget.release(entry.id);
+                active.delete(entry.index);
+                pending.splice(next, 1);
+                if (source.observe && !processes.cancelled) {
+                  watched.set(entry.id, entry);
+                  await demandChanged?.(new Set(watched.keys()));
+                } else dropped(entry.id);
+                continue;
+              }
+              if (claim.state === 'claimed') rerunReason = claim.rerunReason;
+            } catch (error) {
+              budget.release(entry.id);
+              active.delete(entry.index);
+              throw error;
+            }
+          }
+          pending.splice(next, 1);
+          if (!proven) containers.started(entry.id);
+          if (
+            !proven &&
+            !processes.cancelled &&
+            overloaded &&
+            entry.lane !== 'solo' &&
+            !shortestReported
+          ) {
+            console.log(
+              `admission: overloaded host; shortest eligible task first (unknown last): ${entry.id}`,
+            );
+            shortestReported = true;
+          }
+          running.done = execute(
+            entry.index,
+            entry.id,
+            entry.lane,
+            rerunReason,
+            allocation,
+          ).finally(() => {
             active.delete(entry.index);
-            throw error;
-          }
+            notify();
+          });
+          dispatched = true;
+        } finally {
+          if (!dispatched) lanes.release(candidate.lane, allocation.slot);
         }
-        pending.splice(next, 1);
-        if (!proven) containers.started(entry.id);
-        if (
-          !proven &&
-          !processes.cancelled &&
-          overloaded &&
-          entry.lane !== 'solo' &&
-          !shortestReported
-        ) {
-          console.log(
-            `admission: overloaded host; shortest eligible task first (unknown last): ${entry.id}`,
-          );
-          shortestReported = true;
-        }
-        running.done = execute(entry.index, entry.id, entry.lane, rerunReason).finally(() => {
-          active.delete(entry.index);
-          notify();
-        });
       }
     } catch (error) {
       fail(error);

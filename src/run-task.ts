@@ -35,6 +35,7 @@ type Context = {
   pool: BlobPool;
   lanes: Lanes;
   lane?: string;
+  allocation: ReturnType<Lanes['allocate']>;
   view: () => ReturnType<typeof currentTree>;
   refresh: () => ReturnType<typeof currentTree>;
   fresh: boolean;
@@ -69,6 +70,7 @@ export async function runTask(
     pool,
     lanes,
     lane,
+    allocation: { slot, exhausted },
     view: currentView,
     refresh,
     fresh,
@@ -98,59 +100,56 @@ export async function runTask(
     resume,
   }: Context,
 ): Promise<TaskResult | undefined> {
-  const initialPreview = preview.get(id);
-  const baseline = currentView();
-  let view = baseline;
-  let task = view.tasks.get(id);
-  if (!task) throw new Error(`undeclared task '${id}'`);
-  retain(task.needs ?? []);
-  if (processes.cancelled && !providers.attempted(task.needs ?? [])) return;
-  const proven = async (reason: string, quiet: boolean, key?: string): Promise<TaskResult> => {
-    skipped(id);
-    if (!quiet) summary.push(`PROVEN ${id}: ${reason}`);
-    const proof = posted && key ? await store.sharedProof(view.project, id, key) : undefined;
-    return { outcome: 'proven', notRecorded: false, quiet, key, proofHost: proof?.host };
-  };
-  if (
-    decided?.state === 'PROVEN' &&
-    'key' in decided &&
-    (expectedKey === undefined || decided.key === expectedKey)
-  )
-    return proven(decided.reason, true, decided.key);
-  let inspection = inspectTaskLinks(task, view.tree, view.dirty);
-  let decision = await decide(
-    id,
-    task,
-    view.tree,
-    view.dirty,
-    view.declaration,
-    view.project,
-    store,
-    inspection,
-    forceReason,
-    since,
-    rerunReason,
-  );
-  const declined = () =>
-    expectedKey !== undefined && (!('key' in decision) || decision.key !== expectedKey);
-  const decline = (): TaskResult => {
-    console.log(`${id}: key differs from posted key; returning job`);
-    return { outcome: 'declined', notRecorded: true };
-  };
-  if (declined()) return decline();
-  if (processes.cancelled && !providers.attempted(task.needs ?? [])) return;
-  const printRevision = () => {
-    const rendered = renderDecision(decision);
-    if (preview.get(id) !== rendered) console.log(rendered);
-    preview.set(id, rendered);
-  };
-  printRevision();
-  let slot: number | undefined;
-  let exhausted: string | undefined;
   try {
+    const initialPreview = preview.get(id);
+    const baseline = currentView();
+    let view = baseline;
+    let task = view.tasks.get(id);
+    if (!task) throw new Error(`undeclared task '${id}'`);
+    retain(task.needs ?? []);
+    if (processes.cancelled && !providers.attempted(task.needs ?? [])) return;
+    const proven = async (reason: string, quiet: boolean, key?: string): Promise<TaskResult> => {
+      skipped(id);
+      if (!quiet) summary.push(`PROVEN ${id}: ${reason}`);
+      const proof = posted && key ? await store.sharedProof(view.project, id, key) : undefined;
+      return { outcome: 'proven', notRecorded: false, quiet, key, proofHost: proof?.host };
+    };
+    if (
+      decided?.state === 'PROVEN' &&
+      'key' in decided &&
+      (expectedKey === undefined || decided.key === expectedKey)
+    )
+      return proven(decided.reason, true, decided.key);
+    let inspection = inspectTaskLinks(task, view.tree, view.dirty);
+    let decision = await decide(
+      id,
+      task,
+      view.tree,
+      view.dirty,
+      view.declaration,
+      view.project,
+      store,
+      inspection,
+      forceReason,
+      since,
+      rerunReason,
+    );
+    const declined = () =>
+      expectedKey !== undefined && (!('key' in decision) || decision.key !== expectedKey);
+    const decline = (): TaskResult => {
+      console.log(`${id}: key differs from posted key; returning job`);
+      return { outcome: 'declined', notRecorded: true };
+    };
+    if (declined()) return decline();
+    if (processes.cancelled && !providers.attempted(task.needs ?? [])) return;
+    const printRevision = () => {
+      const rendered = renderDecision(decision);
+      if (preview.get(id) !== rendered) console.log(rendered);
+      preview.set(id, rendered);
+    };
+    printRevision();
     let started = false;
     if (decision.state === 'RUN' && !processes.cancelled) {
-      ({ slot, exhausted } = lanes.allocate(lane));
       for (const name of exhausted ? [] : (task.needs ?? [])) {
         if (processes.cancelled) break;
         const provider = view.providers.get(name);

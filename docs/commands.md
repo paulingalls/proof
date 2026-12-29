@@ -172,10 +172,10 @@ is joined. An ordinary job never stands in for a fresh one.
 
 `proof run` defaults to `os.availableParallelism()` concurrent tasks on this machine.
 `proof run --jobs 2` overrides that limit to two; resource lane limits still apply within it.
-Above one job, a laned task waits for unlaned providers before admission, leaving its lane
-slot free for other tasks. These admission-triggered starts run one at a time, and wait for
+Above one job, a local task without a shared job claim waits for unlaned providers before
+admission to its lane, leaving the lane slot free for other tasks. These admission-triggered starts run one at a time, and wait for
 any unlaned provider start already in progress. A provider starts only once the task that needs it
-has room by the admission rules below; the start itself then claims only its provider's `start-cores`, if declared.
+has room by the admission rules below. Shared jobs wait unclaimed for provider start room; the start itself then claims only its provider's `start-cores`, if declared.
 A task starting a laned provider retains its lane slot and releases its job slot while waiting;
 unlaned tasks also release their job slot during startup. When ready, an admitted task
 reacquires a job slot before running its command.
@@ -251,6 +251,14 @@ under the name `provider '<name>'`; the start waits for that room by the same ru
 a task, and gives it back when the command ends. The task then claims its own price. A provider
 already up claims nothing more. Without `start-cores` a start claims nothing. A posted job's price
 is the larger of its task's price and its providers' highest `start-cores`, on every host.
+Before a worker or an offering run claims a shared job, the host must fit the larger of its
+running price and the highest `start-cores` among providers it would start. Otherwise the job
+stays unclaimed for another host, and this run keeps trying. A ready instance counts only in
+an available lane slot the job can take; an instance busy in another slot cannot be reused.
+An empty host still takes one oversized job. This check records the running price, without
+reserving startup cores across the store claim: provider startup then acquires its own claim,
+so a later change in host use can still hold that start. Local runs without a shared job
+claim keep their existing startup behavior.
 A start line ends `; cores <n.n>, host <n.n>`: the average cores of the start command's own
 processes, and of everything on the host meanwhile. A simulator runs outside the command's
 processes and shows only in the host figure, which also counts everything else running then. Compare
@@ -1274,10 +1282,10 @@ instantaneous waiting flag. This does not explain why a job waited or change adm
 Each host line reports average busy cores and average host CPU count across covered minutes,
 then idle-while-waiting minutes divided by judged minutes and its percentage. The waiting
 count covers all readings; the idle share among waiting minutes divides by judged waiting
-minutes. A zero judged denominator prints `unavailable`. Rows from 0.79.0 have no verdict:
+minutes. A zero judged denominator prints `unavailable`. Rows from 0.79.0 and 0.79.1 have no verdict:
 they contribute busy cores, queue depth, waiting and coverage, but neither idle denominator.
 A later upgraded beat in the same minute supplies the missing verdict. Existing stores add
-the nullable verdict column automatically, and 0.79.0 workers can keep beating through the upgrade.
+the nullable verdict column automatically, and those workers can keep beating through the upgrade.
 
 Coverage is covered minutes divided by minutes from the selected local calendar start to
 command start, including the current partial store-clock minute. Missing minutes are excluded
@@ -1708,8 +1716,10 @@ pruned snapshots, including measured CPU use. NULL dimensions are unconstrained.
 admits one oversized task; oversized container demand clamps to the existing limit and waits
 for exclusive capacity. Published `no_room` is diagnostic only. See the
 [posted needs definition](store.md#shared-job-registry) for the stored memory figures and accepting-host calculation.
-After preparation each task reserves room using current history and provider costs, then
-atomically claims its own job under the project lock. Capacity uses `PROOF_CPUS` or the
+After preparation each task checks room for its running price and the highest `start-cores`
+it would trigger, records the running price, then atomically claims its own job under the
+project lock. A ready provider avoids the startup threshold only in an available slot the
+job can take. Offering runs apply the same check to their own shared claims. Capacity uses `PROOF_CPUS` or the
 ordinary host default; posted estimates never size the actual reservation.
 
 A job posted over ten minutes ago wins oldest-first ahead of fit. Its selecting worker takes

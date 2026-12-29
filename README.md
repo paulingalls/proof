@@ -589,7 +589,11 @@ selects the changed declaration bytes (for example, `proof.yaml`) as input.
 
 Optional `start-cores` is for a provider that costs more to start than to use, such as a phone
 simulator. It is claimed, with the provider's `memory-gb`, only while the start command runs, and
-the start waits for that room. A start line's
+the start waits for that room. Workers and offered runs leave shared jobs unclaimed until
+there is room for the running price and the highest `start-cores` they would trigger.
+A ready provider in an available lane slot needs only the running price; a busy slot does not
+count. An empty host still takes oversized work. This check does not reserve startup cores
+across the store claim, so startup can still wait if host use changes. A start line's
 `host` figure shows everything the host used meanwhile; `docs/commands.md` says how to read it.
 
 Optional `memory-gb` does the same for memory: a positive number of binary GB that each task needing

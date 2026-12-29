@@ -1,7 +1,8 @@
 import { containerNeed } from './container-memory';
-import { hostPeak, taskPrices } from './core-budget';
+import { hostPeak } from './core-budget';
 import type { Provider, Task } from './declarations';
 import { localDay, type Store } from './store';
+import { startPrice, taskPrices } from './task-prices';
 import { median } from './timing';
 
 export type JobNeeds = {
@@ -36,10 +37,7 @@ export async function jobNeeds(
         id,
         {
           // A worker needs room to start the task's providers before it can run the task.
-          price: Math.max(
-            price,
-            ...(task.needs ?? []).map((name) => providers.get(name)?.startCores ?? 0),
-          ),
+          price: Math.max(price, startPrice(task.needs ?? [], providers)),
           expected_seconds: median(rows),
           peak_gb: hostPeak(rows, task, providers),
           task_container_gb: task.containerGb ?? null,
