@@ -257,7 +257,7 @@ export async function dispatch({
               // The run holding the memory may be waiting for this host's solo turn.
               if (!active.size) budget.solo(false);
               // Memory kept for jobs that cannot start would hold up the run they wait for.
-              if (source?.worker && !exclusive && !active.size && containers.holding) {
+              if (source?.worker && !active.size && containers.holding) {
                 for (const { id } of pending.splice(0)) dropped(id);
                 break;
               }

@@ -41,7 +41,8 @@ of all test time.
 - **Measured, not promised.** Over the last 30 days, the shared store records about 1,340
   task-hours skipped against 690 run (66%) across a 610-task repo with iOS and Android
   journeys, and 389 against 225 (63%) across a 349-task TypeScript and Python repo, on
-  every machine that runs them. `proof stats` prices every skip, including past skips, at
+  every machine that runs them. Those figures priced a skip at the median of every green so
+  far; since 0.79.8 `proof stats` prices every skip, including past skips, at
   the median of the task's last ten timed greens by finish time (all when fewer), across
   keys and hosts, including dirty results.
 - **Shared without a service.** Proofs live in local SQLite, or in one Postgres reached

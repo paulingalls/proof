@@ -1215,9 +1215,8 @@ next report, so consecutive reports can differ by a hit.
 
 Events stay in `generate-events.jsonl` under `PROOF_STATE_DIR` (otherwise
 `XDG_STATE_HOME/proof` or `HOME/.local/state/proof`). Deleting that file resets the figures.
-An append failure prints `proof: generate event not recorded: ...` on stderr while preserving
-the command's stdout and exit result. An unreadable or malformed history makes `stats` exit 2;
-a malformed event names its file and line.
+An append failure ends the command with exit 2 and the file-system error on stderr.
+An unreadable history or invalid JSON makes `stats` exit 2.
 
 For a committed `text` task in `sets: [push]`, with no earlier history:
 
@@ -1748,7 +1747,8 @@ job can take. Offering runs apply the same check to their own shared claims. Cap
 ordinary host default; posted estimates never size the actual reservation.
 
 A job posted over ten minutes ago wins oldest-first ahead of fit. Its selecting worker takes
-nothing else until it starts or is no longer open, retaining its core turn and using the
+nothing else until it starts or is no longer open. A worker holding container memory it cannot
+use gives it back before keeping any turn; otherwise it retains its core turn and uses the
 container owner's waiting line. The empty-ledger and oversized-container rules allow it alone.
 
 Jobs waiting for room stay open for another worker. When a short task finishes, freed cores
@@ -1767,8 +1767,9 @@ One checkout serves one commit. Running jobs or provider startup keep that check
 nothing running and no listed job fitting current execution needs, the worker reconsiders
 open jobs every 250 ms. If selection still chooses this commit, the run retains its turn and
 holding diagnostic. Admission can also end an idle run to return provider memory that would
-block the work it waits for. If selection chooses another commit, pending jobs stay open and providers stop before
-the switch. An old-job intent keeps waiting instead of yielding. A draining worker never
+block the work it waits for, including with old-job intent. A waiter holding no container memory
+keeps its place. If selection chooses another commit, pending jobs stay open and providers stop before
+the switch. An old-job intent otherwise keeps waiting instead of yielding. A draining worker never
 lists again after giving its list back and exits after held work finishes.
 
 Jobs from a later `post` do not join a running list's provider lifetime. One `post` publishes

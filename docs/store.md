@@ -71,9 +71,7 @@ metadata; `[]` denotes no dimensions.
 Declared dimension values are non-secret facts: `doctor` prints them and their hashes are
 stored. A dimension must not print a secret, even if its command reads ambient env. General
 command output and logs remain excluded from result metadata; encrypted posted-job tails live
-only in the shared jobs registry described below. The `dimension_values` table (`result_id`,
-`name`, `value`) is still created, because workers on older versions insert into it; this
-version neither writes nor reads it.
+only in the shared jobs registry described below.
 
 Executed attempts store nullable `results.cpu_seconds DOUBLE PRECISION` alongside wall
 `seconds` in both Postgres and the local replica. Units are CPU seconds for the command and

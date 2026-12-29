@@ -46,11 +46,6 @@ export async function initialize(backend: Backend) {
     // statement skips a table that exists. The ALTER is applied once per store, because the
     // stamp changes with this text.
     await query('CREATE INDEX IF NOT EXISTS results_task_key ON results (project, task, key)');
-    // Nothing here reads or writes this table; workers on older versions still insert into it.
-    await query(`CREATE TABLE IF NOT EXISTS dimension_values (
-      result_id ${reference} NOT NULL REFERENCES results(id), name TEXT NOT NULL,
-      value TEXT NOT NULL, PRIMARY KEY (result_id, name)
-    )`);
     await query(`CREATE TABLE IF NOT EXISTS proofs (
           project TEXT NOT NULL, task TEXT NOT NULL, key TEXT NOT NULL,
           result_id ${reference} NOT NULL REFERENCES results(id), env_hashes TEXT,

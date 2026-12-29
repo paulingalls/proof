@@ -365,3 +365,69 @@ test('a blocked young job earns an exclusive container turn when it ages in plac
   expect((await local.done).code).toBe(0);
   expect((await worker.done).code).toBe(0);
 });
+
+test('an idle worker gives back retained provider memory for its aged job', async () => {
+  const control = directory();
+  const own = (id: string, gb: number, extra = {}) =>
+    task(gated(control, id), { 'container-gb': gb, ...extra });
+  const f = await setup(
+    postgres,
+    {
+      seed: task(gated(control, 'seed'), { needs: ['p'] }),
+      sibling: own('sibling', 4, { needs: ['p'] }),
+      big: own('big', 7),
+      holder: own('holder', 2, { platforms: undefined }),
+    },
+    {
+      providers: {
+        p: {
+          start: `touch '${control}/provider'`,
+          stop: `touch '${control}/stopped'`,
+          'container-gb': 3,
+        },
+      },
+    },
+  );
+  expect(f.post('--tasks', 'seed', 'sibling', 'big').code).toBe(0);
+  const env = {
+    ...f.workerEnv,
+    ...loaded(undefined, 1).env,
+    PROOF_CPUS: '8',
+    PROOF_CONTAINER_GB: '8',
+  };
+  const has = (id: string) => existsSync(join(control, id));
+  const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
+  const holder = launch(f.poster, ['run', '--tasks', 'holder'], env);
+  await waitFor(async () => has('holder'));
+  const worker = launch(f.worker, ['work', '--once'], env);
+  using ledger = new Database(join(env.PROOF_STATE_DIR, 'container-memory.db'));
+  ledger.exec('PRAGMA busy_timeout = 5000');
+  const rows = () =>
+    ledger.query<{ gb: number; held: number }, []>('SELECT * FROM reservations').all();
+  const until = async (check: () => Promise<boolean>) => {
+    try {
+      await waitFor(check);
+    } catch (error) {
+      throw new Error(
+        `${error}\nworker stdout:\n${worker.out()}\nworker stderr:\n${worker.err()}\njobs: ${JSON.stringify(await f.sql`SELECT task, posted_at, claim_host, outcome FROM jobs`)}\nledger: ${JSON.stringify(rows())}`,
+      );
+    }
+  };
+  await until(async () => has('holder') && has('seed'));
+  expect(rows().some((row) => row.held === 1 && row.gb === 3)).toBe(true);
+  await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()} WHERE task = 'big'`;
+  // One refresh period makes the seed's completion refresh intent before admission.
+  await Bun.sleep(300);
+  release('seed');
+  await until(async () => {
+    const [seed] = await f.sql`SELECT outcome FROM jobs WHERE task = 'seed'`;
+    return seed.outcome === 'green';
+  });
+  release('holder');
+  await until(async () => has('big'));
+  expect(has('stopped')).toBe(true);
+  expect(has('sibling')).toBe(false);
+  for (const id of ['big', 'sibling']) release(id);
+  expect((await holder.done).code).toBe(0);
+  expect((await worker.done).code).toBe(0);
+});
