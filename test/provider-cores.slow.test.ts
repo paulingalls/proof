@@ -108,6 +108,8 @@ test('start-cores hold the budget while each provider slot starts, then give way
   const blocker = fixture({ blocker: task(command('blocker')) });
   share(f, blocker, '4');
   seed(blocker, 'blocker', [2]);
+  // Fits beside a running device task, not beside a start.
+  seed(f, 'small', [2]);
   const env = { ...f.env, PROOF_CPUS: '4' };
   const first = launch(blocker, { ...blocker.env, PROOF_CPUS: '4' });
   let run: ReturnType<typeof launch> | undefined;

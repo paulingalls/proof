@@ -55,6 +55,7 @@ export function admission(
 type Active = {
   id: string;
   lane?: string;
+  allocation: ReturnType<Lanes['allocate']>;
   done: Promise<void>;
   ownsJob: boolean;
   resume?: () => void;

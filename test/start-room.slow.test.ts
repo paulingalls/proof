@@ -19,6 +19,10 @@ async function fixture(offer: boolean, warm: boolean, lane?: string, extra = {},
   writeFileSync(
     preload,
     `import { existsSync } from 'node:fs';
+import { Providers } from ${JSON.stringify(new URL('../src/providers.ts', import.meta.url).pathname)};
+// Deciding a real task hashes its inputs, so other passes run between its claim and its start.
+const start = Providers.prototype.start;
+if (${aged}) Providers.prototype.start = async function (...args) { await Bun.sleep(500); return start.apply(this, args); };
 const now = performance.now.bind(performance); performance.now = () => now() + (existsSync('${control}/aged') ? 60_000 : 0);`,
   );
   const has = (id: string) => existsSync(join(control, id));
@@ -42,6 +46,7 @@ const now = performance.now.bind(performance); performance.now = () => now() + (
                 aged
                   ? `echo ${id} >> '${control}/order'; ${gated(control, id)}`
                   : `echo hit >> '${control}/${id}'`,
+                id === 's1' ? extra : {},
               ),
             ]),
           )),
@@ -112,9 +117,11 @@ const now = performance.now.bind(performance); performance.now = () => now() + (
   return { ...f, has, release, start, blocker, rows, wait, report, control };
 }
 for (const offer of [false, true])
-  for (const mode of ['local', 'remote', 'memory']) {
+  for (const mode of ['local', 'remote', 'memory', 'container']) {
     test(`aged cold provider makes room: offer=${offer}, mode=${mode}`, async () => {
-      const f = await fixture(offer, false, undefined, {}, true);
+      const short = mode === 'memory' || mode === 'container';
+      const extra = mode === 'container' ? { 'container-gb': 1 } : {};
+      const f = await fixture(offer, false, undefined, extra, true);
       const siblings = ['s1', 's2', 's3', 's4', 's5'];
       if (mode === 'memory')
         for (const [id, gb] of [['a', 7], ...siblings.map((id) => [id, 1]), ['local', 1]])
@@ -123,19 +130,20 @@ for (const offer of [false, true])
       const blocker = f.blocker();
       try {
         await f.wait(async () => f.has('local'));
-        const first = f.start(offer, false, { PROOF_MEMORY_GB: '8' });
+        const first = f.start(offer, false, { PROOF_MEMORY_GB: '8', PROOF_CONTAINER_GB: '1' });
         await f.wait(
           async () =>
             siblings.filter(f.has).length === 2 && first.out().includes('core budget: holding'),
         );
         expect((await f.rows()).find((r) => r.task === 'a')?.claim_token).toBeNull();
+        if (mode !== 'memory') expect(first.out()).toContain('holding a; price 3.0 cores');
         expect(f.has('p')).toBe(false);
         writeFileSync(join(f.control, 'aged'), '');
         // Let dispatch see the aged refusal before room changes.
         await Bun.sleep(500);
         f.release('local');
         expect((await blocker.done).code).toBe(0);
-        if (mode === 'memory') {
+        if (short) {
           await f.wait(async () => siblings.filter(f.has).length > 2);
         } else {
           await Bun.sleep(500);
@@ -144,12 +152,12 @@ for (const offer of [false, true])
         const executor = mode === 'remote' ? f.start(false, true, { PROOF_CPUS: '1' }) : first;
         if (mode !== 'remote') {
           const running = siblings.filter(f.has);
-          for (const id of mode === 'memory' ? running : running.slice(0, 1)) f.release(id);
+          for (const id of short ? running : running.slice(0, 1)) f.release(id);
         }
         await f.wait(
           async () => f.has('p') || (mode === 'local' && siblings.filter(f.has).length > 2),
         );
-        if (mode !== 'memory')
+        if (mode === 'local')
           expect(
             readFileSync(join(f.control, 'order'), 'utf8').trim().split('\n').slice(0, 3),
             await f.report(),

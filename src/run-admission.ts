@@ -87,15 +87,17 @@ export async function dispatch({
   const { active, jobs, notify } = admissions;
   const jobCount = () => admissions.count();
   const sharing = (id: string) => source?.worker || source?.posted?.(id);
-  /** The start room a shared job needs before it is claimed: held, no other host could take it. */
-  const startRoom = (id: string, { slot, exhausted }: ReturnType<Lanes['allocate']>) => {
-    if (!sharing(id) || exhausted) return 0;
+  const startNeed = (id: string, { slot, exhausted }: ReturnType<Lanes['allocate']>) => {
+    if (exhausted) return 0;
     const needs = view().tasks.get(id)?.needs ?? [];
     return startPrice(
       needs.filter((name) => !providers.attemptedInstance(name, slot)),
       view().providers,
     );
   };
+  /** The start room a shared job needs before it is claimed: held, no other host could take it. */
+  const startRoom = (id: string, allocation: ReturnType<Lanes['allocate']>) =>
+    sharing(id) ? startNeed(id, allocation) : 0;
   let starting: Promise<void> | undefined;
   const watched = new Map<string, Candidate>();
   let soloReportedAt = -Infinity;
@@ -184,12 +186,17 @@ export async function dispatch({
         // This run's small tasks would otherwise take each core as it frees, and the start would never
         // see enough at once. A task whose provider is up goes ahead: idle, that provider earns nothing.
         const startHeld = pending.find(({ id }) => sharing(id) && budget.heldForStart(id))?.id;
-        if ((admissions.startsWaiting || startHeld) && !processes.cancelled)
+        // A claimed job hashes its inputs before it asks for its start, and other passes run meanwhile.
+        const startDue = [...active.values()].some(
+          ({ id, allocation }) => startNeed(id, allocation) > 0,
+        );
+        if ((admissions.startsWaiting || startHeld || startDue) && !processes.cancelled)
           for (const { id } of pending) {
             const needs = view().tasks.get(id)?.needs ?? [];
             const ready = needs.length > 0 && needs.every((name) => providers.up(name));
-            if (id !== startHeld && !ready && !preview.get(id)?.startsWith('PROVEN '))
-              excluded.add(id);
+            if (id === startHeld || ready || preview.get(id)?.startsWith('PROVEN ')) continue;
+            excluded.add(id);
+            gated = true;
           }
         const exclusive = source?.exclusive?.();
         const eligible = exclusive ? pending.filter(({ id }) => id === exclusive) : pending;
@@ -339,6 +346,7 @@ export async function dispatch({
           const running = {
             id: entry.id,
             lane: entry.lane,
+            allocation,
             ownsJob: true,
             done: Promise.resolve(),
           };

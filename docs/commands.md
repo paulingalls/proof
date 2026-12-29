@@ -257,9 +257,9 @@ stays unclaimed for another host, and this run keeps trying. Siblings that fit m
 Once the job has waited 10 seconds from its first budget refusal, if its latest refusal was only
 for startup cores (its running cores and memory fit, with no earlier run ahead), this run holds
 siblings whose providers are not all up, except already proven tasks. The held job stays unclaimed
-and open to other hosts. Siblings are admitted again on the next observation or refresh when it
-is taken elsewhere or starts here; an actual provider start still waiting for room keeps the
-same sibling restriction. A ready instance counts only in an available lane slot the job can
+and open to other hosts. Siblings are admitted again when it is taken elsewhere or starts here.
+In every run the same restriction holds from the moment a task that must start such a provider is
+admitted until that start has its room. A ready instance counts only in an available lane slot the job can
 take; an instance busy in another slot cannot be reused.
 An empty host still takes one oversized job. This check records the running price, without
 reserving startup cores across the store claim: provider startup then acquires its own claim,

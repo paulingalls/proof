@@ -365,7 +365,7 @@ export class CoreBudget {
     this.refusal.set(priority, reading);
     const running = this.prices.get(id) ?? 1;
     if (reading.usage)
-      if (!reading.earlier && price > running && fits(reading.usage, running, this.memoryOf(id)))
+      if (!reading.earlier && fits(reading.usage, running, this.memoryOf(id)))
         this.startOnly.add(id);
       else this.startOnly.delete(id);
     if (!this.waitingSince.has(id)) this.waitingSince.set(id, performance.now());
@@ -400,6 +400,8 @@ export class CoreBudget {
   }
 
   release(id: string) {
+    // Also called when container memory, not start room, turns a job away.
+    this.startOnly.delete(id);
     if (!this.owns(id)) return;
     this.write(`releasing '${id}'`, () => {
       const claim = this.db
