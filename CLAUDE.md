@@ -18,6 +18,27 @@ Never run `bun test`, with or without `scripts/guarded`. A bare run is refused b
 - A red task is not rerun unchanged. Read its log first; then either change something or rerun it
   with `--rerun-red "<what you found>"`.
 
+## How the work is run
+
+- A change to proof goes through an xp card, with its independent review, however urgent. A
+  one-line fix, a docs-only change or a release bump may go by hand; ask for a review of those too
+  when being wrong would be silent.
+- Start the fix when the cause is found. Ask Paul only about money, requirements or product
+  behaviour, and keep working while waiting.
+- Two leads work here. Neither reserves files or sets a landing order: say what you are building so
+  nothing is built twice; whoever is ready lands, and the other merges main.
+- A failure under load is a finding about performance. Read the timings; never hold a release,
+  an upgrade or a run for a quiet host, and never raise a timeout to make it pass.
+- When a disk, memory or time limit is hit, find what fills or slows it. Do not raise the limit.
+- Widen a failing test's report before explaining its red: an explanation fitted to a thin log has
+  been wrong here.
+- One step per command. Each land merges, tags, tells the projects and reports before the next
+  begins; a merge that has not been independently reviewed gets a review afterwards.
+- Merge without asking once the merge set is proven and no review finding is open. At each tag,
+  tell every project what changed and what needs care.
+- Fix any gap a consuming project hits in the README, docs or a tool without being asked, and
+  merge a ready pull request to keep it moving.
+
 ## The slow tests run at the merge, on the workers
 
 A push runs only the quick set (secrets, lint, typecheck, fast tests). Nothing merges to main except
