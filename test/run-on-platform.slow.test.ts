@@ -151,6 +151,11 @@ test('a worker forces only targeted jobs and drains both identities of a contest
     expect(f.poster.cli(['record', id, '--outcome', 'green'], f.env).code).toBe(0);
   await f.sql`UPDATE results SET host = 'original-prover' WHERE task = 'b'`;
   expect(f.post('--on', here, '--tasks', 'a').code).toBe(0);
+  expect(f.post('--on', here, '--tasks', 'a').out).toContain('already posted job');
+  await f.sql`UPDATE jobs SET claim_host = 'busy', claim_token = 'held', renewed_at = clock_timestamp() WHERE key LIKE 'on:%'`;
+  expect(f.post('--on', here, '--tasks', 'a').out).toContain('already posted job');
+  await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, renewed_at = NULL WHERE key LIKE 'on:%'`;
+  expect(await f.sql`SELECT id FROM jobs`).toHaveLength(2);
   const worked = f.work();
   expect(worked.code, worked.err).toBe(0);
   expect(worked.out).toContain('PROVEN b');
@@ -164,8 +169,9 @@ test('a worker forces only targeted jobs and drains both identities of a contest
   expect(f.poster.cli(['record', 'a', '--outcome', 'red'], f.env).code).toBe(0);
   expect(f.post('--rerun-red', 'validate', '--tasks', 'a').code).toBe(0);
   expect(f.post('--on', here, '--priority', 'background', '--tasks', 'a').code).toBe(0);
-  expect(await f.sql`SELECT class FROM jobs WHERE key LIKE 'on:%' AND outcome IS NULL`).toEqual([
-    { class: 'background' },
+  expect(await f.sql`SELECT outcome, class FROM jobs WHERE key LIKE 'on:%' ORDER BY id`).toEqual([
+    { outcome: 'green', class: 'normal' },
+    { outcome: null, class: 'background' },
   ]);
   expect(f.work().code).toBe(0);
   expect(readFileSync(join(control, 'a'), 'utf8')).toBe('hit\nhit\n');
