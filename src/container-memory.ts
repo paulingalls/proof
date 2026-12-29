@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { positiveDecimal, statePath } from './config';
 import { backgroundPromotionMs, type CoreBudget, type RunPriority } from './core-budget';
 import type { Provider, Task } from './declarations';
-import type { Lanes } from './lanes';
 import { processAlive } from './process-table';
+import type { Providers } from './providers';
 
 type Row = {
   sequence: number;
@@ -15,6 +15,7 @@ type Row = {
   owner: number;
   gb: number;
   held: number;
+  asked: number | null;
 };
 
 type BackgroundRow = Omit<Row, 'held'> & { asked: number };
@@ -38,12 +39,18 @@ export function containerLimit() {
 function initialize(db: Database, schema = 'main') {
   db.exec(`CREATE TABLE IF NOT EXISTS ${schema}.reservations (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
-      project TEXT NOT NULL, owner INTEGER NOT NULL, gb REAL NOT NULL, held INTEGER NOT NULL
+      project TEXT NOT NULL, owner INTEGER NOT NULL, gb REAL NOT NULL, held INTEGER NOT NULL, asked INTEGER
     );
     CREATE TABLE IF NOT EXISTS ${schema}.background_reservations (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
       project TEXT NOT NULL, owner INTEGER NOT NULL, gb REAL NOT NULL, asked INTEGER NOT NULL
     )`);
+  if (
+    !db
+      .query(`SELECT 1 FROM ${schema}.pragma_table_info('reservations') WHERE name = 'asked'`)
+      .get()
+  )
+    db.exec(`ALTER TABLE ${schema}.reservations ADD COLUMN asked INTEGER`);
 }
 
 function openLedger() {
@@ -104,158 +111,60 @@ export function containerSnapshot(exclude?: string): ContainerSnapshot | undefin
     .immediate();
 }
 
-/**
- * Holds a run until the containers it will need fit beside those other runs reserved. A run reserves
- * all of them before its first: two runs that each held half would wait for each other forever.
- * The line is of runs, so it is not in the core budget's ledger, whose line is of tasks.
- */
+export type ContainerClaim = {
+  turn: (db: Database) => { admitted: boolean; front: boolean; priority: RunPriority };
+  hold: (db: Database) => void;
+  acquired: () => void;
+};
+
+type Share = { name: string; slot?: number; gb: number };
+type Pressure = { priority: RunPriority; asked: number | null };
+
 export class ContainerMemory {
   private initialized = false;
   private limit: number | undefined;
   private readonly run = crypto.randomUUID();
-  private readonly providers = new Map<string, number>();
-  private readonly running = new Map<string, number>();
-  /** The largest task's share, kept while tasks remain so that one can always start. */
-  private largest = 0;
-  private reserved = 0;
-  private inLine = false;
-  private awaited: string | undefined;
-  private unknownUntil = -Infinity;
-  private readonly checkedAt = new Map<string, number>();
+  private readonly waiter = crypto.randomUUID();
+  private readonly shares = new Map<string, Share>();
+  private readonly tasks = new Map<string, { gb: number; stacks: Map<string, Share> }>();
   private reportedAt = -Infinity;
+  private unknownUntil = -Infinity;
 
   constructor(
     private readonly budget: CoreBudget,
     private readonly project: string,
     private readonly view: () => { tasks: Map<string, Task>; providers: Map<string, Provider> },
-    private readonly lanes: Lanes,
+    private readonly providers: Providers,
     private readonly worker: boolean,
     private readonly priority: RunPriority = 'normal',
   ) {}
 
-  private task(id: string) {
+  private demand(id: string, slot?: number) {
     const task = this.view().tasks.get(id);
     if (!task) throw new Error(`undeclared task '${id}'`);
-    return task;
-  }
-
-  private stacks(id: string) {
-    return (this.task(id).needs ?? []).flatMap((name) => {
-      const provider = this.view().providers.get(name);
-      return provider?.containerGb === undefined ? [] : [{ name, provider }];
-    });
-  }
-
-  declares(id: string) {
-    return this.task(id).containerGb !== undefined || this.stacks(id).length > 0;
+    const stacks = new Map<string, Share>();
+    for (const name of task.needs ?? []) {
+      const gb = this.view().providers.get(name)?.containerGb;
+      if (gb !== undefined) stacks.set(this.providers.instanceKey(name, slot), { name, slot, gb });
+    }
+    return { gb: task.containerGb ?? 0, stacks };
   }
 
   fitting(ids: string[]) {
-    let room: ContainerSnapshot | undefined;
-    let read = false;
+    const room = containerSnapshot(this.run);
     return new Set(
       ids.filter((id) => {
-        const wanted = containerNeed(this.task(id), this.view().providers);
-        if (wanted === undefined) return true;
-        if (!read) {
-          room = containerSnapshot(this.run);
-          read = true;
-        }
-        return room !== undefined && containerFits(room, wanted);
+        const wanted = containerNeed(this.view().tasks.get(id) as Task, this.view().providers);
+        return wanted === undefined || (room !== undefined && containerFits(room, wanted));
       }),
     );
   }
 
-  private sum(largest = this.largest) {
-    return this.providers.values().reduce((total, gb) => total + gb, 0) + largest;
-  }
-
-  private include(ids: string[]) {
-    const users = new Map<string, number>();
-    for (const id of ids)
-      for (const { name, provider } of this.stacks(id)) {
-        const count = (users.get(name) ?? 0) + 1;
-        users.set(name, count);
-        const slots =
-          provider.lane === undefined ? 1 : Math.min(count, this.lanes.capacity(provider.lane));
-        const gb = slots * (provider.containerGb as number);
-        this.providers.set(name, Math.max(this.providers.get(name) ?? 0, gb));
-      }
-    for (const id of ids) this.largest = Math.max(this.largest, this.task(id).containerGb ?? 0);
-  }
-
-  admit(
-    id: string,
-    others: { waiting: string[]; active: string[] },
-    priority = this.priority,
-    wait = false,
-  ) {
-    if (!this.declares(id)) return true;
-    const own = this.task(id).containerGb ?? 0;
-    if (this.limit === undefined) {
-      if (performance.now() < this.unknownUntil) return false;
-      try {
-        this.limit = containerLimit();
-      } catch (error) {
-        if (!this.worker) throw error;
-        // Thrown, it would end the worker, whose restart would take the same job.
-        console.log(`container memory: leaving ${id}; ${(error as Error).message}`);
-        this.unknownUntil = performance.now() + 60_000;
-        return false;
-      }
-    }
-    const before = { providers: new Map(this.providers), largest: this.largest };
-    if (this.worker) this.include([...others.active, id]);
-    else if (!this.reserved) this.include([...others.waiting, ...others.active, id]);
-    else this.include([id]);
-    const together = this.running.values().reduce((total, gb) => total + gb, 0) + own;
-    const needed = this.sum();
-    const wanted = this.sum(Math.max(this.largest, together));
-    let admitted = true;
-    if (!this.reserved)
-      admitted = this.take(id, wanted, this.worker && !wait ? 'try' : 'wait', priority);
-    else {
-      // What only a mid-run edit can add is already promised to nobody: waiting could deadlock.
-      if (needed > this.reserved && !this.worker) this.take(id, needed, 'force', priority);
-      if (wanted > this.reserved) admitted = this.take(id, wanted, 'try', priority);
-    }
-    if (admitted) return true;
-    if (this.worker || !this.reserved) {
-      this.providers.clear();
-      for (const [name, gb] of before.providers) this.providers.set(name, gb);
-      this.largest = before.largest;
-    }
-    return false;
-  }
-
-  get holding() {
-    return this.reserved > 0;
-  }
-
-  started(id: string) {
-    const gb = this.task(id).containerGb;
-    if (gb !== undefined) this.running.set(id, gb);
-  }
-
-  settle(needed: Set<string>, remaining: string[], remote: Set<string>, finished: string[]) {
-    for (const id of finished) this.running.delete(id);
-    if (!this.reserved) {
-      // Its container tasks all went to other hosts, or a worker lost the one job it may wait
-      // for: its place would hold up the runs behind it.
-      const lost = this.awaited !== undefined && !remaining.includes(this.awaited);
-      if (this.inLine && (lost || !remaining.some((id) => !remote.has(id) && this.declares(id))))
-        this.leave();
-      return;
-    }
-    for (const name of this.providers.keys()) if (!needed.has(name)) this.providers.delete(name);
-    const together = this.running.values().reduce((total, gb) => total + gb, 0);
-    const kept = this.worker
-      ? [...this.running.values()]
-      : remaining.map((id) => this.view().tasks.get(id)?.containerGb ?? 0);
-    this.largest = Math.min(this.largest, Math.max(0, ...kept));
-    const left = this.sum(Math.max(this.largest, together));
-    if (left > 0 && left < this.reserved) this.take('', left, 'force');
-    else if (left <= 0) this.leave();
+  private sum() {
+    return (
+      this.shares.values().reduce((sum, share) => sum + share.gb, 0) +
+      this.tasks.values().reduce((sum, task) => sum + task.gb, 0)
+    );
   }
 
   private write<T>(work: (db: Database) => T) {
@@ -268,116 +177,212 @@ export class ContainerMemory {
     });
   }
 
-  private take(
+  private rows(db: Database) {
+    const rows = liveReservations(db, 'containers');
+    for (const row of db
+      .query<BackgroundRow, []>(
+        'SELECT * FROM containers.background_reservations ORDER BY sequence',
+      )
+      .all()) {
+      if (!processAlive(row.owner)) {
+        db.query('DELETE FROM containers.background_reservations WHERE run = ?').run(row.run);
+      } else if (Date.now() - row.asked >= backgroundPromotionMs) {
+        const inserted = db
+          .query(
+            'INSERT INTO containers.reservations (run, project, owner, gb, held, asked) VALUES (?, ?, ?, ?, 0, ?)',
+          )
+          .run(row.run, row.project, row.owner, row.gb, row.asked);
+        db.query('DELETE FROM containers.background_reservations WHERE run = ?').run(row.run);
+        rows.push({ ...row, held: 0, sequence: Number(inserted.lastInsertRowid) });
+      }
+    }
+    return rows;
+  }
+
+  request(
     id: string,
-    wanted: number,
-    mode: 'wait' | 'try' | 'force',
+    slot?: number,
     priority = this.priority,
-  ) {
-    const limit = this.limit as number;
-    // Per task on a worker: a job too large must not keep a smaller one from being tried.
-    const check = mode === 'wait' ? '' : id;
-    if (mode !== 'force' && performance.now() - (this.checkedAt.get(check) ?? -Infinity) < 500)
-      return false;
-    // More than Docker has can only run alone; a run already holding that much adds nothing to it.
-    if (mode === 'try' && this.reserved && wanted > limit) return false;
-    const gb = Math.min(wanted, limit);
-    const { admitted, ahead, held } = this.write((db) => {
-      const rows = liveReservations(db, 'containers');
-      let mine = rows.find((row) => row.run === this.run);
-      let background = priority === 'background' && (!mine || mine.held === 1);
-      const waiting: BackgroundRow[] = [];
-      if (background) {
-        for (const row of db
+    wait = false,
+  ): ContainerClaim | false | undefined {
+    if (this.tasks.has(id)) return;
+    const task = this.demand(id, slot);
+    const added =
+      task.gb +
+      [...task.stacks].reduce(
+        (sum, [key, share]) => sum + (this.shares.has(key) ? 0 : share.gb),
+        0,
+      );
+    if (!added && !task.stacks.size) return;
+    if (this.limit === undefined) {
+      if (performance.now() < this.unknownUntil) return false;
+      try {
+        this.limit = containerLimit();
+      } catch (error) {
+        if (!this.worker) throw error;
+        console.log(`container memory: leaving ${id}; ${(error as Error).message}`);
+        this.unknownUntil = performance.now() + 60_000;
+        return false;
+      }
+    }
+    this.write(() => {});
+    const limit = this.limit;
+    const wanted = this.sum() + added;
+    const gb = Math.min(wanted, limit) - Math.min(this.sum(), limit);
+    return {
+      turn: (db) => {
+        if (!added) return { admitted: true, front: false, priority };
+        const rows = this.rows(db);
+        const mine = rows.find((row) => row.run === this.waiter);
+        const background = priority === 'background' && !mine;
+        const waiting = db
           .query<BackgroundRow, []>(
             'SELECT * FROM containers.background_reservations ORDER BY sequence',
           )
-          .all()) {
-          if (row.run === this.run || processAlive(row.owner)) waiting.push(row);
-          else
-            db.query('DELETE FROM containers.background_reservations WHERE run = ?').run(row.run);
-        }
-        const queued = waiting.find((row) => row.run === this.run);
-        if (queued && Date.now() - queued.asked >= backgroundPromotionMs) {
-          const inserted = db
-            .query(
-              'INSERT INTO containers.reservations (run, project, owner, gb, held) VALUES (?, ?, ?, ?, 0)',
-            )
-            .run(this.run, this.project, process.pid, gb);
-          db.query('DELETE FROM containers.background_reservations WHERE run = ?').run(this.run);
-          mine = { ...queued, sequence: Number(inserted.lastInsertRowid), gb, held: 0 };
-          rows.push(mine);
-          background = false;
-        }
-      }
-      const others = rows.filter((row) => row !== mine);
-      const place = mine && !mine.held ? mine.sequence : Infinity;
-      const ahead: (Row | BackgroundRow)[] = others.filter(
-        (row) => !row.held && row.sequence < place,
-      );
-      if (background) {
-        const queued = waiting.find((row) => row.run === this.run);
-        ahead.push(...waiting.filter((row) => row.sequence < (queued?.sequence ?? Infinity)));
-      }
-      const held = others.filter((row) => row.held);
-      const used = held.reduce((total, row) => total + row.gb, 0);
-      const admitted = mode === 'force' || (!ahead.length && containerFits({ used, limit }, gb));
-      if (admitted || (mode === 'wait' && !background))
-        db.query(`INSERT INTO containers.reservations (run, project, owner, gb, held) VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(run) DO UPDATE SET gb = excluded.gb, held = excluded.held`).run(
-          this.run,
-          this.project,
-          process.pid,
-          gb,
-          admitted ? 1 : 0,
+          .all();
+        const queued = waiting.find((row) => row.run === this.waiter);
+        const ahead = rows.filter(
+          (row) =>
+            !row.held && row.run !== this.waiter && row.sequence < (mine?.sequence ?? Infinity),
         );
-      if (admitted)
-        db.query('DELETE FROM containers.background_reservations WHERE run = ?').run(this.run);
-      else if (mode === 'wait' && background)
-        db.query(`INSERT INTO containers.background_reservations (run, project, owner, gb, asked) VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(run) DO UPDATE SET gb = excluded.gb`).run(
-          this.run,
-          this.project,
-          process.pid,
-          gb,
-          Date.now(),
-        );
-      return { admitted, ahead, held };
-    });
-    if (admitted) {
-      this.reserved = wanted;
-      this.inLine = false;
-      this.checkedAt.clear();
-      return true;
-    }
-    if (mode === 'wait') {
-      this.inLine = true;
-      if (this.worker) this.awaited = id;
-    }
-    this.checkedAt.set(check, performance.now());
-    if (performance.now() - this.reportedAt >= 60_000) {
-      this.reportedAt = performance.now();
-      const list = (rows: Pick<Row, 'project' | 'owner' | 'gb'>[]) =>
-        rows.map((row) => `${row.project} pid ${row.owner} ${row.gb.toFixed(1)} GB`).join(', ');
-      console.log(
-        `container memory: holding ${id}; needs ${gb.toFixed(1)} of ${limit.toFixed(1)} GB; reserved: ${list(held) || 'none'}${ahead.length ? `; ahead in line: ${list(ahead)}` : ''}${priority === 'background' ? '; behind normal work' : ''}`,
-      );
-    }
-    return false;
+        if (background)
+          ahead.push(
+            ...waiting
+              .filter(
+                (row) => row.run !== this.waiter && row.sequence < (queued?.sequence ?? Infinity),
+              )
+              .map((row) => ({ ...row, held: 0 })),
+          );
+        const held = rows.filter((row) => row.held);
+        const used = held.reduce((sum, row) => sum + row.gb, 0);
+        const admitted =
+          !ahead.length &&
+          containerFits({ used, limit }, gb) &&
+          !(this.sum() > 0 && wanted > limit);
+        if (!admitted && (!this.worker || wait)) {
+          const table = background ? 'background_reservations' : 'reservations';
+          const fields = background ? 'asked' : 'asked, held';
+          const values = background ? '?' : '?, 0';
+          db.query(
+            `INSERT INTO containers.${table} (run, project, owner, gb, ${fields}) VALUES (?, ?, ?, ?, ${values}) ON CONFLICT(run) DO UPDATE SET gb = excluded.gb`,
+          ).run(this.waiter, this.project, process.pid, Math.min(added, limit), Date.now());
+        }
+        if (!admitted && performance.now() - this.reportedAt >= 60_000) {
+          this.reportedAt = performance.now();
+          const list = (rows: Row[]) =>
+            rows.map((row) => `${row.project} pid ${row.owner} ${row.gb.toFixed(1)} GB`).join(', ');
+          console.log(
+            `container memory: holding ${id}; needs ${Math.min(added, limit).toFixed(1)} of ${limit.toFixed(1)} GB; reserved: ${list(held) || 'none'}${ahead.length ? `; ahead in line: ${list(ahead)}` : ''}${background ? '; behind normal work' : ''}`,
+          );
+        }
+        return {
+          admitted,
+          front: mine !== undefined || queued !== undefined,
+          priority: background ? 'background' : priority === 'background' ? 'normal' : priority,
+        };
+      },
+      hold: (db) => {
+        this.record(db, wanted);
+        this.leave(db);
+      },
+      acquired: () => {
+        this.tasks.set(id, task);
+        for (const [key, share] of task.stacks) this.shares.set(key, share);
+        this.reportedAt = -Infinity;
+      },
+    };
   }
 
-  private leave() {
-    if (this.initialized)
-      this.write((db) => {
-        db.query('DELETE FROM containers.reservations WHERE run = ?').run(this.run);
-        db.query('DELETE FROM containers.background_reservations WHERE run = ?').run(this.run);
-      });
-    this.reserved = 0;
-    this.inLine = false;
-    this.awaited = undefined;
+  private record(db: Database, gb = this.sum()) {
+    if (!gb) db.query('DELETE FROM containers.reservations WHERE run = ?').run(this.run);
+    else
+      db.query(`INSERT INTO containers.reservations (run, project, owner, gb, held) VALUES (?, ?, ?, ?, 1)
+      ON CONFLICT(run) DO UPDATE SET gb = excluded.gb`).run(
+        this.run,
+        this.project,
+        process.pid,
+        Math.min(gb, this.limit as number),
+      );
+  }
+
+  release(id: string) {
+    if (!this.tasks.delete(id)) return;
+    for (const [key, share] of this.shares)
+      if (
+        !this.providers.attemptedInstance(share.name, share.slot) &&
+        !this.providers.stopping(share.name, share.slot) &&
+        ![...this.tasks.values()].some((task) => task.stacks.has(key))
+      )
+        this.shares.delete(key);
+    this.write((db) => this.record(db));
+  }
+
+  used(name: string, slot?: number) {
+    const key = this.providers.instanceKey(name, slot);
+    return [...this.tasks.values()].some((task) => task.stacks.has(key));
+  }
+
+  stopped(name: string, slot?: number) {
+    if (this.shares.delete(this.providers.instanceKey(name, slot)))
+      this.write((db) => this.record(db));
+  }
+
+  pressure(): Pressure[] {
+    if (!this.initialized) return [];
+    return this.write((db) => {
+      const rows = this.rows(db);
+      const used = rows.filter((row) => row.held).reduce((sum, row) => sum + row.gb, 0);
+      const waiting = db
+        .query<BackgroundRow, []>('SELECT * FROM containers.background_reservations')
+        .all();
+      return [
+        ...rows.filter((row) => !row.held).map((row) => ({ ...row, priority: 'normal' as const })),
+        ...waiting.map((row) => ({ ...row, priority: 'background' as const })),
+      ]
+        .filter((row) => !containerFits({ used, limit: this.limit as number }, row.gb))
+        .map(({ priority, asked }) => ({ priority, asked }));
+    });
+  }
+
+  protects(
+    id: string,
+    slot: number | undefined,
+    pressure: Pressure[],
+    ready: number,
+    priority = this.priority,
+  ) {
+    const task = this.demand(id, slot);
+    const added =
+      task.gb +
+      [...task.stacks].reduce(
+        (sum, [key, share]) => sum + (this.shares.has(key) ? 0 : share.gb),
+        0,
+      );
+    const room = containerSnapshot();
+    return (
+      (!added || (room !== undefined && containerFits(room, added))) &&
+      pressure.every(
+        (waiter) =>
+          (priority !== 'background' && waiter.priority === 'background') ||
+          (priority === waiter.priority && waiter.asked !== null && ready < waiter.asked),
+      )
+    );
+  }
+
+  forgetWaiting() {
+    if (this.initialized) this.write((db) => this.leave(db));
+  }
+
+  private leave(db: Database) {
+    db.query('DELETE FROM containers.reservations WHERE run = ?').run(this.waiter);
+    db.query('DELETE FROM containers.background_reservations WHERE run = ?').run(this.waiter);
   }
 
   close() {
-    this.leave();
+    if (this.initialized)
+      this.write((db) => {
+        this.leave(db);
+        db.query('DELETE FROM containers.reservations WHERE run = ?').run(this.run);
+      });
   }
 }

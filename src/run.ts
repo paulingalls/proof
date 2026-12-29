@@ -276,11 +276,12 @@ export async function executeRun({
       budget,
       initial.project,
       () => selected,
-      lanes,
+      providers,
       source?.worker === true,
       priority,
     );
     reservation = containers;
+    providers.released = (name, slot) => containers.stopped(name, slot);
     const startProvider: Providers['start'] = (name, declaration, slot) => {
       if (staged && !providers.attemptedInstance(name, slot)) {
         for (const dependent of unfinished) {
@@ -302,21 +303,12 @@ export async function executeRun({
       new Set(
         ids.flatMap((id) => [...(runningNeeds.get(id) ?? selected.tasks.get(id)?.needs ?? [])]),
       );
-    // Tasks on other hosts still count: one that comes back must not have lost its share.
-    const settle = (finished: string[]) =>
-      containers.settle(needsOf([...unfinished]), [...unfinished], remote, finished);
-    let stopping = 0;
-    const finishedTasks: string[] = [];
     async function stopProviders(finished?: string) {
+      if (finished !== undefined) containers.release(finished);
       if (processes.aborted) return;
-      if (finished !== undefined) finishedTasks.push(finished);
-      stopping++;
-      try {
-        await providers.stopExcept(() => needsOf([...unfinished].filter((id) => !remote.has(id))));
-      } finally {
-        stopping--;
-      }
-      if (!stopping) settle(finishedTasks.splice(0));
+      await providers.stopExcept((name) =>
+        needsOf([...unfinished].filter((id) => !remote.has(id))).has(name),
+      );
     }
     async function complete(id: string, result: TaskResult) {
       if (result.gaps?.length) gaps.set(id, result.gaps);

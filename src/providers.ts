@@ -68,6 +68,12 @@ export class Providers {
     return provider.lane;
   }
 
+  instanceKey(name: string, slot?: number) {
+    return `${name}:${this.instanceSlot(name, slot) ?? ''}`;
+  }
+
+  released?: (name: string, slot?: number) => void;
+
   private instanceSlot(name: string, slot?: number) {
     return this.lane(name) === undefined ? undefined : slot;
   }
@@ -75,6 +81,10 @@ export class Providers {
   attemptedInstance(name: string, slot?: number) {
     const attempt = this.attempts.get(name)?.get(this.instanceSlot(name, slot));
     return attempt !== undefined && !attempt.stopped;
+  }
+
+  stopping(name: string, slot?: number) {
+    return this.attempts.get(name)?.get(this.instanceSlot(name, slot))?.stopping !== undefined;
   }
 
   settled(name: string, slot?: number) {
@@ -246,11 +256,20 @@ export class Providers {
     return attempt.ready;
   }
 
-  async stopExcept(remaining: () => Set<string>) {
+  canStop(keep: (name: string, slot?: number) => boolean) {
+    return this.instances().some(
+      (attempt) => !attempt.stopped && !keep(attempt.name, attempt.slot),
+    );
+  }
+
+  async stopExcept(keep: (name: string, slot?: number) => boolean) {
     for (const attempt of this.instances()) {
-      if (attempt.stopped || remaining().has(attempt.name)) continue;
+      if (attempt.stopped || keep(attempt.name, attempt.slot)) continue;
       attempt.stopped = true;
-      attempt.stopping = this.stop(attempt);
+      attempt.stopping = this.stop(attempt).finally(() => {
+        this.released?.(attempt.name, attempt.slot);
+        attempt.stopping = undefined;
+      });
       await attempt.stopping;
     }
   }
@@ -272,7 +291,7 @@ export class Providers {
   }
 
   async drain() {
-    await this.stopExcept(() => new Set());
+    await this.stopExcept(() => false);
     await Promise.all(this.instances().map((attempt) => attempt.stopping));
   }
 }

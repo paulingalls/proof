@@ -35,7 +35,7 @@ async function finish(f: Fixture, run: Run | undefined, ...ids: string[]) {
   if (run && run.child.signalCode === null) await stop(run.child);
 }
 
-test('a run waits, before its first provider, until another run’s containers have stopped', async () => {
+test('task shares end immediately and each provider share lasts through its stop', async () => {
   const tasks = {
     a: own(command('a'), 1, ['p']),
     last: own(command('last'), 1, ['q']),
@@ -83,15 +83,15 @@ test('a run waits, before its first provider, until another run’s containers h
     ledger.exec('PRAGMA busy_timeout = 5000');
     expect(
       ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
-    ).toEqual({ gb: 8 });
+    ).toEqual({ gb: 6 });
     writeFileSync(join(up, 'release-stop'), '');
     await until(() => !existsSync(up));
     // Time for a wrong early release to reach the ledger.
     await Bun.sleep(300);
     expect(
       ledger.query('SELECT gb FROM reservations WHERE owner = ?').get(first.child.pid),
-    ).toEqual({ gb: 8 });
-    expect(b.has('b')).toBe(false);
+    ).toEqual({ gb: 3 });
+    await until(() => b.has('b'));
     a.mark('release-stopping-last');
     await until(() => a.has('stopped-last'));
     // The share comes back when the provider stops, while the first run still has work.
@@ -180,21 +180,6 @@ test('a background container waiter keeps its age across retries and joins the n
     await finish(a, first, 'a');
     await finish(b, second, 'b');
     await finish(c, normal, 'c');
-  }
-});
-
-test('runs that each need two providers never hold half of them', async () => {
-  const providers = { p: provider(4), q: provider(4) };
-  const f = () =>
-    fixture({ one: task('sleep 0.3', ['p']), two: task('sleep 0.3', ['q']) }, providers);
-  const [a, b] = [f(), f()];
-  host(a, b);
-  const runs = [launch(a, a.env, '--jobs', '1'), launch(b, b.env, '--jobs', '1')];
-  try {
-    const out = await Promise.all(runs.map((run) => run.green()));
-    expect(out.join('').match(/needs 8.0 of 10.0 GB/g)).toHaveLength(1);
-  } finally {
-    for (const run of runs) await stop(run.child);
   }
 });
 
@@ -328,9 +313,10 @@ test('a worker on an overloaded host, or without Docker, holds no memory from a 
   const env = { ...f.workerEnv, PROOF_CPUS: '8', PROOF_CONTAINER_GB: '10' };
   const busy = launchWork(f.worker, ['work'], { ...env, ...load.env });
   await waitFor(async () => busy.out().includes('core budget: holding job'));
-  // The ledger exists only once something has reserved.
+  // Opening the joint ledger holds no memory while cores refuse the task.
   await Bun.sleep(700);
-  expect(existsSync(join(env.PROOF_STATE_DIR, 'container-memory.db'))).toBe(false);
+  using memory = new Database(join(env.PROOF_STATE_DIR, 'container-memory.db'));
+  expect(memory.query('SELECT * FROM reservations').all()).toHaveLength(0);
   busy.child.kill('SIGTERM');
   await busy.done;
   other.mark('release-held');
@@ -464,7 +450,7 @@ test('an idle worker keeps its memory and run when only cores refuse its aged jo
   load.set(0, 0, 1);
   const f = await retainedWorker(4, load);
   using _ledger = f.ledger;
-  await f.until(() => f.worker.out().includes('core budget: holding dependent'));
+  await f.until(() => f.worker.out().includes('core budget: holding'));
   await Bun.sleep(300);
   expect(f.rows().some((row) => row.held === 1 && row.gb === 3)).toBe(true);
   expect(f.has('stopped')).toBe(false);

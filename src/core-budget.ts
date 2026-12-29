@@ -2,6 +2,7 @@ import { Database, SQLiteError } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { statePath } from './config';
+import type { ContainerClaim } from './container-memory';
 import type { Provider, Task } from './declarations';
 import { cpuWindowMs, idleShare, overload } from './host-load';
 import {
@@ -245,15 +246,16 @@ export class CoreBudget {
     id: string,
     jobClass?: RunPriority,
     minimum = 0,
-    intent: { worker?: boolean; solo?: boolean } = {},
+    intent: { worker?: boolean; solo?: boolean; container?: ContainerClaim } = {},
   ) {
-    const priority = jobClass ?? this.priority;
+    let priority = jobClass ?? this.priority;
     if (this.owns(id)) return true;
     // One look a pass: each look takes the write lock the solo run itself needs.
     if (intent.worker && this.soloSeen) return false;
     const price = Math.max(this.prices.get(id) ?? 1, minimum);
     const known = this.refusal.get(priority);
     if (
+      !intent.container &&
       priority !== 'immediate' &&
       known &&
       (!known.usage || known.earlier || !fits(known.usage, price, this.memoryOf(id)))
@@ -263,11 +265,19 @@ export class CoreBudget {
       const measuredBusy = this.busyCores();
       const acquire = () => {
         if (intent.worker && this.soloElsewhere()) return undefined;
+        const turn = intent.container?.turn(this.db);
+        if (turn && !turn.admitted) {
+          this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
+          this.db.query('DELETE FROM background_waiters WHERE run = ?').run(this.run);
+          return { admitted: false, earlier: 0, container: true };
+        }
+        priority = turn?.priority ?? priority;
         if (priority === 'immediate') this.insertClaim(id, price);
         const reading =
           priority === 'immediate'
             ? { admitted: true, earlier: 0 }
-            : this.reserve(id, price, measuredBusy, priority, jobClass !== undefined);
+            : this.reserve(id, price, measuredBusy, priority, jobClass !== undefined, turn?.front);
+        if (reading.admitted) intent.container?.hold(this.db);
         if (reading.admitted && intent.solo && !this.alone)
           this.db.query('INSERT INTO solos (run, owner) VALUES (?, ?)').run(this.run, process.pid);
         return reading;
@@ -282,11 +292,13 @@ export class CoreBudget {
         }
         return false;
       }
+      if ('container' in reading) return false;
       if (!reading.admitted) return this.refuse(id, price, reading, priority);
     } catch (error) {
       if (!busy(error)) throw error;
       return this.refuse(id, price, { earlier: 0 }, priority);
     }
+    intent.container?.acquired();
     if (intent.solo) this.alone = true;
     const since = this.waitingSince.get(id);
     if (since !== undefined) {
@@ -317,6 +329,7 @@ export class CoreBudget {
     measuredBusy: number | undefined,
     priority: RunPriority,
     posted: boolean,
+    front = false,
   ) {
     const now = Date.now();
     const usage = { ...this.liveUsage(), measuredBusy };
@@ -349,6 +362,21 @@ export class CoreBudget {
         live.push(mine);
         background = false;
       }
+    }
+    if (front) {
+      const table = background ? 'background_waiters' : 'waiters';
+      this.db.query(`DELETE FROM ${table} WHERE run = ?`).run(this.run);
+      this.db
+        .query(
+          `INSERT INTO ${table} (sequence, run, owner, requested${background ? ', asked' : ''}) SELECT COALESCE(MIN(sequence), 0) - 1, ?, ?, ?${background ? ', ?' : ''} FROM ${table}`,
+        )
+        .run(...(background ? [this.run, process.pid, now, now] : [this.run, process.pid, now]));
+      const line = background ? waiting : live;
+      const own = line.findIndex((row) => row.run === this.run);
+      if (own >= 0) line.splice(own, 1);
+      if (background)
+        waiting.unshift({ run: this.run, owner: process.pid, requested: now, asked: now });
+      else live.unshift({ run: this.run, owner: process.pid, requested: now });
     }
     const position = live.findIndex((waiter) => waiter.run === this.run);
     const backgroundPosition = waiting.findIndex((row) => row.run === this.run);

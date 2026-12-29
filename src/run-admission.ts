@@ -23,6 +23,7 @@ export interface ClaimSource {
     reconsider: boolean,
   ) => Promise<{ open: string[]; yielded: boolean } | { unavailable: string }>;
   priority?: (id: string) => RunPriority;
+  readyAt?: (id: string) => number;
   draining?: () => boolean;
   posted?: (id: string) => boolean;
   claim(
@@ -85,6 +86,7 @@ export async function dispatch({
   failed: () => boolean;
 }) {
   const { active, jobs, notify } = admissions;
+  const readyAt = Date.now();
   const startRoom = (id: string, { slot, exhausted }: ReturnType<Lanes['allocate']>) => {
     if (exhausted) return 0;
     const needs = view().tasks.get(id)?.needs ?? [];
@@ -188,6 +190,42 @@ export async function dispatch({
           }
         }
       }
+      if (containers.pressure().length && !processes.cancelled) {
+        const keep = (name: string, slot?: number) => {
+          if (view().providers.get(name)?.containerGb === undefined || containers.used(name, slot))
+            return true;
+          const pressure = containers.pressure();
+          return (
+            !pressure.length ||
+            pending.some(
+              ({ id, lane }) =>
+                preview.get(id)?.startsWith('RUN ') &&
+                lane !== 'solo' &&
+                ![...active.values()].some((entry) => entry.lane === 'solo') &&
+                (lane === undefined || !lanes.exhausted(lane)) &&
+                view().tasks.get(id)?.needs?.includes(name) &&
+                (providers.lane(name) === undefined || lane === providers.lane(name)) &&
+                containers.protects(
+                  id,
+                  slot,
+                  pressure,
+                  source?.readyAt?.(id) ?? readyAt,
+                  source?.priority?.(id),
+                ),
+            )
+          );
+        };
+        if (providers.canStop(keep)) {
+          const stopping = providers
+            .stopExcept(keep)
+            .catch(fail)
+            .finally(() => {
+              starts.delete(stopping);
+              notify();
+            });
+          starts.add(stopping);
+        }
+      }
       const overloaded = budget.overloaded();
       while (
         pending.length &&
@@ -224,6 +262,11 @@ export async function dispatch({
         let dispatched = false;
         try {
           if (allocation.exhausted && entry.lane && !lanes.exhausted(entry.lane)) {
+            excluded.add(entry.id);
+            continue;
+          }
+          if (needs.some((name) => providers.stopping(name, allocation.slot))) {
+            gated = true;
             excluded.add(entry.id);
             continue;
           }
@@ -271,31 +314,22 @@ export async function dispatch({
             continue;
           }
           if (!proven && !processes.cancelled) {
-            const room = budget.claim(entry.id, source?.priority?.(entry.id), minimum, {
-              worker: source?.worker,
-              solo: entry.lane === 'solo',
-            });
-            const memoryRefused =
-              room &&
-              !containers.admit(
-                entry.id,
-                {
-                  waiting: pending
-                    .map(({ id }) => id)
-                    .filter((id) => preview.get(id)?.startsWith('RUN ')),
-                  active: [...active.values()].map(({ id }) => id),
-                },
-                source?.priority?.(entry.id),
-                exclusive === entry.id,
-              );
-            if (!room || memoryRefused) {
+            const container = containers.request(
+              entry.id,
+              allocation.slot,
+              source?.priority?.(entry.id),
+              exclusive === entry.id,
+            );
+            if (
+              container === false ||
+              !budget.claim(entry.id, source?.priority?.(entry.id), minimum, {
+                worker: source?.worker,
+                solo: entry.lane === 'solo',
+                container,
+              })
+            ) {
               gated = true;
               excluded.add(entry.id);
-              // Memory kept for jobs that cannot start would hold up the run they wait for.
-              if (source?.worker && !active.size && containers.holding && memoryRefused) {
-                for (const { id } of pending.splice(0)) dropped(id);
-                break;
-              }
               continue;
             }
           }
@@ -322,7 +356,6 @@ export async function dispatch({
           }
           pending.splice(next, 1);
           zero.delete(entry.id);
-          if (!proven) containers.started(entry.id);
           if (
             !proven &&
             !processes.cancelled &&
@@ -352,6 +385,7 @@ export async function dispatch({
         } finally {
           if (!dispatched) {
             budget.release(entry.id);
+            containers.release(entry.id);
             if (!active.size) budget.releaseSolo();
           }
           if (!dispatched && !zero.has(entry.id)) lanes.release(entry.lane, allocation.slot);
@@ -366,7 +400,7 @@ export async function dispatch({
     // polls; a timer left pending would also keep a finished run alive until it fired.
     let poll: ReturnType<typeof setTimeout> | undefined;
     const polled =
-      gated || held || failed() || source?.observe
+      gated || held || active.size || starts.size || failed() || source?.observe
         ? new Promise<void>((wake) => {
             poll = setTimeout(wake, 100);
           })

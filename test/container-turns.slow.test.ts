@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 import type { Provider } from '../src/declarations';
 import { command, launch, share } from './support/budget';
-import { fixture, stop, task, until } from './support/jobs';
+import { fixture, stop, task, until, wait } from './support/jobs';
 
 const provider = (gb: number) => ({ start: 'true', stop: 'true', 'container-gb': gb }) as Provider;
 type Fixture = ReturnType<typeof fixture>;
@@ -75,6 +75,57 @@ test('opposite provider orders stop caches so both runs finish under the limit',
       f.mark('release-one');
       f.mark('release-two');
     }
+    await stop(first.child);
+    if (second) await stop(second.child);
+  }
+});
+
+test('a normal waiter evicts a background cache after its user and stop end', async () => {
+  const tasks = Object.fromEntries(
+    Array.from({ length: 20 }, (_, i) => [
+      `t${i}`,
+      task(`touch scratch/t${i}; ${wait(i === 0 ? 'release-first' : 'release-rest')}`, [
+        'p',
+        'free',
+      ]),
+    ]),
+  );
+  const a = fixture(tasks, {
+    p: {
+      ...provider(6),
+      start: 'echo hit >> scratch/starts',
+      stop: `if [ ! -f scratch/stopped ]; then ${command('stopping')}; fi; touch scratch/stopped`,
+    },
+    free: { start: 'echo hit >> scratch/free-starts', stop: 'true' },
+  });
+  const b = fixture({ peer: task(command('peer'), ['p']) }, { p: provider(6) });
+  host(a, b);
+  const first = launch(a, a.env, '--jobs', '1', '--priority', 'background');
+  let second: ReturnType<typeof launch> | undefined;
+  try {
+    await until(() => a.has('t0'));
+    second = launch(b, b.env);
+    await until(() => Boolean(second?.text().includes('container memory:')));
+    a.mark('release-first');
+    await until(() => a.has('stopping'));
+    expect(b.has('peer')).toBe(false);
+    expect(a.has('t1')).toBe(false);
+    expect(held(a)).toContainEqual({ gb: 6 });
+    a.mark('release-stopping');
+    await until(() => b.has('peer'));
+    expect(a.has('t1')).toBe(false);
+    b.mark('release-peer');
+    await until(() => a.has('t1'));
+    expect(a.read('starts').trim().split('\n')).toHaveLength(2);
+    expect(a.read('free-starts').trim().split('\n')).toHaveLength(1);
+    a.mark('release-rest');
+    await first.green();
+    await second.green();
+  } finally {
+    a.mark('release-first');
+    a.mark('release-rest');
+    a.mark('release-stopping');
+    b.mark('release-peer');
     await stop(first.child);
     if (second) await stop(second.child);
   }

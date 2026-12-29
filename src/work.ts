@@ -136,11 +136,16 @@ export async function work(args: string[]) {
       named ||= dirty.length > 0;
       if (dirty.length) console.error(`work: ${dirty.join(', ')} changed in ${commit}; ${cause}`);
     };
+    const seen = new Map<string, number>();
+    const observe = <T extends { jobs: Job[] }>(listing: T) => {
+      for (const job of listing.jobs) if (!seen.has(job.id)) seen.set(job.id, Date.now());
+      return listing;
+    };
     let nextChoice: ReturnType<typeof chooseJobs> | undefined;
     while (!interrupted && !draining) {
       claims.check();
       if (!nextChoice) {
-        const listing = await jobs.list(project, process.platform, declined, kind);
+        const listing = observe(await jobs.list(project, process.platform, declined, kind));
         nextChoice = chooseJobs(
           listing.jobs,
           jobPriority(listing),
@@ -231,10 +236,15 @@ export async function work(args: string[]) {
         ),
         source: {
           worker: true,
+          readyAt: (id) => {
+            const job = byTask.get(id);
+            if (!job || !seen.has(job.id)) throw new Error(`missing arrival for '${id}'`);
+            return seen.get(job.id) as number;
+          },
           exclusive: () => runnable.find((job) => job.id === intent)?.task,
           refresh: async (ids, reconsider) => {
             try {
-              const listing = await jobs.list(project, process.platform, declined, kind);
+              const listing = observe(await jobs.list(project, process.platform, declined, kind));
               priority = jobPriority(listing);
               const open = listing.jobs;
               const live = new Map(open.map((job) => [job.id, job]));
