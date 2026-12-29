@@ -137,7 +137,7 @@ export async function prepareOffer(
     if (!task) throw new Error(`undeclared task '${job.task}'`);
     return !current.declaration && key(job.task, task, current.tree, current.dirty).key === job.key;
   }
-  const source: ClaimSource & { observe: () => Promise<Observation[]> } = {
+  const source = {
     observe: async () => {
       claims.check();
       if (store.offline) fallback('this run has switched to local proofs');
@@ -201,14 +201,13 @@ export async function prepareOffer(
           events.push({ id: job.task, state: 'remote' });
         } else {
           waiting.delete(job.task);
-          events.push({ id: job.task, state: target ? 'remote' : 'ready' });
+          events.push({ id: job.task, state: 'ready' });
         }
       }
       return events;
     },
     posted: (id) => !local && byTask.has(id),
     claim: async (id) => {
-      if (target) return { state: 'taken' };
       if (store.offline) fallback('this run has switched to local proofs');
       const candidate = byTask.get(id);
       if (local || !candidate) return { state: 'local' };
@@ -226,7 +225,7 @@ export async function prepareOffer(
       claims.startRenewal();
       return { state: 'claimed', rerunReason: job.rerun_reason ?? undefined };
     },
-  };
+  } satisfies ClaimSource;
   return {
     source,
     async wait() {
