@@ -16,7 +16,6 @@ import {
   statusUsage,
 } from './help';
 import { host } from './host';
-import { invalidate } from './invalidate';
 import { lint } from './lint';
 import { plan, renderDecision } from './plan';
 import { post } from './post';
@@ -43,7 +42,6 @@ const commands = [
   'why',
   'stats',
   'flakes',
-  'invalidate',
   'help',
 ];
 const helpFlag = (value: string | undefined) => value === '--help' || value === '-h';
@@ -77,8 +75,6 @@ if (command === '--version') {
         process.exitCode = await work(args);
       } else if (command === 'post') {
         process.exitCode = await post(args);
-      } else if (command === 'invalidate') {
-        console.log(await invalidate(args));
       } else if (command === 'flakes') {
         await flakes(args);
       } else if (command === 'stats') {

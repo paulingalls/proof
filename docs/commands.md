@@ -24,7 +24,6 @@ proof why <task>            current key parts and changes since the newest proof
 proof status --ref <ref> [--set <name>] [--json]  proof state at a committed ref
 proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]  run tasks and record each result
 proof record <task> --outcome green|red|incomplete [--seconds N]
-proof invalidate --task <t> [--key k | --all]  delete proofs with a manual audit
 proof flakes [--since Nd]    tasks ranked by ordinary contradictions
 proof lint                   check declarations against the staged tree
 proof check <cases.yaml>     run a requirement suite
@@ -278,8 +277,8 @@ provider starts are excluded. After refusal, time counts even while a cheaper ta
 the same run holds the job slot. Simultaneously held tasks each count their own wait;
 sums are task time, not elapsed time. Positive waiting appends `; held <n.n>s` immediately
 after cores in the result summary, or before diagnostics when cores are unavailable.
-The unrounded duration is stored as `held_seconds`; never held is 0. Older clients,
-manual `record` and invalidations leave it NULL. An unfinished refusal is unmeasured.
+The unrounded duration is stored as `held_seconds`; never held is 0. Older clients
+and manual `record` leave it NULL. An unfinished refusal is unmeasured.
 A verified strict-inputs flake assigns the duration only to its final result row;
 the first red row has NULL, so the one admission counts once.
 
@@ -1067,7 +1066,8 @@ an unknown set exits 2 as in `plan`. Removed or renamed tasks leave all figures.
 Each task's median uses every timed green result across keys, hosts and dates,
 including dirty results. An even sample averages its middle two values; untimed
 and non-green results do not price skips. Run counts include green, red and incomplete results,
-timed or untimed, in the current window; manual invalidation records are excluded.
+timed or untimed, in the current window; the `manual` rows that the removed `invalidate`
+command left in a store are excluded.
 
 Task rows also show `; cores <n.n>` when CPU history is available. This is the
 highest of each result's CPU seconds divided by its own wall seconds, over the last ten greens
@@ -1091,7 +1091,7 @@ cores, keys or savings.
 `stats --never-green` lists selected declared task ids with no green result under any key,
 one per line in declaration order, with no statistics trailer. Reds and incompletes do not
 count as green. Any green suffices, including an untimed or dirty result, an old key, or a
-result whose proof was invalidated. The inventory is all-time; offline it reflects only this
+result whose proof was deleted. The inventory is all-time; offline it reflects only this
 machine's local history. It accepts `--set` and `--json` in either order. Combining it with
 `--since` or `--by`, or repeating it, exits 2 with usage. Empty text output has no lines;
 empty JSON is `[]`.
@@ -1243,30 +1243,8 @@ proof flakes
 proof flakes --since 7d
 ```
 
-`proof invalidate --task <t> [--key k | --all]` deletes the task's proof for its key at
-committed HEAD by default. Checkout dirt does not change that key. An undeclared task
-or undecidable HEAD key exits 2. Explicit `--key` deletes only that key; `--all` enumerates
-the task's existing keys independently in each backend. Both explicit forms support
-removed tasks and bypass input evaluation, but still require a committed project declaration.
-They do not exclude future concurrent proof publications.
-
-```sh
-proof invalidate --task b
-proof invalidate --task b --key "$key"
-proof invalidate --task b --all
-```
-
-Here `$key` is the stored proof key to clear. Local-only output is `deleted N proof(s)`;
-a configured store reports local and shared counts separately. No proof prints `deleted 0`
-and exits 0. A deletion inserts an untimed `manual` result and a `manual` contradiction in
-the same per-key transaction. A later clean green restores PROVEN without a contest.
-Missing task or values, duplicate or unknown flags, and `--key` with `--all` exit 2.
-
-An unreachable shared store leaves the local deletion committed but exits 2 with
-`shared proof may survive`; a green exit confirms both backends completed. There is no
-manual veto or replay on reconnect. Another clone learns the deletion when planning online;
-a locally retained proof then runs offline with `contested: red at <commit>`, using the
-existing contest representation for the manual deletion. See [store operations](store.md).
+There is no command that deletes a proof. To run a proven task again use
+`proof run --fresh --tasks <t>`: its green replaces the proof and its red deletes it.
 
 
 ## Generated declarations
@@ -1312,7 +1290,7 @@ extra mapping members and unmatched globs are declaration errors naming the task
 its empty output-directory role; for requesting tasks it holds only their selected output files.
 
 All declaration readers use generation: `plan`, `run`, `why`, `lint`, `check`, `doctor`, `stats`,
-`record`, `flakes`, `invalidate`, and `status --ref`. These commands can execute repository code.
+`record`, `flakes`, and `status --ref`. These commands can execute repository code.
 `lint` and `run --staged` use the index's bytes even when unstaged edits differ. `status --ref` and
 `check` run the chosen ref's generator on its bytes in a temporary sandbox without checking it out.
 No ignored declaration output is read from the checkout.

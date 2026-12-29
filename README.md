@@ -760,7 +760,7 @@ proof help run
 Both print the same usage and description; `proof run -h` also works. Every command supports
 these help forms.
 
-`plan`, `run`, `why`, `status`, `record`, `invalidate`, `flakes`, `stats`, `check`, `lint`,
+`plan`, `run`, `why`, `status`, `record`, `flakes`, `stats`, `check`, `lint`,
 `doctor`, `post`, `work`, `host` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
 
 `proof post` asks a worker to run unproven tasks declaring `platforms`. The field accepts a
@@ -1142,8 +1142,7 @@ suite. The shape, using Docker and [Tailscale](https://tailscale.com):
 
 If the store is unreachable, proof-reading and execution commands say so and use that machine's own proofs;
 `post` and `work` refuse instead of falling back. Results recorded
-meanwhile aren't uploaded later. `invalidate` deletes locally but exits 2 if shared deletion cannot
-be confirmed, warning that the shared proof may survive. The store holds proof metadata
+meanwhile aren't uploaded later. The store holds proof metadata
 (task, key, outcome, host, timings, dimension hashes, declared dimension values), plus the
 encrypted failed posted-job tails described above. Readable logs and general command output
 never enter the stores. Losing the store costs re-runs and any pending job requests.

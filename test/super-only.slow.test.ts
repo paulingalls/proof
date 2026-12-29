@@ -95,7 +95,6 @@ test('super-only validates before selection in every declaration reader', () => 
       'doctor',
       'stats',
       'flakes',
-      'invalidate --task control',
       'check .git/cases.yaml',
     ]) {
       const result = raw(command.split(' '));

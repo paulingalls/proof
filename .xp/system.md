@@ -15,8 +15,8 @@ immediate`: that class is for a commit's own checks, and a held run waits or is 
 or fixing a card, push the branch after each commit and run slow tasks with `--offer --jobs 4`: an
 unpushed commit can only run on the host that made it.
 
-**Surfaces & acceptance**: CLI only (`proof plan|run|why|status|record|invalidate|
-flakes|stats|check|lint|doctor`, `plan --json`). Acceptance spawns the CLI as a
+**Surfaces & acceptance**: CLI only (`proof plan|run|why|status|record|flakes|stats|check|
+lint|doctor`, `plan --json`). Acceptance spawns the CLI as a
 subprocess against a synthetic git repo built in a temp directory and asserts on
 exit code, stdout and stderr. Store-backed acceptance uses `test/support/postgres.ts`,
 which starts and removes its own labelled container; those tests are `*.slow.test.ts`.

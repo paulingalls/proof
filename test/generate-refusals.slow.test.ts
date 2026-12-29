@@ -71,7 +71,6 @@ test('every declaration reader fails on a broken generator despite warm cache an
     ['stats'],
     ['record', 'gate', '--outcome', 'green'],
     ['flakes'],
-    ['invalidate', '--task', 'gate', '--all'],
   ];
   for (const args of commands) failed(r.cli(args, env), 'exited 17');
   r.commit({ 'generator.sh': 'cp data "$PROOF_DECLARATIONS/tasks.yaml"' });

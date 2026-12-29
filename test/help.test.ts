@@ -34,7 +34,6 @@ const usages: Record<string, string> = {
   stats:
     'usage: proof stats [--never-green | [--since Nd] [--by <dimension>]] [--set <name>] [--json]',
   flakes: 'usage: proof flakes [--since Nd]',
-  invalidate: 'usage: proof invalidate --task <t> [--key k | --all]',
   help: 'usage: proof help [<command>]',
 };
 

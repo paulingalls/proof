@@ -1,7 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { flakesUsage } from './flakes';
 import { hostUsage } from './host';
-import { invalidateUsage } from './invalidate';
 import { postUsage } from './post';
 import { recordUsage } from './record';
 import { runUsage } from './run';
@@ -46,7 +45,6 @@ const commands: Record<string, [string, string]> = {
     'Run selected tasks with machine parallelism by default; --jobs 1 streams live. A shared core budget uses PROOF_CPUS capacity, including --jobs 1. --priority immediate|normal|background selects local admission; --staged defaults to immediate, other calls to normal. Immediate tasks start without budget holds and retain counted claims and container reservations; the first line names immediate. Background waits behind normal work for cores and unheld container reservations; after ten minutes it joins the end of the normal line. Running tasks and held reservations continue. --fresh does not change priority. Immediate rejects --offer; post and offer accept normal or background and store it with each job. --strict-inputs audits undeclared reads. --offer shares platform tasks with workers and waits for claimed tasks while running here. Unchanged reds are REFUSED; --rerun-red <reason> overrides, and --fresh is exempt. Offering posts only keyed RUN tasks declaring platforms; keyless tasks explain why they run here. Dirty tracked/untracked files, HEAD on no remote-tracking branch, missing/excluded shared storage or unreachable storage explain a plain-run fallback. Mid-run store loss runs outstanding work here and names claims left to lease expiry. Claimed jobs name their host, count green/red/incomplete, and print private red tails; released/expired jobs return to local admission. --offer rejects --staged and --strict-inputs (exit 2).',
   ],
   record: [recordUsage, 'Record an externally obtained task result.'],
-  invalidate: [invalidateUsage, 'Delete proofs with a manual audit record.'],
   flakes: [flakesUsage, 'Report tasks ranked by contradictions.'],
   stats: [
     statsUsage,

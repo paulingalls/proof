@@ -90,7 +90,6 @@ test('unkeyed declarations validate all files and representatives before task se
       'doctor',
       'stats',
       'flakes',
-      'invalidate --task control',
       'check .git/cases.yaml',
     ]) {
       const result = raw(command.split(' '));

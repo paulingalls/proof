@@ -33,7 +33,7 @@ test('dimension declarations validate every reader and included, unselected task
   f.repo.commit({ 'proof.d/tasks.yaml': JSON.stringify({ tasks: { native: task(['missing']) } }) });
   f.repo.write('.git/cases.yaml', '[{"name":"same","from":"HEAD","to":"HEAD","expect":[]}]');
   const commands = `plan;run --tasks plain;record plain --outcome green;why plain;
-status --ref HEAD;lint;doctor;check .git/cases.yaml;stats;flakes;invalidate --task plain`;
+status --ref HEAD;lint;doctor;check .git/cases.yaml;stats;flakes`;
   for (const command of commands.split(';'))
     expect(f.cli(command.trim().split(' '), 2)).toContain("unknown dimension 'missing'");
   for (const source of [

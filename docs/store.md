@@ -54,22 +54,8 @@ any confirmed local deletion, without claiming shared deletion. An offline fresh
 veto survives deletion and blocks a still-green remote after reconnect until a clean local
 green or confirmed red share clears it.
 
-`invalidate` also writes local first, then shared. Each proof deletion, its untimed
-`manual` result (`dirty = 0`) and its `manual` contradiction (`deleted_proof = 1`)
-commit together under the existing per-key lock. The contradiction references the
-removed proof's green result and the new manual result; schema version remains 2.
-An absent proof writes no history. Counts distinguish confirmed local and shared deletions.
-If the configured store is unreachable, the local deletion remains committed and the
-command exits 2 saying `shared proof may survive`, even if no local proof existed.
-A lost connection during commit receives no special handling. Authentication, schema
-and query failures remain loud errors.
-
-Manual deletion creates no unshared-red veto and is never replayed. On reconnect a
-surviving shared proof can therefore be PROVEN again. A second clone must observe the
-deletion online before its replica stops serving its old proof offline. That observation
-uses the existing result-bound contest marker, rendered as `contested: red at <commit>`;
-a later clean local green replaces it. Offline clones cannot learn unseen deletions.
-`flakes` excludes manual history; `stats` excludes manual result rows from run counts.
+A store may hold `manual` results and `manual` contradictions (`deleted_proof = 1`) written
+by the removed `invalidate` command. `stats` and `flakes` leave them out.
 
 Local result sharing queues, replays and uploads nothing on reconnect. Local proofs are never
 copied to Postgres retroactively. A missed share costs another run. Without a
@@ -97,7 +83,7 @@ Executed attempts store nullable `results.cpu_seconds DOUBLE PRECISION` alongsid
 `seconds` in both Postgres and the local replica. Units are CPU seconds for the command and
 its waited descendants; providers and Docker workloads outside that process tree are excluded.
 Both measurements belong to the same attempt, including strict-input retries and verified
-flakes' separate red and green rows. Manual `proof record` and invalidation rows have no CPU
+flakes' separate red and green rows. Manual `proof record` rows have no CPU
 figure. Opening a store adds the nullable column in place under the schema transaction/lock;
 schema version stays 2. Existing rows remain NULL, and older clients can still insert by named
 columns without supplying CPU. No history is backfilled.
@@ -112,7 +98,7 @@ over reacquisitions after provider waits. Jobs and lanes before the first refusa
 provider starts are excluded. Time after refusal still counts while a cheaper task in
 the same run holds the job slot. Overlapping tasks each count their wait, so sums are
 task time, not elapsed time. Never held is 0; NULL means unmeasured (older clients,
-manual `proof record`, invalidations or a refusal still open when recording).
+manual `proof record` or a refusal still open when recording).
 A verified strict-inputs flake stores NULL on its first row and the duration only on
 its final row, counting one admission once. Held time never affects `seconds`, prices,
 cores, keys or savings. Any command from 0.51.0 that opens a store adds the column in
@@ -308,8 +294,7 @@ store not used: project '<name>' is not listed in <file>; using this machine's p
 
 `doctor` instead prints that diagnostic on its `Store:` line, with empty stderr,
 and checks SQLite: healthy SQLite and dimensions exit 0; failed dimensions exit 1.
-Unlisted `invalidate` deletes only local proofs and can succeed; it does not
-attempt shared invalidation. The file URL must still be valid even for an unlisted project.
+The file URL must still be valid even for an unlisted project.
 
 Older clients read only the URL and ignore the list. All worktrees declaring a
 listed project name remain eligible; omit that name to keep all of them local.

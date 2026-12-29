@@ -4,6 +4,9 @@
 
 - A `proof.yaml` that still declares `carry` on a task is now refused as an unknown field, naming
   the task and the field; 0.72.0 accepted and ignored it. Take the field out.
+- `proof invalidate` is gone and is refused as an unknown command. To run a proven task again use
+  `proof run --fresh --tasks <t>`: its green replaces the proof and its red deletes it. The
+  `manual` rows it left in a store stay out of `stats` and `flakes`.
 
 ## 0.73.1
 
