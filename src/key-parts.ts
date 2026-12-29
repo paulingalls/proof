@@ -124,14 +124,11 @@ export function keyParts(task: Task, tree: RefTree, historical = false) {
   }
   const declaration = { run: task.run, ...(task.links?.length ? { links: task.links } : {}) };
   const env: [string, string][] = [];
-  const dimensionValues: [string, string][] = [];
   if (!historical) {
     for (const [name, command] of task.dimensions ?? []) {
       const resolved = dimension(name, command);
-      if (resolved.value !== undefined) {
-        env.push([`dimension:${name}`, hash(resolved.value)]);
-        dimensionValues.push([name, resolved.value]);
-      } else reasons.push(resolved.reason);
+      if (resolved.value !== undefined) env.push([`dimension:${name}`, hash(resolved.value)]);
+      else reasons.push(resolved.reason);
     }
     env.sort(([a], [b]) => compare(a, b));
   }
@@ -152,7 +149,6 @@ export function keyParts(task: Task, tree: RefTree, historical = false) {
       .filter(([path]) => !task.unkeyed?.has(path))
       .sort(([ap, , am], [bp, , bm]) => compare(ap, bp) || compare(am, bm)),
     env,
-    dimensionValues,
     reasons: [...new Set(reasons)],
   };
 }

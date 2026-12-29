@@ -6,7 +6,7 @@ import { maestro } from './maestro';
 import { reclaim } from './memory';
 
 type Key =
-  | { key: string; env: [string, string][]; dimensionValues: [string, string][]; reason?: never }
+  | { key: string; env: [string, string][]; reason?: never }
   | { key?: never; reason: string };
 
 const inventories = new WeakMap<RefTree, string[]>();
@@ -216,11 +216,7 @@ export function key(id: string, task: Task, tree: RefTree, dirty: string[] = [])
   }
   const parts = keyParts(task, tree);
   if (parts.reasons.length) return { reason: parts.reasons[0] as string };
-  return {
-    key: serializeKey(id, parts, parts.env),
-    env: parts.env,
-    dimensionValues: parts.dimensionValues,
-  };
+  return { key: serializeKey(id, parts, parts.env), env: parts.env };
 }
 
 function serializeKey(
