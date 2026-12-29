@@ -12,6 +12,8 @@
   the task's cores.
 - A provider's start is killed after 45 minutes, and its stop after five. `start-timeout: <seconds>`
   on the provider changes the start's limit. Time a start spends waiting inside its command counts.
+- A start that no task here needs any more, because another host took the job, is ended at once and
+  its provider stopped. Before, its stop could run first and leave behind what the start then took.
 - A task's `timeout` and `max-gb` still apply after the run is interrupted.
 - On Linux, declared containers are now reserved in the container ledger, as on a Mac, within three
   eighths of the host's memory (6 GB on 16). `PROOF_CONTAINER_GB` still overrides it. A task's own

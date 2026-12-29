@@ -18,6 +18,7 @@ const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export type ProviderEnvironment = {
   env: NodeJS.ProcessEnv;
   accept: () => string | undefined;
+  abandoned?: AbortSignal;
 };
 
 type StartResult = LogResult & { ready: boolean; code: number; problem?: string };
@@ -32,6 +33,7 @@ type Attempt = {
   failure?: LogResult & { code?: number; problem?: string };
   stopped: boolean;
   record?: string;
+  abandon: AbortController;
   starting: Promise<boolean>;
   stopping?: Promise<void>;
 };
@@ -99,6 +101,7 @@ export class Providers {
       ready: false,
       settled: false,
       stopped: false,
+      abandon: new AbortController(),
       starting: Promise.resolve(false),
     };
     this.attempts.set(name, instances);
@@ -130,10 +133,12 @@ export class Providers {
       const result = await this.execute(attempt.declaration.start, false, name, limit, {
         env: { ...providerProcessEnv(process.pid, attempt.slot), [CHANNEL]: path },
         accept: () => this.accept(attempt.name, attempt, path),
+        abandoned: attempt.abandon.signal,
       });
       attempt.ready = result.ready;
-      if (!result.ready) attempt.failure = result;
-      else if (result.error) this.report(`provider '${name}' start ready${logSuffix(result)}`);
+      if (!result.ready) {
+        if (!attempt.abandon.signal.aborted) attempt.failure = result;
+      } else if (result.error) this.report(`provider '${name}' start ready${logSuffix(result)}`);
       return result.ready;
     } finally {
       attempt.settled = true;
@@ -256,7 +261,10 @@ export class Providers {
   }
 
   private async stop(attempt: Attempt) {
-    // The start's caller reports rejection; cleanup must still cover any late acquisition.
+    // A start may be waiting hours for a turn nobody needs now. A settled one may have left the
+    // provider running in its group, which is the stop command's to end.
+    if (!attempt.settled) attempt.abandon.abort();
+    // Its caller reports a rejection; the stop must still cover whatever it had acquired.
     await attempt.starting.catch(() => {});
     if (!attempt.declaration.stop) return;
     const name = this.display(attempt);

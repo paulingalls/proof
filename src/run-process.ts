@@ -86,8 +86,10 @@ export class RunProcesses {
     identity?: LogIdentity,
     timeout?: number,
     maxGb?: number,
+    abandoned?: AbortSignal,
   ) {
-    if (this.cancelled && !stopping) return { code: 1, signal: 'SIGKILL' as const };
+    if ((this.cancelled && !stopping) || abandoned?.aborted)
+      return { code: 1, signal: 'SIGKILL' as const };
     assertProcessTablePlatform();
     const capture = identity ? new Capture(identity) : undefined;
     const marker = identity?.kind === 'tasks' ? crypto.randomUUID() : undefined;
@@ -106,6 +108,7 @@ export class RunProcesses {
       });
       if (identity?.kind === 'tasks') this.taskSpawned?.(identity.task, child.pid);
       const pid = child.pid;
+      abandoned?.addEventListener('abort', () => signalGroup(pid, 'SIGKILL'));
       const killBudget = (reason: 'timeout' | 'memory') => {
         if (budgetKilled) return;
         budgetKilled = reason;
@@ -131,7 +134,11 @@ export class RunProcesses {
       const peak = finishMemory ? Math.max(finishMemory(), usage?.maxRSS ?? 0) : undefined;
       finishMemory = undefined;
       // A shell may exit before its foreground child has finished handling the signal.
-      if (budgetKilled || (this.cancelled && (!stopping || this.hangupAt !== undefined)))
+      if (
+        budgetKilled ||
+        abandoned?.aborted ||
+        (this.cancelled && (!stopping || this.hangupAt !== undefined))
+      )
         while (groupAlive(child.pid)) await Bun.sleep(10);
       if (marker) {
         const count = killMarkedProcesses(marker);

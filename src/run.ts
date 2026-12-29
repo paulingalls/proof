@@ -124,6 +124,8 @@ export async function executeRun({
               live: jobs === 1,
             },
         limit,
+        undefined,
+        environment?.abandoned,
       );
       const end = new Date();
       if (!stopping) {

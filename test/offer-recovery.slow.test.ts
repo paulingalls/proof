@@ -12,7 +12,7 @@ afterAll(async () => {
   await postgres?.close();
 });
 
-test('remote takeover cleans up a zero start that acquires after its task leaves', async () => {
+test('remote takeover ends a zero start still waiting and then stops its provider', async () => {
   const control = directory();
   const f = await setup(
     postgres,
@@ -36,12 +36,12 @@ test('remote takeover cleans up a zero start that acquires after its task leaves
       async () => existsSync(join(control, 'task')) && offered.out().includes('waiting for job'),
     );
     const pid = readFileSync(join(control, 'local-pid'), 'utf8').trim();
-    writeFileSync(join(control, 'release-start'), '');
-    await waitFor(async () => offered.out().includes("provider 'p' start ready"));
+    // Never released: a start nobody needs must not hold the run until its turn comes.
+    await waitFor(async () => existsSync(join(control, `stopped-${pid}`)));
+    expect(offered.out()).toContain("provider 'p' start incomplete");
     writeFileSync(join(control, 'release-task'), '');
     expect((await worker.done).code, worker.out() + worker.err()).toBe(0);
     expect((await offered.done).code, offered.out() + offered.err()).toBe(0);
-    expect(existsSync(join(control, `stopped-${pid}`))).toBe(true);
     expect(existsSync(join(control, `acquired-${pid}`)), offered.out()).toBe(false);
   } finally {
     for (const name of ['start', 'task']) writeFileSync(join(control, `release-${name}`), '');

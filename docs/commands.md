@@ -578,7 +578,8 @@ numbers, including fractions, are accepted. Invalid values refuse the declaratio
 provider. Changing it preserves task keys unless selected declaration bytes change.
 At expiry, proof kills and drains the whole process group, then runs the stop command.
 Dependents record incomplete; their lines name the provider and limit. The failed-start block
-retains the same limit and log. Every stop has a 300-second (five-minute) limit, both live and
+retains the same limit and log. A start still running when no task here needs it any more, because
+another host took the job, is killed the same way and is no failure. Every stop has a 300-second (five-minute) limit, both live and
 recovered. Expiry kills and drains its group and reports stop failed. Live failure ends the run
 with exit 1, preserving task proofs and removing the record; recovery failure retains its
 record for the next entry and continues this run's tasks without retrying within this entry.
