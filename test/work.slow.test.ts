@@ -5,6 +5,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { exited, output, Postgres, waitFor, watchOutput } from './support/postgres';
 import type { Repo } from './support/repo';
+import { waitFile } from './support/wait-file';
 import { clone, directory, gated, setup, task } from './support/work';
 
 const postgres = new Postgres(true);
@@ -164,7 +165,7 @@ test('two workers claim one job exactly once', async () => {
   const control = directory();
   const f = await setup(postgres, {
     a: task(
-      `echo run >> '${control}/runs'; touch '${control}/ready'; while [ ! -f '${control}/release' ]; do sleep 0.05; done`,
+      `echo run >> '${control}/runs'; touch '${control}/ready'; ${waitFile(control, 'release', 0.05)}`,
     ),
   });
   expect(f.post().code).toBe(0);

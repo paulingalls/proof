@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Postgres, waitFor } from './support/postgres';
+import { waitFile } from './support/wait-file';
 import { directory, gated, launch, setup, task } from './support/work';
 
 let postgres: Postgres;
@@ -283,7 +284,7 @@ for (const lane of [false, true]) {
         ...(lane ? { lanes: { x: 2 } } : {}),
         providers: {
           p: {
-            start: `echo start >> '${control}/provider'; while [ ! -f '${control}/ready' ]; do sleep 0.05; done`,
+            start: `echo start >> '${control}/provider'; ${waitFile(control, 'ready', 0.05)}`,
             stop: `echo stop >> '${control}/provider'`,
           },
         },
