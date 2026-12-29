@@ -9,6 +9,10 @@ export type Proof = {
   red_host: string | null;
 };
 
+/** Where a red ran: its host, then the platform when the result recorded one. */
+export const redHost = (red: string) =>
+  `${red}.host || COALESCE(' (' || ${red}.platform || ')', '')`;
+
 export async function lookup(
   project: string,
   task: string,
@@ -20,7 +24,7 @@ export async function lookup(
     `
       SELECT p.result_id, r."commit", r.host, r.finished_at,
         ${local ? 'COALESCE(red."commit", o.red_commit)' : 'red."commit"'} AS red_commit,
-        ${local ? 'COALESCE(red.host, o.red_host)' : 'red.host'} AS red_host
+        ${local ? `COALESCE(${redHost('red')}, o.red_host)` : redHost('red')} AS red_host
       FROM proofs p JOIN results r
       ON r.id = p.result_id AND r.project = p.project AND r.task = p.task
       LEFT JOIN contradictions c ON c.project = p.project AND c.task = p.task AND c.key = p.key
@@ -50,7 +54,7 @@ export async function newestResult(
     host: string;
     finished_at: string;
   }>(
-    `SELECT outcome, "commit", host, finished_at FROM results
+    `SELECT outcome, "commit", ${redHost('results')} AS host, finished_at FROM results
     WHERE project = ? AND task = ? AND key = ? AND dirty = 0 AND outcome IN ('green', 'red')
       AND (platform IS NULL OR platform IN (${platforms.map(() => '?').join(', ')}))
     ORDER BY finished_at DESC, id DESC LIMIT 1`,

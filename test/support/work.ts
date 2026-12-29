@@ -68,8 +68,30 @@ export async function setup(
 export const gated = (control: string, id: string, release = id) =>
   `echo hit >> '${control}/${id}'; while [ ! -f '${control}/release-${release}' ]; do sleep 0.05; done`;
 
-export function launch(repo: Repo, args: string[], env: Record<string, string | undefined>) {
-  const child = repo.spawnCli(args, env);
+export function launch(
+  repo: Repo,
+  args: string[],
+  env: Record<string, string | undefined>,
+  preload?: string,
+) {
+  const child = preload
+    ? Bun.spawn(
+        [
+          process.execPath,
+          '--no-env-file',
+          '--preload',
+          preload,
+          new URL('../../src/cli.ts', import.meta.url).pathname,
+          ...args,
+        ],
+        {
+          cwd: repo.path,
+          env: repo.cliEnv(env),
+          stdout: 'pipe',
+          stderr: 'pipe',
+        },
+      )
+    : repo.spawnCli(args, env);
   let out = '';
   let err = '';
   const done = watchOutput(
@@ -149,4 +171,11 @@ export async function classLine(postgres: Postgres, minutes = 0) {
   const normal = launch(f.poster, ['run', '--tasks', 'local'], env);
   await waitFor(async () => normal.out().includes('holding local'));
   return { ...f, has, release, holder, worker, normal };
+}
+
+export function foreignPlatform() {
+  const preload = join(directory(), 'platform.ts');
+  const platform = process.platform === 'darwin' ? 'linux' : 'darwin';
+  writeFileSync(preload, `Object.defineProperty(process, 'platform', { value: '${platform}' });`);
+  return preload;
 }

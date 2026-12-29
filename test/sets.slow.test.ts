@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runUsage } from '../src/run-options';
 import { Repo } from './support/repo';
 
 const cleanups: (() => void)[] = [];
@@ -120,10 +121,7 @@ test('selector usage errors run nothing', () => {
     '--set --jobs 1',
     '--jobs 1 bogus',
   ])
-    rejected(
-      `run ${args}`,
-      'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]',
-    );
+    rejected(`run ${args}`, runUsage);
   for (const command of ['plan', 'status --ref HEAD']) {
     for (const args of ['--set', '--set push --set commit'])
       rejected(

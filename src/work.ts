@@ -177,7 +177,8 @@ export async function work(args: string[]) {
       }
       const { tree, document } = prepared;
       const runnable: Job[] = [];
-      for (const job of candidates) {
+      for (const job of [...candidates].sort((a, b) => Number(!!b.target) - Number(!!a.target))) {
+        if (runnable.some((other) => other.task === job.task)) continue;
         const task = document.tasks.get(job.task);
         if (!task) throw new Error(`undeclared posted task '${job.task}'`);
         const current = key(job.task, task, tree);
@@ -195,6 +196,9 @@ export async function work(args: string[]) {
       await executeRun({
         ...runOptions(fresh ? ['--fresh'] : []),
         requested: runnable.map((job) => job.task),
+        forcedTasks: new Map(
+          runnable.flatMap((job) => (job.target ? [[job.task, job.target]] : [])),
+        ),
         expectedKeys: new Map(runnable.map((job) => [job.task, job.key])),
         rerunReasons: new Map(
           runnable.flatMap((job) =>

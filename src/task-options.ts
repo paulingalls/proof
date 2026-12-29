@@ -1,3 +1,5 @@
+export const supportedPlatforms = ['darwin', 'linux'];
+
 export function positive(value: unknown, label: string) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0)
     throw new Error(`${label}: expected a positive finite number`);
@@ -20,7 +22,7 @@ export function taskOptions(task: Record<string, unknown>, label: string) {
     'platforms' in task &&
     (!Array.isArray(task.platforms) ||
       !task.platforms.length ||
-      task.platforms.some((name) => name !== 'darwin' && name !== 'linux') ||
+      task.platforms.some((name) => !supportedPlatforms.includes(name)) ||
       new Set(task.platforms).size !== task.platforms.length)
   )
     throw new Error(

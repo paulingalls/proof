@@ -4,6 +4,20 @@
 
 - A red task's result line and the end of its log give the command's exit status, such as `exit 139`.
   A command that printed a pass and then crashed while exiting left no trace of why it was red.
+
+## 0.76.0
+
+- `proof run --on darwin|linux` validates selected tasks on a declared platform even when
+  proven: locally when it matches, otherwise through ordinary workers with no local fallback.
+  `post --on` always posts. Fresh and older workers leave targeted jobs alone; results remain
+  ordinary proofs reusable on every platform. Normal and background priorities are supported.
+- `run --on` and `post --on` count only workers running 0.76.0 or later as able to take the job.
+  When the platform's live workers are all older, the `no live worker takes [<platform>]` line
+  names them and their versions; the job stays posted and waits.
+- A red's refusal and a contested proof name the platform the red ran on beside its host:
+  `no input changed since red at <commit> on <host> (linux) <time>` and `contested: red at <commit>
+  on <host> (linux) after green`. A red stored without a platform prints the host alone. A script
+  that reads the host out of either line must allow for the added word.
 - Stored generated declarations carry a checksum, on the host and in the shared store. A damaged
   entry is refused and named; before, it could be read as different declarations.
 

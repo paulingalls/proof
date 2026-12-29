@@ -38,6 +38,7 @@ type Context = {
   view: () => ReturnType<typeof currentTree>;
   refresh: () => ReturnType<typeof currentTree>;
   fresh: boolean;
+  forceReason?: string;
   strictInputs: boolean;
   since?: Since;
   rerunReason?: string;
@@ -71,6 +72,7 @@ export async function runTask(
     view: currentView,
     refresh,
     fresh,
+    forceReason,
     strictInputs,
     since,
     rerunReason,
@@ -125,7 +127,7 @@ export async function runTask(
     view.project,
     store,
     inspection,
-    fresh,
+    forceReason,
     since,
     rerunReason,
   );
@@ -176,7 +178,7 @@ export async function runTask(
         view.project,
         store,
         inspection,
-        fresh,
+        forceReason,
         since,
         rerunReason,
       );

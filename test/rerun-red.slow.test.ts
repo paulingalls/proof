@@ -70,6 +70,7 @@ test('a red refuses only where this host or the task platforms include the one i
   expect([...(await sql`SELECT platform FROM results`)]).toEqual([{ platform: process.platform }]);
   await from(null);
   expect(state()).toBe('REFUSED');
+  expect(f.cli('plan').out).toMatch(/since red at \S+ on \S+ \d{4}-/);
   await from(other);
   expect(state()).toBe('RUN');
   const yaml = JSON.parse(readFileSync(join(f.repo.path, 'proof.yaml'), 'utf8'));
@@ -89,7 +90,7 @@ for (const jobs of ['1', '2']) {
         host: string;
         finished_at: string;
       };
-      const reason = `no input changed since red at ${red.commit} on ${red.host} ${red.finished_at}`;
+      const reason = `no input changed since red at ${red.commit} on ${red.host} (${process.platform}) ${red.finished_at}`;
       const row = `REFUSED check: ${reason}`;
       expect(f.cli('plan').out).toContain(`${row}\n`);
       expect(f.cli('plan').out).toContain('REFUSED 1');

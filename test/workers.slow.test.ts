@@ -310,6 +310,9 @@ test('previous-release workers and waiting posters keep working on a current sto
     const posted = await output(poster);
     expect(posted.code, posted.err).toBe(0);
     expect(posted.out).toContain('green on');
+    const targeted = f.post('--on', process.platform);
+    expect(targeted.code, targeted.err).toBe(0);
+    const [target] = await f.sql`SELECT id FROM jobs WHERE outcome IS NULL`;
     f.poster.commit({ input: 'current poster' });
     await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, peak_gb, host, "commit", dirty, finished_at)
       VALUES ('work', 'a', 'measured', 'green', 2, 2, 1, 'host', 'old', 0, '2026-12-28')`;
@@ -324,6 +327,21 @@ test('previous-release workers and waiting posters keep working on a current sto
     expect(job.class).toBe('background');
     expect(job.expected_seconds).toBeGreaterThan(0);
     expect(job.peak_gb).toBeGreaterThanOrEqual(1);
+    expect(text).not.toContain('key differs from posted key');
+    expect(await f.sql`SELECT outcome, claim_host FROM jobs WHERE id = ${target.id}`).toEqual([
+      { outcome: null, claim_host: null },
+    ]);
+    const currentWorker = clone(f.source);
+    const before = (await f.sql`SELECT id FROM results`).length;
+    const validated = currentWorker.cli(['work', '--once'], {
+      ...f.workerEnv,
+      PROOF_STATE_DIR: directory(),
+    });
+    expect(validated.code, validated.err).toBe(0);
+    expect(await f.sql`SELECT outcome FROM jobs WHERE id = ${target.id}`).toEqual([
+      { outcome: 'green' },
+    ]);
+    expect(await f.sql`SELECT id FROM results`).toHaveLength(before + 1);
   } finally {
     worker.kill('SIGTERM');
     await worked;

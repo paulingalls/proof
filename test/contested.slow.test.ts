@@ -84,7 +84,9 @@ test('first red retains and contests only its project proof with red provenance'
   expect(contradictions()).toEqual([
     { green_result: 2, red_result: 3, kind: 'ordinary', deleted_proof: 0 },
   ]);
-  plan(`RUN lint: contested: red at ${commit} on ${hostname()} after green\n`);
+  plan(
+    `RUN lint: contested: red at ${commit} on ${hostname()} (${process.platform}) after green\n`,
+  );
   plan('PROVEN lint', other);
 });
 
