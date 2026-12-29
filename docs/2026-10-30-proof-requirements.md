@@ -559,7 +559,9 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   **Amendment, Paul, 2026-12-28 — a job is judged by what the accepting host will claim:**
   approved. The row carries the measured peak GB and the task's own container GB apart, replacing
   the combined peak above; each host adds the containers by its own rule, on Linux only, through
-  the function its budget uses. A Mac no longer passes over a job it has room for.
+  the function its budget uses (superseded on Linux by the 2026-12-29 container amendment: the
+  task's containers go to the container ledger, not process memory). A Mac no longer passes over a
+  job it has room for.
   A job older than ten minutes wins oldest-first ahead of fit on a host that can run it
   alone under those same oversized rules. Its worker takes nothing else until it starts
   or ceases to be open, retaining its turns in the core and container lines.
