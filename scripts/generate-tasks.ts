@@ -77,7 +77,7 @@ const represents: Record<string, string> = {
   post: 'run-on-platform job-needs workers previous-release work-load job-logs rerun-red offer offer-recovery store-round-trips',
   postgres: 'postgres doctor replica silent-store silent-worker',
   'process-signal': 'orphan interrupt host-workers',
-  'process-table-linux': 'linux linux-unreaped task-memory',
+  'process-table-linux': 'linux-unreaped task-memory',
   'process-table': 'task-memory orphan reap',
   'provider-inputs': 'providers build-wait',
   'provider-records': 'provider-records',
@@ -129,6 +129,8 @@ for (const file of new Bun.Glob('src/**').scanSync('.')) {
 const tasks: Record<string, unknown> = {};
 for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()) {
   const name = file.slice('test/'.length, -'.slow.test.ts'.length);
+  // Local runs do not enforce platforms; test-linux owns this suite's execution.
+  if (name === 'linux') continue;
   const text = await Bun.file(file).text();
   const sources = new Set(keyed.get(name) ?? []);
   for (const call of text.matchAll(/\b(?:cli|spawnCli)\s*\(\s*\[\s*['"]([^'"]+)['"]/g)) {
@@ -153,7 +155,7 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
       ...(reads[name] ?? []),
     ],
     sets: ['merge'],
-    platforms: name === 'linux' ? ['linux'] : mac ? ['darwin'] : ['darwin', 'linux'],
+    platforms: mac ? ['darwin'] : ['darwin', 'linux'],
     ...(split ? { dimensions: ['work-fit-mac'] } : {}),
   };
   tasks[`slow:${name}`] = declaration;
