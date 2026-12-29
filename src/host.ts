@@ -167,8 +167,8 @@ export async function host(args: string[]) {
     console.log(await ask(action, names));
     return 0;
   }
-  await refuseSecondHost();
   const entries = workers();
+  await refuseSecondHost();
   let interrupted = 0;
   let leaving = false;
   const live = new Set<ReturnType<typeof Bun.spawn>>();
