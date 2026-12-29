@@ -12,6 +12,42 @@ afterAll(async () => {
   await postgres?.close();
 });
 
+test('remote takeover cleans up a zero start that acquires after its task leaves', async () => {
+  const control = directory();
+  const f = await setup(
+    postgres,
+    { a: task(gated(control, 'task'), { needs: ['p'] }) },
+    {
+      providers: {
+        p: {
+          'start-cores': 0,
+          start: `if mkdir '${control}/first' 2>/dev/null; then echo "$PROOF_RUN_PID" > '${control}/local-pid'; ${gated(control, 'starting', 'start')}; touch '${control}/acquired-'"$PROOF_RUN_PID"; fi`,
+          stop: `rm -f '${control}/acquired-'"$PROOF_RUN_PID"; touch '${control}/stopped-'"$PROOF_RUN_PID"`,
+        },
+      },
+    },
+  );
+  expect(f.post().code).toBe(0);
+  const offered = launch(f.poster, ['run', '--offer'], f.env);
+  try {
+    await waitFor(async () => existsSync(join(control, 'starting')));
+    const worker = launch(f.worker, ['work', '--once'], f.workerEnv);
+    await waitFor(
+      async () => existsSync(join(control, 'task')) && offered.out().includes('waiting for job'),
+    );
+    const pid = readFileSync(join(control, 'local-pid'), 'utf8').trim();
+    writeFileSync(join(control, 'release-start'), '');
+    await waitFor(async () => offered.out().includes("provider 'p' start ready"));
+    writeFileSync(join(control, 'release-task'), '');
+    expect((await worker.done).code, worker.out() + worker.err()).toBe(0);
+    expect((await offered.done).code, offered.out() + offered.err()).toBe(0);
+    expect(existsSync(join(control, `stopped-${pid}`))).toBe(true);
+    expect(existsSync(join(control, `acquired-${pid}`)), offered.out()).toBe(false);
+  } finally {
+    for (const name of ['start', 'task']) writeFileSync(join(control, `release-${name}`), '');
+  }
+});
+
 for (const transition of ['released', 'expired']) {
   test(`offer takes a ${transition} remote job`, async () => {
     const control = directory();

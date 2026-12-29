@@ -256,6 +256,8 @@ export class Providers {
   }
 
   private async stop(attempt: Attempt) {
+    // The start's caller reports rejection; cleanup must still cover any late acquisition.
+    await attempt.starting.catch(() => {});
     if (!attempt.declaration.stop) return;
     const name = this.display(attempt);
     try {
