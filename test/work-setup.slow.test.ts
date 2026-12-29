@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import pkg from '../package.json';
-import { exited, output, Postgres, waitFor } from './support/postgres';
+import { exited, output, Postgres, waitFor, watchOutput } from './support/postgres';
 import { Repo } from './support/repo';
 
 const repos: Repo[] = [];
@@ -131,11 +131,19 @@ describe('worker preparation', () => {
     const worker = { setup: 'sh setup.sh', inputs: ['setup.sh', 'pin'] };
     const extra = {
       tasks: Object.fromEntries(
-        ['a', 'b'].map((id) => [id, { ...task(`touch '${control}/${id}'`), needs: ['service'] }]),
+        ['a', 'b'].map((id) => [
+          id,
+          {
+            ...task(`if grep -q broken dependency; then touch '${control}/${id}'; fi`),
+            needs: ['service'],
+          },
+        ]),
       ),
-      providers: { service: { start: `touch '${control}/provider'` } },
+      providers: {
+        service: { start: `if grep -q broken dependency; then touch '${control}/provider'; fi` },
+      },
       generate: {
-        run: `touch '${control}/generator'; echo '{}' > "$PROOF_DECLARATIONS/empty.yaml"`,
+        run: `if grep -q broken dependency; then touch '${control}/generator'; fi; echo '{}' > "$PROOF_DECLARATIONS/empty.yaml"`,
         inputs: ['input'],
       },
     };
@@ -335,61 +343,123 @@ YAML
   test('failed setup retains its log, leaves jobs open and invalidates old preparation before retry', async () => {
     const f = await fixture();
     const control = join(f.source.path, '.git');
-    const flag = join(control, 'fail');
+    const flag = '.git/fail';
     const markers = ['generator', 'provider', 'a', 'b'].map((name) => join(control, name));
     const worker = {
-      setup: `${setupCommand}; echo setup-out; echo setup-err >&2; test ! -f '${flag}'`,
+      setup: `${setupCommand}; echo setup-out; echo setup-err >&2; ! { test -f '${flag}' && grep -q broken dependency; }`,
       inputs: ['dependency'],
     };
     const extra = {
       tasks: Object.fromEntries(
-        ['a', 'b'].map((id) => [id, { ...task(`touch '${control}/${id}'`), needs: ['service'] }]),
+        ['a', 'b'].map((id) => [
+          id,
+          {
+            ...task(`if grep -q broken dependency; then touch '${control}/${id}'; fi`),
+            needs: ['service'],
+          },
+        ]),
       ),
-      providers: { service: { start: `touch '${control}/provider'` } },
+      providers: {
+        service: { start: `if grep -q broken dependency; then touch '${control}/provider'; fi` },
+      },
       generate: {
-        run: `touch '${control}/generator'; echo '{}' > "$PROOF_DECLARATIONS/empty.yaml"`,
+        run: `if grep -q broken dependency; then touch '${control}/generator'; fi; echo '{}' > "$PROOF_DECLARATIONS/empty.yaml"`,
         inputs: ['input'],
       },
     };
     f.poster.commit({ 'proof.yaml': document(worker, extra) });
     f.post('--tasks', 'a');
     expect(f.work().code).toBe(0);
-    f.source.write('.git/fail', 'fail');
+    f.worker.write(flag, 'fail');
     const failedCommit = f.poster.commit({ dependency: 'broken', input: 'Y' });
+    f.post();
+    const newerCommit = f.poster.commit({ dependency: 'old', input: 'X-again' });
     f.post();
     for (const marker of markers) rmSync(marker, { force: true });
     const failed = f.work();
-    expect(failed.code).toBe(2);
-    expect(failed.err).toContain('worker setup');
+    expect(failed.code, failed.out + failed.err).toBe(1);
+    expect(failed.err.match(/work: declined commit/g)).toHaveLength(1);
+    expect(failed.err).toContain(
+      `work: declined commit ${failedCommit}: worker setup exit 1; log:`,
+    );
+    expect(await f.sql`SELECT outcome FROM jobs WHERE "commit" = ${newerCommit}`).toEqual([
+      { outcome: 'green' },
+      { outcome: 'green' },
+    ]);
+    expect(bytes(f.worker, '.prepared/count')).toBe('setup\n'.repeat(3));
     const log = failed.err.match(/; log: (.+)/)?.[1] as string;
     expect(existsSync(log)).toBe(true);
     expect(readFileSync(log, 'utf8')).toContain('setup-out');
     expect(readFileSync(log, 'utf8')).toContain('setup-err');
     expect(
-      await f.sql`SELECT claim_host, claim_token, claimed_at, outcome FROM jobs WHERE outcome IS NULL`,
+      await f.sql`SELECT claim_host, claim_token, claimed_at, lease_lapses, outcome FROM jobs WHERE "commit" = ${failedCommit}`,
     ).toEqual([
-      { claim_host: null, claim_token: null, claimed_at: null, outcome: null },
-      { claim_host: null, claim_token: null, claimed_at: null, outcome: null },
+      { claim_host: null, claim_token: null, claimed_at: null, lease_lapses: 0, outcome: null },
+      { claim_host: null, claim_token: null, claimed_at: null, lease_lapses: 0, outcome: null },
     ]);
     expect(await f.sql`SELECT * FROM results WHERE "commit" = ${failedCommit}`).toEqual([]);
     for (const marker of markers) expect(existsSync(marker)).toBe(false);
-    // Hold Y out of eligibility so the next attempt must visit the old X identity.
-    const foreign = process.platform === 'darwin' ? 'linux' : 'darwin';
-    await f.sql`UPDATE jobs SET platforms = ${JSON.stringify([foreign])} WHERE outcome IS NULL`;
-    f.poster.commit({ dependency: 'old', input: 'X-again' });
-    f.post();
-    for (const marker of markers) rmSync(marker, { force: true });
-    const old = f.work();
-    expect(old.code, old.out + old.err).toBe(2);
-    for (const marker of markers) expect(existsSync(marker)).toBe(false);
-    rmSync(flag);
-    const retry = f.work();
+    expect(
+      await f.sql`SELECT p.* FROM proofs p JOIN jobs j ON p.project = j.project AND p.task = j.task AND p.key = j.key WHERE j."commit" = ${failedCommit}`,
+    ).toEqual([]);
+    const elsewhere = clone(f.source);
+    const retry = f.work(elsewhere);
     expect(retry.code, retry.err + retry.out).toBe(0);
-    expect(bytes(f.worker, '.prepared/count')).toBe('setup\n'.repeat(4));
-    await f.sql`UPDATE jobs SET platforms = ${JSON.stringify([process.platform])} WHERE outcome IS NULL`;
-    expect(f.work().code).toBe(0);
     expect(await f.sql`SELECT outcome FROM jobs WHERE outcome IS DISTINCT FROM 'green'`).toEqual(
       [],
     );
+  });
+
+  test('a setup decline stays live and idle without retrying the listed jobs', async () => {
+    const f = await fixture();
+    const commit = f.poster.commit({
+      'proof.yaml': document(
+        {
+          setup: 'mkdir -p .prepared; echo attempt >> .prepared/count; exit 1',
+          inputs: ['dependency'],
+        },
+        { tasks: { a: task() } },
+      ),
+    });
+    f.post();
+    let out = '';
+    let err = '';
+    const child = f.worker.spawnCli(['work'], { ...f.workerEnv, FAST_CLOCK_MS: '20000' });
+    const done = watchOutput(
+      child,
+      (text) => {
+        out = text;
+      },
+      (text) => {
+        err = text;
+      },
+    );
+    const alive = () => expect(child.exitCode, out + err).toBeNull();
+    try {
+      await waitFor(async () => {
+        alive();
+        return out.includes('waiting for jobs') && err.includes(`declined commit ${commit}`);
+      });
+      for (let sample = 0; sample < 2; sample++) {
+        const [initial] = await f.sql`SELECT seen_at::text AS seen_at FROM workers`;
+        await waitFor(async () => {
+          alive();
+          const [next] = await f.sql`SELECT seen_at::text AS seen_at FROM workers`;
+          return next?.seen_at !== initial.seen_at;
+        });
+      }
+      alive();
+      expect(bytes(f.worker, '.prepared/count')).toBe('attempt\n');
+      const doctor = f.poster.cli(['doctor'], f.env);
+      expect(doctor.code, doctor.err).toBe(0);
+      expect(doctor.out).toContain('project setup');
+      expect(doctor.out).toContain('live; last seen');
+      child.kill('SIGTERM');
+      await exited(child, done);
+      expect((await done).code).toBe(143);
+    } finally {
+      child.kill('SIGKILL');
+      await done;
+    }
   });
 });
