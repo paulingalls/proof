@@ -121,6 +121,10 @@ test('a normal waiter evicts a background cache after its user and stop end', as
     a.mark('release-rest');
     await first.green();
     await second.green();
+  } catch (error) {
+    throw new Error(
+      `${error}\nowner:\n${first.text()}\npeer:\n${second?.text()}\nheld: ${JSON.stringify(held(a))}`,
+    );
   } finally {
     a.mark('release-first');
     a.mark('release-rest');
