@@ -1,20 +1,24 @@
 import { Database, SQLiteError } from 'bun:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { availableParallelism, cpus, totalmem } from 'node:os';
+import { availableParallelism, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { positiveDecimal, statePath } from './config';
 import type { Provider, Task } from './declarations';
-import { maximumLoad, overload } from './host-load';
+import { cpuWindowMs, idleShare, overload } from './host-load';
 import { groupAlive, processAlive } from './process-table';
 import { cores, memory } from './timing';
 
-export function hostCapacity() {
+function configuredCpus() {
   const value = process.env.PROOF_CPUS;
-  if (value === undefined) return availableParallelism();
+  if (value === undefined) return;
   const capacity = Number(value);
   if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(capacity))
     throw new Error('PROOF_CPUS must be a positive safe integer');
   return capacity;
+}
+
+export function hostCapacity() {
+  return configuredCpus() ?? availableParallelism();
 }
 
 /** Free memory in GB less a reserve. Containers and other programs are in no task's peak, and a Linux
@@ -28,13 +32,6 @@ function freeMemory() {
   };
   const meminfo = readFileSync('/proc/meminfo', 'utf8');
   return (kilobytes('MemAvailable') - kilobytes('MemTotal') / 16) / 2 ** 20;
-}
-
-/** CPU seconds this host has spent on any work since it booted. */
-export function hostBusySeconds() {
-  let busy = 0;
-  for (const { times } of cpus()) busy += times.user + times.nice + times.sys + times.irq;
-  return busy / 1000;
 }
 
 /** The rest is for the system and for containers, whose memory no task's peak includes. */
@@ -77,8 +74,8 @@ export type CoreUsage = {
   memory: number;
   memoryCapacity: number;
   free: number;
-  /** Why the host has no room now, whatever the claims say: they miss work that no task owns. */
-  overload?: string;
+  measuredBusy?: number;
+  youngClaimed: number;
 };
 
 const roomInMemory = (usage: CoreUsage, gb: number) =>
@@ -95,8 +92,13 @@ export function taskMemory(peak: number | null, ownContainerGb: number | null) {
 export function fits(usage: CoreUsage, price: number | null, gb: number | null) {
   return (
     usage.count === 0 ||
-    (!usage.overload &&
-      (price === null || usage.claimed + price <= usage.capacity) &&
+    ((price === null ||
+      Math.max(
+        usage.claimed,
+        usage.measuredBusy === undefined ? 0 : usage.measuredBusy + usage.youngClaimed,
+      ) +
+        price <=
+        usage.capacity) &&
       (gb === null || roomInMemory(usage, gb)))
   );
 }
@@ -108,6 +110,7 @@ type Claim = {
   pgid: number | null;
   price: number;
   memory: number;
+  claimed_at: number;
 };
 
 type Waiter = { run: string; owner: number; requested: number };
@@ -138,7 +141,7 @@ export class CoreBudget {
   private prices = new Map<string, number>();
   private memories = new Map<string, number>();
   private readonly memoryCapacity = hostMemory();
-  private readonly maximumLoad = maximumLoad();
+  private readonly measured = configuredCpus() === undefined;
   private readonly waitingSince = new Map<string, number>();
   private readonly waited = new Map<string, number>();
   private reportedAt: number | undefined;
@@ -169,13 +172,18 @@ export class CoreBudget {
         );
         CREATE TABLE IF NOT EXISTS solos (run TEXT PRIMARY KEY, owner INTEGER NOT NULL)`),
       );
-      const known = this.db
-        .query("SELECT 1 FROM pragma_table_info('claims') WHERE name = 'memory'")
-        .get();
-      if (!known)
-        this.write('adding memory', () =>
-          this.db.exec('ALTER TABLE claims ADD COLUMN memory REAL NOT NULL DEFAULT 0'),
-        );
+      this.write('adding claim columns', () => {
+        for (const [name, type] of [
+          ['memory', 'REAL'],
+          ['claimed_at', 'INTEGER'],
+        ] as const) {
+          const known = this.db
+            .query("SELECT 1 FROM pragma_table_info('claims') WHERE name = ?")
+            .get(name);
+          if (!known)
+            this.db.exec(`ALTER TABLE claims ADD COLUMN ${name} ${type} NOT NULL DEFAULT 0`);
+        }
+      });
     } catch (error) {
       this.db.close();
       throw error;
@@ -206,17 +214,20 @@ export class CoreBudget {
     let count = 0;
     let claimed = 0;
     let memory = 0;
+    let youngClaimed = 0;
+    const now = Date.now();
     for (const claim of this.db.query<Claim, []>('SELECT * FROM claims').all()) {
       if (!processAlive(claim.owner) && (claim.pgid === null || !groupAlive(claim.pgid))) {
         this.db.query('DELETE FROM claims WHERE run = ? AND task = ?').run(claim.run, claim.task);
       } else {
         count++;
         claimed += claim.price;
+        if (now - claim.claimed_at < cpuWindowMs) youngClaimed += claim.price;
         memory += claim.memory;
       }
     }
     const { capacity, memoryCapacity } = this;
-    return { count, claimed, capacity, memory, memoryCapacity, free: freeMemory() };
+    return { count, claimed, youngClaimed, capacity, memory, memoryCapacity, free: freeMemory() };
   }
 
   private transact<T>(work: () => T) {
@@ -249,7 +260,17 @@ export class CoreBudget {
   }
 
   placement() {
-    return { ...this.snapshot(), overload: overload(this.maximumLoad) };
+    const measuredBusy = this.busyCores();
+    return { ...this.snapshot(), measuredBusy };
+  }
+
+  private busyCores() {
+    return this.measured ? (1 - idleShare()) * this.capacity : undefined;
+  }
+
+  figures(usage: CoreUsage, onlyFull = false) {
+    if (onlyFull && !overload(1 - (usage.measuredBusy ?? 0) / usage.capacity)) return;
+    return `claimed ${usage.claimed.toFixed(1)} of ${usage.capacity} cores${usage.measuredBusy === undefined ? '' : `; measured busy ${usage.measuredBusy.toFixed(1)} on ${usage.capacity} CPUs${usage.youngClaimed ? `; young claims ${usage.youngClaimed.toFixed(1)}` : ''}`}`;
   }
 
   fits(id: string, usage: CoreUsage) {
@@ -287,7 +308,7 @@ export class CoreBudget {
   }
 
   overloaded() {
-    return this.priority !== 'immediate' && overload(this.maximumLoad) !== undefined;
+    return this.priority !== 'immediate' && overload(1 - (this.busyCores() ?? 0) / this.capacity);
   }
 
   owns(id: string) {
@@ -311,9 +332,9 @@ export class CoreBudget {
       let reading: { usage: CoreUsage; earlier: number; admitted: boolean };
       try {
         // Read before the ledger is locked: it can take a moment.
-        const full = overload(this.maximumLoad);
+        const measuredBusy = this.busyCores();
         reading = this.transact(() =>
-          this.reserve(id, price, full, priority, jobClass !== undefined),
+          this.reserve(id, price, measuredBusy, priority, jobClass !== undefined),
         );
       } catch (error) {
         if (!busy(error)) throw error;
@@ -338,19 +359,21 @@ export class CoreBudget {
 
   private insertClaim(id: string, price: number) {
     this.db
-      .query('INSERT INTO claims (run, task, owner, price, memory) VALUES (?, ?, ?, ?, ?)')
-      .run(this.run, id, process.pid, price, this.memoryOf(id));
+      .query(
+        'INSERT INTO claims (run, task, owner, price, memory, claimed_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(this.run, id, process.pid, price, this.memoryOf(id), Date.now());
   }
 
   private reserve(
     id: string,
     price: number,
-    full: string | undefined,
+    measuredBusy: number | undefined,
     priority: RunPriority,
     posted: boolean,
   ) {
     const now = Date.now();
-    const usage = { ...this.liveUsage(), overload: full };
+    const usage = { ...this.liveUsage(), measuredBusy };
     const live: Waiter[] = [];
     for (const waiter of this.db
       .query<Waiter, []>('SELECT * FROM waiters ORDER BY sequence')
@@ -419,7 +442,7 @@ export class CoreBudget {
     if (this.reportedAt === undefined || now - this.reportedAt >= 60000) {
       const { usage, earlier } = reading;
       const state = usage
-        ? `claimed ${usage.claimed.toFixed(1)} of ${this.capacity} cores${earlier ? `; behind ${earlier} earlier runs` : ''}${this.shortage(usage, id)}${usage.overload ? `; ${usage.overload}` : ''}`
+        ? `${this.figures(usage)}${earlier ? `; behind ${earlier} earlier runs` : ''}${this.shortage(usage, id)}`
         : `${this.path} is locked`;
       console.log(
         `core budget: holding ${id}; price ${price.toFixed(1)} cores; ${state}${priority === 'background' ? '; behind normal work' : ''}`,

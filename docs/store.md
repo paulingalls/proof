@@ -440,7 +440,7 @@ Workers list all eligible open jobs under the backend's project transaction lock
 `posted_at, id` order, assigning no token. Selection prefers normal work (background becomes
 normal after ten minutes), then the oldest commit with a fitting job, then the oldest commit.
 Commit age is its oldest eligible job in that class. Fit uses a pruned core-budget snapshot
-including overload and its empty-ledger oversized exception, plus the container owner's
+including measured busy cores and its empty-ledger oversized exception, plus the container owner's
 capacity and reservations. NULL dimensions impose no constraint. Published `no_room` is a
 quarter-second diagnostic, never a placement input.
 
@@ -516,11 +516,11 @@ result store; the replacement alone can finish the job, once. SQL failures remai
 Postgres `workers` has primary key `(project, host)`, plus platform, positive `BIGINT` capacity,
 nonnegative double-precision claimed cores, `proof_version`, `seen_at TIMESTAMPTZ` and
 nullable `no_room TEXT`. A non-null value is the worker's opaque reason for holding off;
-null means room. HostLoad's admission answer supplies both the claim decision and this
-reason through the existing heartbeat thread. A refresh writes the current reason or clears
-it to null, so it follows admission within one heartbeat. Idle workers clear the reason.
-The load limit and CPU count belong to the worker; readers do not compare them. The
-five-minute allowance and core-budget holds add no separate diagnostic.
+null means no overloaded-host diagnostic. The heartbeat's CoreBudget measures CPU idle;
+under 10% idle publishes claimed cores, measured busy cores and CPU count. A refresh clears
+the reason when idle recovers. Explicit `PROOF_CPUS` disables measurement and this reason.
+The initial row has no reason until the first heartbeat. The text is diagnostic: placement
+and reservation use the shared max-of-claimed-and-(measured-plus-young-claims) fit rule, not the registered text.
 Work upserts immediately and on the existing 20-second renewal tick, including while idle.
 Capacity and claimed cores come from the host's pruned CoreBudget snapshot. The version comes
 from the installed proof package, not the consumer checkout. `seen_at` uses `clock_timestamp()`;
@@ -528,8 +528,7 @@ live means strictly newer than store time minus the same 90 seconds used for job
 Doctor shows stale rows as lost with their last seen time; post uses only live same-project
 rows of the requested kind for advisory platform warnings and minute waiting lines.
 Doctor appends `; no room: <reason>` for any worker with a stored reason. Minute lines name
-matching held workers as `<host> (<reason>)`, omitting a worker for its own posted jobs
-because those bypass load. A busy worker still supports its platform.
+matching held workers as `<host> (<reason>)`. A busy worker still supports its platform.
 
 Ordinary registration rows remain byte-compatible. Fresh registrations store
 `host = fresh:<hostname>` and `platform = fresh:darwin` or `fresh:linux`, preserving the existing

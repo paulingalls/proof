@@ -107,7 +107,7 @@ export function launch(
   return { child, done, out: () => out, err: () => err };
 }
 
-export function loaded(host?: string) {
+export function loaded(host?: string, count = 16) {
   const control = directory();
   const reading = join(control, 'load');
   const preload = join(control, 'preload.ts');
@@ -135,7 +135,7 @@ export function loaded(host?: string) {
      };
      const read = () => readFileSync(${JSON.stringify(reading)}, 'utf8').split(' ').map(Number);
      Date.now = () => now() + read()[1] * 60_000;
-     mock.module('node:os', () => ({ ...real, cpus, hostname: () => ${JSON.stringify(host)} ?? real.hostname(), loadavg: () => { sampled(); return [read()[0] * real.availableParallelism(), 0, 0]; } }));`,
+     mock.module('node:os', () => ({ ...real, cpus, availableParallelism: () => ${count}, hostname: () => ${JSON.stringify(host)} ?? real.hostname(), loadavg: () => { sampled(); return [read()[0] * real.availableParallelism(), 0, 0]; } }));`,
   );
   // Renamed into place: a worker reading a half-written file would see no load.
   const set = (perCpu: number, minutes = 0, idle = 0) => {
@@ -147,7 +147,7 @@ export function loaded(host?: string) {
     control,
     set,
     reads: () => readFileSync(samples, 'utf8'),
-    env: { BUN_OPTIONS: `--preload ${preload}`, PROOF_MAX_LOAD: undefined },
+    env: { BUN_OPTIONS: `--preload ${preload}`, PROOF_CPUS: undefined },
   };
 }
 

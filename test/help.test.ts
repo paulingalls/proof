@@ -128,6 +128,7 @@ for (const cwd of [repo.path, outside]) {
     for (const args of [['--help'], ['-h'], ['help']])
       expect(repo.cli(args, {}, cwd)).toEqual(canonical);
     expect(canonical.out).toBe(repo.cli([]).out);
+    expect(canonical.out).not.toContain('PROOF_MAX_LOAD');
     for (const name of Object.keys(usages))
       expect(canonical.out).toMatch(new RegExp(`^  ${name} +\\S.+$`, 'm'));
     for (const [section, fields] of Object.entries(declared)) {
@@ -149,7 +150,8 @@ for (const cwd of [repo.path, outside]) {
       'HOME',
       'PROOF_LANES',
       'PROOF_CPUS',
-      'PROOF_MAX_LOAD',
+      'larger of claimed and measured busy cores',
+      'disables CPU measurement',
       'PROOF_LANE_SLOT',
       'PROOF_PROVIDER_ENV',
       'PROOF_DECLARATIONS',

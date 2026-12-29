@@ -319,7 +319,6 @@ test('on an overloaded host a run with containers keeps its place in line', asyn
   for (const f of [first, second, third])
     Object.assign(f.env, load.env, {
       PROOF_STATE_DIR: first.env.PROOF_STATE_DIR,
-      PROOF_CPUS: '8',
       PROOF_CONTAINER_GB: '10',
     });
   const runs = [launch(first, first.env)];

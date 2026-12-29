@@ -31,7 +31,7 @@ test('an overloaded worker starts shortest normal jobs before unknown and backgr
     await f.sql`INSERT INTO results
       (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
       VALUES ('work', ${id}, 'history', 'green', ${duration}, ${duration}, 'host', 'commit', 0, ${new Date().toISOString()})`;
-  host.set(9);
+  host.set(0);
   const worker = launch(f.worker, ['work', '--once'], {
     ...f.workerEnv,
     ...host.env,
@@ -57,7 +57,7 @@ test('an overloaded worker starts shortest normal jobs before unknown and backgr
 
 test('an overloaded run bypasses a saturated lane for the shortest eligible task', async () => {
   const host = loaded();
-  host.set(9);
+  host.set(0);
   const f = fixture(
     {
       starter: { ...task(command('starter'), ['stack']), lane: 'io' },

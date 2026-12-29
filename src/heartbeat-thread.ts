@@ -24,7 +24,7 @@ async function run({ url, project, capacity, kind, every }: Beat, stopped: Promi
         usage,
         kind,
         // For people to read: beats are so far apart that each measures only a quarter second.
-        usage.overload,
+        budget.figures(usage, true),
       );
       warned = false;
     } catch (error) {

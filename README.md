@@ -833,7 +833,7 @@ warning does not change the exit code. Busy matching workers still count as avai
 For `--on <platform>`, workers running proof older than 0.76.0 do not count, because they never
 see such a job; when only those are live the line names them and their versions.
 While waiting, each minute line repeats missing support and names live matching workers held
-by load, with each worker's own reason in parentheses. For example:
+by measured CPU use, with each worker's own reason in parentheses. For example:
 
 ```text
 waiting: unclaimed 1 [linux]: no live worker takes [linux]
@@ -913,12 +913,15 @@ Clean exit and handled signals remove the row. Doctor appends `; no room: <reaso
 admission is held. Releases before registration remain operational but invisible; v0.60.2
 workers register without a reason and read as having room.
 
-A host is overloaded while its one-minute load is 1.5 per CPU or more (`PROOF_MAX_LOAD`) and less
-than 10% of its CPU was idle over the last seconds. It then starts no task, from any run or worker,
-while another proof task runs there; with none running, its shortest eligible task starts (unknown
-durations last), after solo precedence and within its priority class. Normal work goes
-ahead of waiting background work; neither interrupts a running task. Jobs it cannot start stay open
-for any host with room.
+Normal and background tasks fit beside the larger of claimed cores and measured busy cores.
+Busy cores are the host CPU count times its busy share over a rolling ten-second window.
+An empty ledger admits one task whatever the measurement, so nothing waits forever.
+Setting `PROOF_CPUS` fixes the budget and disables CPU measurement: only claims count, and the
+host is never overloaded. Otherwise, under 10% measured idle means overloaded; the shortest
+eligible task starts first (unknown durations last), after solo precedence and within its class.
+Normal work precedes waiting background work; running tasks continue. Jobs that cannot start
+stay open for other hosts. The hold and registered reason give claimed cores, measured busy
+cores and CPU count.
 
 Workers sharing a host, project and kind share one row; stopping one removes that kind
 until a survivor's next tick. Ordinary and fresh registrations remain independent. Use the same
@@ -1075,7 +1078,7 @@ ties in declared order. Normal tasks precede background tasks and lanes at capac
 The first such start prints `admission: overloaded host; shortest eligible task first (unknown last): <task>`
 once per run; solo starts do not consume that explanation.
 Every run, including `--jobs 1`, records claims in an atomic core budget shared by runs
-using the same state directory. Normal and background tasks wait for admission. A task pays the highest cores of its last ten greens (one without history, minimum 0.1)
+using the same state directory. Normal and background tasks wait until their price fits beside the larger of claimed cores and measured busy cores plus claims younger than ten seconds. Provider `start-cores` uses the same rule. A task pays the highest cores of its last ten greens (one without history, minimum 0.1)
 plus the declared `cores` of every provider it needs. The hold line names the held task
 with this full price. Refused runs take turns by arrival within their priority, giving up their place on each
 admission. Long holds report again about once a minute. Jobs, lanes and solo precedence

@@ -1,7 +1,7 @@
-import { availableParallelism, cpus, loadavg } from 'node:os';
-import { positiveDecimal } from './config';
+import { cpus } from 'node:os';
 
-const spare = 0.1;
+export const cpuWindowMs = 10_000;
+
 let samples: { at: number; idle: number; total: number }[] = [];
 
 function sample() {
@@ -14,7 +14,7 @@ function sample() {
 }
 
 export function idleShare() {
-  samples = samples.filter(({ at }) => performance.now() - at < 10_000);
+  samples = samples.filter(({ at }) => performance.now() - at < cpuWindowMs);
   if (!samples.length) samples.push(sample());
   const first = samples[0] as (typeof samples)[number];
   const short = 250 - (performance.now() - first.at);
@@ -24,17 +24,13 @@ export function idleShare() {
   return now.total > first.total ? (now.idle - first.idle) / (now.total - first.total) : 0;
 }
 
-/** Load alone is no measure: a phone simulator adds hundreds of runnable threads for one core of
- * work, so a host over its load still has room while its CPU is idle. */
-export function overload(maximum: number) {
-  const load = loadavg()[0] as number;
-  const count = availableParallelism();
-  if (load / count < maximum) return;
-  const idle = idleShare();
-  if (idle >= spare) return;
-  return `load ${load.toFixed(1)} on ${count} CPUs, ${Math.floor(idle * 100)}% idle; maximum ${maximum} per CPU`;
+export function overload(idle: number) {
+  return idle < 0.1;
 }
 
-export function maximumLoad() {
-  return positiveDecimal('PROOF_MAX_LOAD') ?? 1.5;
+/** CPU seconds this host has spent on any work since it booted. */
+export function hostBusySeconds() {
+  let busy = 0;
+  for (const { times } of cpus()) busy += times.user + times.nice + times.sys + times.irq;
+  return busy / 1000;
 }

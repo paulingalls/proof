@@ -335,11 +335,13 @@ for (const noticed of ['result', 'claim']) {
       stopped = false;
       // The worker allows itself 30 s to return its jobs.
       await waitFor(
-        async () => (await f.sql`SELECT 1 FROM jobs WHERE claim_host IS NOT NULL`).length === 0,
+        // Open jobs only: when a claim noticed the outage `c` already has its cores, so the worker
+        // may take and finish it the moment the store is back, and a finished job keeps its host.
+        async () =>
+          (await f.sql`SELECT 1 FROM jobs WHERE claim_host IS NOT NULL AND outcome IS NULL`)
+            .length === 0,
         40,
       ).catch(async (error) => {
-        // Seen twice under host load, silent past the worker's own 30 s limit: tell a hung worker
-        // from one that gave up, and a store call that never returned from one still refused.
         const rows = JSON.stringify(
           await f.sql`SELECT task, outcome, claim_host, renewed_at FROM jobs`,
         );

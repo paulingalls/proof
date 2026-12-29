@@ -22,7 +22,7 @@ export function share(a: Fixture, b: Fixture, capacity: string, project = 'other
   b.env.PROOF_STATE_DIR = a.env.PROOF_STATE_DIR;
   return { ...a.env, PROOF_CPUS: capacity };
 }
-export function launch(f: Fixture, env: Record<string, string>, ...args: string[]) {
+export function launch(f: Fixture, env: Record<string, string | undefined>, ...args: string[]) {
   const child = f.repo.spawnCli(['run', ...args], env);
   let out = '';
   const output = (async () => {

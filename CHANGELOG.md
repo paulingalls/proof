@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.78.0
+
+- Normal and background admission counts the larger of claimed cores and measured host CPU use,
+  including worker placement and provider starts. Empty ledgers still admit one task; immediate
+  runs still bypass holds. Setting `PROOF_CPUS` fixes a ledger-only budget and disables CPU
+  measurement. Load average no longer gates admission; `PROOF_MAX_LOAD` is ignored.
+  Holds and overloaded workers now report claimed cores, measured busy cores and CPU count.
+  Claims younger than ten seconds are added to measured use to cover startup bursts. Claims
+  from older binaries read as old, so the burst remains among older workers until they upgrade.
+
 ## 0.77.1
 
 - A logged-in Postgres connection with pending work now fails after 45 seconds without a

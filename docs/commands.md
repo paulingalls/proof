@@ -261,6 +261,7 @@ These costs are read at run entry with history. They never enter proof keys, exc
 a task selects the declaration's changed bytes (for example, `proof.yaml`) as input.
 Capacity is `PROOF_CPUS` (a positive safe integer in decimal notation, without leading
 zeros, whitespace or exponent notation) or `os.availableParallelism()`.
+Setting `PROOF_CPUS` fixes the budget and disables CPU measurement and overload detection.
 Runs sharing a state directory should use the same `PROOF_CPUS`.
 The budget also counts memory: a task claims the highest `peak_gb` of its last ten green results, or
 of all it has when fewer, zero without history. A task made smaller claims less after ten greens, and
@@ -284,26 +285,33 @@ its run dies or has not asked for two seconds, including after cancellation. Out
 claims keep their separate process-liveness rules below. Ordering holds among v0.45.1+
 runs only; v0.45.0 runs ignore the queue.
 
-A task starts when no earlier run is waiting and its price plus existing claims fits
-capacity. A task larger than capacity starts when there are no claims and no earlier
+A task starts when no earlier run is waiting and its price fits beside the larger of
+claimed cores and (measured busy cores plus claims younger than ten seconds), within capacity. A task larger than capacity starts when there are no claims and no earlier
 waiters, and runs alone.
 Jobs and lanes remain upper bounds. PROVEN tasks claim nothing.
-No claim belongs to a provider: its start, stop and idle time between tasks are uncounted.
+A provider's `start-cores` claims CPU while it starts, through the same admission rule;
+without that declaration the start claims no CPU. Stop and idle time are uncounted.
 During a task claim, its price includes declared provider costs, including for detached or
 Docker resources. Provider waits release task claims; the final RUN reacquires one before
 preparing or executing work.
 Claims last through task cleanup. If a run dies, its claim remains until every process
 in the task's detached group has exited.
 
-This budget estimates proof task demand; it does not measure unrelated host work or
-work inside Docker; provider declarations supply the costs outside task process trees.
-A host is overloaded while its one-minute load is at or above `PROOF_MAX_LOAD` per CPU (default 1.5; a
-positive decimal number, else exit 2) and under 10% of its CPU was idle over the last seconds. Then no
-normal or background run or worker starts a task there while another proof task runs, and the `core budget: holding`
-line ends with the load and idle share. With none running, the shortest eligible task starts
-(unknown durations last), within the existing priority class and after solo precedence. For normal priority, who asked for a task, and on which host, makes no difference. Tasks already running continue,
-and posted jobs stay open for other hosts. The load lags behind tasks that just started; the core budget
-covers them.
+Measured busy cores are `(1 - idle share) × CPU count`, sampled over the existing rolling
+ten-second window (a quarter second on the first reading or after a gap). Claims cover work
+that has not started yet; measured use includes work outside proof. Claims younger than that
+window are added to measured busy cores before comparing with total claims, covering bursts
+before their CPU use appears. Double counting for those ten seconds is accepted. Older binaries
+write claims without a time; those read as old until the workers upgrade. A task that takes
+more than ten seconds to begin using CPU outlives its stamp. Taking the larger can
+under-count when claimed tasks use less than their price while outside work is heavy.
+No per-claim CPU attribution is attempted.
+An empty ledger admits one task whatever the measurement. Immediate tasks bypass admission
+holds and retain claims. With `PROOF_CPUS` set, only the ledger counts.
+A host is overloaded when under 10% of its CPU is measured idle. It prefers the shortest
+eligible task (unknown durations last), within its priority class and after solo precedence.
+Tasks already running continue, and posted jobs that do not fit stay open for other hosts.
+Load average does not control admission.
 
 While another run on the host sharing its state directory has a `solo` task running, or more to
 come after one, a worker claims nothing, its own host's jobs included, and prints
@@ -312,6 +320,14 @@ finish, and other runs are not held.
 
 A hold prints `core budget: holding <task>; price <p> cores; claimed <c> of <capacity> cores`,
 with the held task's full price (including needed providers) and claimed cores to one decimal.
+When measurement applies it appends `; measured busy <b> on <capacity> CPUs`, also to one decimal,
+and then `; young claims <y>` while claims younger than ten seconds are counted beside the measurement.
+For example, a five-core task beside one claimed core and twelve measured busy on sixteen CPUs prints:
+
+```text
+core budget: holding a; price 5.0 cores; claimed 1.0 of 16 cores; measured busy 12.0 on 16 CPUs
+```
+
 When earlier waiters block admission it appends `; behind <n> earlier runs`. A persistent hold repeats about once a minute with
 current claimed cores. A successful task admission, including reacquisition, resets
 reporting; provider starts and PROVEN skips do not.
@@ -1552,7 +1568,7 @@ and are holding off, using the reason chosen on that worker's host. Parentheses 
 one worker's reason, including its semicolons; semicolons outside parentheses separate groups:
 
 ```text
-waiting: unclaimed 1 [darwin]: worker-host (load 24.0 on 16 CPUs, 3% idle; maximum 1.5 per CPU)
+waiting: unclaimed 1 [darwin]: worker-host (claimed 0.0 of 16 cores; measured busy 16.0 on 16 CPUs)
 waiting: unclaimed 1 [linux]: no live worker takes [linux]
 waiting: unclaimed 0
 ```
@@ -1624,9 +1640,9 @@ the pin here is behind a release already at work. The exit status does not chang
 
 Run `proof doctor` in the project to list each worker's host, project, platform, job kind, capacity,
 sampled claimed cores, proof version, live/lost status and last seen store time. A worker
-holding off appends `; no room: load <n> on <C> CPUs, <i>% idle; maximum <m> per CPU`; once it has
+holding off appends `; no room: claimed <c> of <C> cores; measured busy <b> on <C> CPUs`; once it has
 room again, the next heartbeat clears that suffix. The worker chooses this text using its
-own limit and CPU count; doctor does not evaluate it. Claimed cores
+own measured idle share and CPU count; doctor does not evaluate it. Claimed cores
 include other local runs sharing that state directory and may lag by one tick. The tick runs in a
 thread of its own, so planning a commit cannot delay it; claims are still renewed by the worker
 itself, so a stuck worker loses its jobs even while it shows live. A worker is
@@ -1647,7 +1663,7 @@ oldest commit, breaking posting-time ties by numeric job ID. A commit's age come
 oldest eligible job in the preferred class; its full eligible list shares providers.
 
 Posted core, peak-memory and container needs guide placement using the resource owners'
-pruned snapshots, including overload. NULL dimensions are unconstrained. An empty core ledger
+pruned snapshots, including measured CPU use. NULL dimensions are unconstrained. An empty core ledger
 admits one oversized task; oversized container demand clamps to the existing limit and waits
 for exclusive capacity. Published `no_room` is diagnostic only. See the
 [posted needs definition](store.md#shared-job-registry) for the stored memory figures and accepting-host calculation.
