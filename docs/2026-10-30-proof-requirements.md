@@ -202,6 +202,7 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     a task waits, for room or for a start another task is making, it holds nothing. Paul agreed ("yes,
     I agree with all those recommendations") to the lead's recommendation; the wording here is the
     lead's, and so are the rules that follow from it, in `docs/commands.md`.
+    Not built yet: container memory, which a run still reserves by the 2026-12-28 rule below.
   - **Amendment, Paul, 2026-12-28:** a provider or a task may declare `container-gb`, a positive finite
     number: the peak memory of its containers. Where Docker runs in a VM, a run reserves its containers'
     total before starting the first, within three quarters of Docker's memory, in order of arrival; a
