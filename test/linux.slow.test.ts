@@ -264,7 +264,10 @@ test.skipIf(process.platform !== 'linux')(
       expect(await first.child.exited, first.text()).toBe(0);
       expect(await second.child.exited, second.text()).toBe(0);
       expect(held()).toEqual([]);
-      for (const f of [a, b]) expect(f.rows()).toMatchObject([{ outcome: 'green' }]);
+      expect(a.rows()).toMatchObject([
+        { task: 'a', outcome: 'green' },
+        { task: 'b', outcome: 'green' },
+      ]);
     } catch (error) {
       throw new Error(
         `${error}; a=${a.has('a')}, stop=${a.has('stopping')}, b=${b.has('b')}; ${first.text()} ${second?.text()}`,
