@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.78.1
+
+- No change in behaviour. The test of log-tail expiry now uses an offered run, and `docs/store.md`
+  says tails expire when jobs are posted.
+
 ## 0.78.0
 
 - Normal and background admission counts the larger of claimed cores and measured host CPU use,
