@@ -337,9 +337,15 @@ for (const noticed of ['result', 'claim']) {
       await waitFor(
         async () => (await f.sql`SELECT 1 FROM jobs WHERE claim_host IS NOT NULL`).length === 0,
         40,
-      ).catch((error) => {
-        // Seen once at host load 93: say what the worker was doing when it had not let go.
-        throw new Error(`${error.message}; worker stderr so far:\n${err}`);
+      ).catch(async (error) => {
+        // Seen twice under host load, silent past the worker's own 30 s limit: tell a hung worker
+        // from one that gave up, and a store call that never returned from one still refused.
+        const rows = JSON.stringify(
+          await f.sql`SELECT task, outcome, claim_host, renewed_at FROM jobs`,
+        );
+        throw new Error(
+          `${error.message}; worker exit ${child.exitCode}; jobs ${rows}; worker stderr so far:\n${err}`,
+        );
       });
       free();
       await waitFor(async () => child.exitCode !== null);
