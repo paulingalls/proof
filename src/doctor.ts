@@ -19,9 +19,9 @@ export async function doctor() {
   console.log(`Replica: ${diagnostic.replica}`);
   console.log(`Project: ${project}`);
   console.log(`Bun: ${Bun.version}`);
-  const newer = diagnostic.versions.filter((version) => compare(version, pkg.version) > 0);
+  const newer = diagnostic.versions.filter((version) => Bun.semver.order(version, pkg.version) > 0);
   console.log(
-    `Proof: ${pkg.version}${newer.length ? `; a live worker in this store runs ${newer.sort(compare).at(-1)}` : ''}`,
+    `Proof: ${pkg.version}${newer.length ? `; a live worker in this store runs ${newer.sort(Bun.semver.order).at(-1)}` : ''}`,
   );
   for (const worker of diagnostic.workers)
     console.log(
@@ -34,15 +34,6 @@ export async function doctor() {
     failed ||= resolved.reason !== undefined;
   }
   return failed ? 1 : 0;
-}
-
-function compare(a: string, b: string) {
-  const [x, y] = [a, b].map((version) => version.split('.').map(Number));
-  for (let index = 0; index < 3; index++) {
-    const difference = (x?.[index] ?? 0) - (y?.[index] ?? 0);
-    if (difference) return difference;
-  }
-  return 0;
 }
 
 async function diagnose(project: string) {

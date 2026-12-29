@@ -1213,9 +1213,8 @@ next report, so consecutive reports can differ by a hit.
 
 Events stay in `generate-events.jsonl` under `PROOF_STATE_DIR` (otherwise
 `XDG_STATE_HOME/proof` or `HOME/.local/state/proof`). Deleting that file resets the figures.
-An append failure prints `proof: generate event not recorded: ...` on stderr while preserving
-the command's stdout and exit result. An unreadable or malformed history makes `stats` exit 2;
-a malformed event names its file and line.
+An append failure ends the command with exit 2 and the file-system error on stderr.
+An unreadable history or invalid JSON makes `stats` exit 2.
 
 For a committed `text` task in `sets: [push]`, with no earlier history:
 
