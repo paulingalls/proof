@@ -592,9 +592,12 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   no generated declaration/provider/task code; disposition follows the amendment below.
 
   **Amendment, lead, 2026-12-29:** a setup that fails, unless the worker itself is being
-  stopped, declines that commit's listed jobs in this worker process, names the commit,
-  the exit and the retained log, and the worker goes on; `--once` exits 1. Operational
-  errors still exit 2. A new worker process tries again.
+  stopped, declines that commit's listed jobs locally for ten minutes from each failure, names
+  the commit, retry delay, exit and retained log, and the worker goes on. After expiry, the same
+  IDs become eligible in the same process, subject to polling and capacity; key declines remain
+  for the process lifetime. The timer does not keep the process alive; `--once` exits 1.
+  A new worker process can retry sooner. Newly posted IDs remain immediately eligible.
+  Operational errors still exit 2.
 
 ### The interface
 - **R16. The CLI** follows design §4.6:

@@ -28,7 +28,7 @@ const commands: Record<string, [string, string]> = {
   ],
   work: [
     workUsage,
-    'Run ordinary posted jobs for this project and host, or --fresh for fresh jobs only; register capacity and host use even while idle. Each job carries its own class; background jobs yield to normal work on this host. Only the oldest eligible background job ranks as normal after ten minutes since the later of its posting and the last retained background start for this project. Older null-class jobs run as normal. --once drains eligible jobs. Run worker.setup before generated declarations when preparation changes; retry after failure on the next start.',
+    'Run ordinary posted jobs for this project and host, or --fresh for fresh jobs only; register capacity and host use even while idle. Each job carries its own class; background jobs yield to normal work on this host. Only the oldest eligible background job ranks as normal after ten minutes since the later of its posting and the last retained background start for this project. Older null-class jobs run as normal. --once drains eligible jobs. Run worker.setup before generated declarations when preparation changes; retry after failure in ten minutes.',
   ],
   host: [
     hostUsage,

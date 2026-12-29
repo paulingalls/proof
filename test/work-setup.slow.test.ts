@@ -1,9 +1,18 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import pkg from '../package.json';
 import { exited, output, Postgres, waitFor, watchOutput } from './support/postgres';
 import { Repo } from './support/repo';
+import { document, setupCommand, task, workerSetupFixture } from './support/worker-setup';
 
 const repos: Repo[] = [];
 afterEach(() => {
@@ -14,9 +23,6 @@ function clone(source?: Repo) {
   repos.push(repo);
   return repo;
 }
-const document = (worker: unknown, extra = {}) =>
-  JSON.stringify({ version: 1, project: 'setup', worker, tasks: {}, ...extra });
-
 const valid = { setup: 'true', inputs: ['input'] };
 test.each([
   [{ ...valid, extra: true }, "unknown field 'extra'"],
@@ -54,51 +60,13 @@ test('work validates worker at HEAD before claims', () => {
   expect(result.err).toContain('worker setup: expected a nonempty string');
 });
 
-const setupCommand =
-  'mkdir -p .prepared; cat dependency > .prepared/value; echo setup >> .prepared/count';
-const task = (run = 'true', inputs = ['input']) => ({ run, inputs, platforms: [process.platform] });
 const bytes = (repo: Repo, path: string) => readFileSync(join(repo.path, path), 'utf8');
 
 describe('worker preparation', () => {
   const postgres = new Postgres();
   beforeAll(() => postgres.start(), 180_000);
   afterAll(() => postgres.close());
-  async function fixture(extra = {}, files = {}) {
-    const source = clone();
-    source.commit({
-      'proof.yaml': document(
-        { setup: setupCommand, inputs: ['dependency'] },
-        { tasks: { a: task() }, ...extra },
-      ),
-      '.gitignore': '.prepared/\n',
-      dependency: 'old',
-      input: 'old',
-      ...files,
-    });
-    const poster = clone(source);
-    const worker = clone(source);
-    const { PROOF_STORE, sql } = await postgres.database();
-    const env = { PROOF_STORE, PROOF_STATE_DIR: join(poster.path, '.git/state') };
-    const workerEnv = { PROOF_STORE, PROOF_STATE_DIR: join(worker.path, '.git/state') };
-    const post = (...args: string[]) => {
-      poster.git('push', '-q', 'origin', 'HEAD:refs/heads/posted');
-      const result = poster.cli(['post', ...args], env);
-      expect(result.code, result.err).toBe(0);
-    };
-    const work = (checkout = worker, cli?: string) => {
-      if (!cli) return checkout.cli(['work', '--once'], workerEnv);
-      const result = Bun.spawnSync([process.execPath, '--no-env-file', cli, 'work', '--once'], {
-        cwd: join(checkout.path, 'node_modules'),
-        env: checkout.cliEnv(workerEnv),
-      });
-      return {
-        code: result.exitCode,
-        out: result.stdout.toString(),
-        err: result.stderr.toString(),
-      };
-    };
-    return { source, poster, worker, sql, env, workerEnv, post, work };
-  }
+  const fixture = (extra = {}, files = {}) => workerSetupFixture(postgres, clone, extra, files);
 
   test.each([
     'installed',
@@ -372,7 +340,7 @@ YAML
     expect(failed.code, failed.out + failed.err).toBe(1);
     expect(failed.err.match(/work: declined commit/g)).toHaveLength(1);
     expect(failed.err).toContain(
-      `work: declined commit ${failedCommit}: worker setup exit 1; log:`,
+      `work: declined commit ${failedCommit} for 10 minutes: worker setup exit 1; log:`,
     );
     expect(await f.sql`SELECT outcome FROM jobs WHERE "commit" = ${newerCommit}`).toEqual([
       { outcome: 'green' },
@@ -402,21 +370,35 @@ YAML
     );
   });
 
-  test('a setup decline stays live and idle without retrying the listed jobs', async () => {
+  test('setup declines expire every ten minutes while key declines survive in the same worker', async () => {
     const f = await fixture();
-    const commit = f.poster.commit({
-      'proof.yaml': document(
-        {
-          setup: 'mkdir -p .prepared; echo attempt >> .prepared/count; exit 1',
-          inputs: ['dependency'],
-        },
-        { tasks: { a: task() } },
-      ),
+    const control = join(f.source.path, '.git');
+    const steps = join(control, 'steps');
+    const flag = join(control, 'fail');
+    f.source.write('.git/steps', '');
+    f.source.write('.git/fail', '');
+    const worker = {
+      setup: `if grep -q broken dependency; then echo attempt >> '${control}/attempts'; echo setup-err >&2; test ! -f '${flag}'; fi`,
+      inputs: ['dependency'],
+    };
+    const keyCommit = f.poster.commit({
+      'proof.yaml': document(worker, {
+        dimensions: { tool: 'printf "%s" "$TOOL"' },
+        tasks: { key: { ...task(`touch '${control}/key'`), dimensions: ['tool'] } },
+      }),
     });
-    f.post();
+    f.poster.git('push', '-q', 'origin', 'HEAD:refs/heads/posted');
+    expect(f.poster.cli(['post'], { ...f.env, TOOL: 'posted' }).code).toBe(0);
+    const [keyJob] = await f.sql`SELECT id FROM jobs WHERE "commit" = ${keyCommit}`;
     let out = '';
     let err = '';
-    const child = f.worker.spawnCli(['work'], { ...f.workerEnv, FAST_CLOCK_MS: '20000' });
+    const child = f.worker.spawnCli(['work'], {
+      ...f.workerEnv,
+      TOOL: 'different',
+      FAST_CLOCK_MS: '20000',
+      FAST_CLOCK_TIMEOUT_MS: '600000',
+      FAST_CLOCK_STEPS: steps,
+    });
     const done = watchOutput(
       child,
       (text) => {
@@ -427,28 +409,80 @@ YAML
       },
     );
     const alive = () => expect(child.exitCode, out + err).toBeNull();
-    try {
+    const idle = async () => {
+      const [initial] = await f.sql`SELECT seen_at::text AS seen_at FROM workers`;
       await waitFor(async () => {
         alive();
-        return out.includes('waiting for jobs') && err.includes(`declined commit ${commit}`);
+        const [next] = await f.sql`SELECT seen_at::text AS seen_at FROM workers`;
+        return next?.seen_at !== initial.seen_at;
       });
-      for (let sample = 0; sample < 2; sample++) {
-        const [initial] = await f.sql`SELECT seen_at::text AS seen_at FROM workers`;
-        await waitFor(async () => {
-          alive();
-          const [next] = await f.sql`SELECT seen_at::text AS seen_at FROM workers`;
-          return next?.seen_at !== initial.seen_at;
-        });
-      }
-      alive();
-      expect(bytes(f.worker, '.prepared/count')).toBe('attempt\n');
+    };
+    try {
+      await waitFor(async () => out.includes('key: key differs from posted key'));
+      const commit = f.poster.commit({
+        'proof.yaml': document(worker, { tasks: { a: task() } }),
+        dependency: 'broken',
+      });
+      f.post();
+      const original = await f.sql`SELECT id, outcome FROM jobs WHERE "commit" = ${commit}`;
+      await waitFor(async () => err.includes(`declined commit ${commit}`));
+      for (let sample = 0; sample < 2; sample++) await idle();
+      expect(bytes(f.source, '.git/attempts')).toBe('attempt\n');
+      expect(await f.sql`SELECT id, outcome FROM jobs WHERE "commit" = ${commit}`).toEqual(
+        original,
+      );
       const doctor = f.poster.cli(['doctor'], f.env);
       expect(doctor.code, doctor.err).toBe(0);
       expect(doctor.out).toContain('project setup');
       expect(doctor.out).toContain('live; last seen');
+      expect(bytes(f.source, '.git/steps.armed')).toBe('600000\n');
+      appendFileSync(steps, '\n');
+      await waitFor(async () => (err.match(/declined commit/g) ?? []).length === 2);
+      await idle();
+      expect(bytes(f.source, '.git/attempts')).toBe('attempt\n'.repeat(2));
+      const healthy = f.poster.commit({ dependency: 'healthy', input: 'healthy' });
+      f.post();
+      await waitFor(async () => {
+        alive();
+        const rows = await f.sql`SELECT outcome FROM jobs WHERE "commit" = ${healthy}`;
+        return rows.length === 1 && rows[0].outcome === 'green';
+      });
+      expect(bytes(f.source, '.git/attempts')).toBe('attempt\n'.repeat(2));
+      expect(await f.sql`SELECT id, outcome FROM jobs WHERE "commit" = ${commit}`).toEqual(
+        original,
+      );
+      const failures = err.split('\n').filter((line) => line.includes(`declined commit ${commit}`));
+      expect(failures).toHaveLength(2);
+      for (const line of failures) {
+        expect(line).toContain('for 10 minutes: worker setup exit 1; log:');
+        expect(readFileSync(line.match(/; log: (.+)/)?.[1] as string, 'utf8')).toContain(
+          'setup-err',
+        );
+      }
+      expect(bytes(f.source, '.git/steps.armed')).toBe('600000\n'.repeat(2));
+      rmSync(flag);
+      appendFileSync(steps, '\n');
+      await waitFor(async () => {
+        alive();
+        const rows = await f.sql<
+          { id: string; outcome: string | null }[]
+        >`SELECT id, outcome FROM jobs WHERE "commit" = ${commit}`;
+        return rows.length === original.length && rows.every((row) => row.outcome === 'green');
+      });
+      expect(bytes(f.source, '.git/attempts')).toBe('attempt\n'.repeat(3));
+      expect(out.match(/key: key differs from posted key/g)).toHaveLength(1);
+      expect(await f.sql`SELECT id, outcome FROM jobs WHERE id = ${keyJob.id}`).toEqual([
+        { id: keyJob.id, outcome: null },
+      ]);
+      expect(existsSync(join(control, 'key'))).toBe(false);
       child.kill('SIGTERM');
       await exited(child, done);
       expect((await done).code).toBe(143);
+    } catch (error) {
+      throw new Error(
+        `${error}\nstdout: ${out}\nstderr: ${err}\nattempts: ${existsSync(join(control, 'attempts')) ? bytes(f.source, '.git/attempts') : 'none'}`,
+        { cause: error },
+      );
     } finally {
       child.kill('SIGKILL');
       await done;

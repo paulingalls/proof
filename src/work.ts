@@ -60,7 +60,7 @@ export async function work(args: string[]) {
   if (!url) throw new Error('work requires a shared store');
   let jobs = new Jobs(store.shared);
   await jobs.addLogReader(hostname(), logPublicKey());
-  const declined: string[] = [];
+  let declined: string[] = [];
   let failed = false;
   let interrupted = 0;
   let draining = false;
@@ -167,8 +167,13 @@ export async function work(args: string[]) {
         if (interrupted || draining) break;
         claims.check();
         if (setupFailure) {
-          console.error(`work: declined commit ${commit}: worker setup ${setupFailure}`);
+          console.error(
+            `work: declined commit ${commit} for 10 minutes: worker setup ${setupFailure}`,
+          );
           declined.push(...candidates.map((job) => job.id));
+          setTimeout(() => {
+            declined = declined.filter((id) => !candidates.some((job) => job.id === id));
+          }, 600_000).unref();
           failed = true;
           continue;
         }
