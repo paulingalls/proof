@@ -23,7 +23,10 @@ function killMarkedProcesses(marker: string) {
 export class RunProcesses {
   readonly memory = new TaskMemories();
   interrupted: 'SIGINT' | 'SIGTERM' | 'SIGHUP' | undefined;
-  aborted = false;
+  failure: { error: unknown } | undefined;
+  get aborted() {
+    return this.failure !== undefined;
+  }
   private parentLost = false;
   private hangupAt: number | undefined;
   private hangupTimer: ReturnType<typeof setTimeout> | undefined;
@@ -32,8 +35,8 @@ export class RunProcesses {
   get cancelled() {
     return this.aborted || this.interrupted !== undefined;
   }
-  abort() {
-    this.aborted = true;
+  abort(error: unknown) {
+    this.failure ??= { error };
     for (const [child, stopping] of this.active) if (!stopping) signalGroup(child.pid, 'SIGKILL');
   }
   private interrupt(signal: 'SIGINT' | 'SIGTERM' | 'SIGHUP') {

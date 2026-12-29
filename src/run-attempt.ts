@@ -120,8 +120,10 @@ export async function runAttempt({
     cpuSeconds = result.cpuSeconds ?? null;
     peakGb = result.peak === undefined ? null : result.peak / 2 ** 30;
     // A command can print a pass and then crash while exiting; only its status tells the two apart.
-    const ending =
-      processes.cancelled || result.budgetKilled || outcome === 'green'
+    const failure = processes.failure;
+    const ending = failure
+      ? `run aborted: ${failure.error instanceof Error ? failure.error.message : String(failure.error)}`
+      : processes.cancelled || result.budgetKilled || outcome === 'green'
         ? undefined
         : result.signal
           ? `killed by ${result.signal}`
