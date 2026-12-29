@@ -143,3 +143,57 @@ for (const trigger of ['local', 'remote', 'return']) {
     }
   });
 }
+
+test('a returned job keeps the next provider alive during a serial stop', async () => {
+  const control = directory();
+  const f = await setup(
+    postgres,
+    {
+      seed: task(gated(control, 'seed'), { needs: ['p', 'q'] }),
+      dependent: task(`${gated(control, 'dependent')}; test ! -f '${control}/q-stopped'`, {
+        needs: ['q'],
+      }),
+    },
+    {
+      providers: {
+        p: { start: 'true', stop: gated(control, 'p-stopping') },
+        q: {
+          start: `echo start >> '${control}/q'`,
+          stop: `echo stop >> '${control}/q'; touch '${control}/q-stopped'`,
+        },
+      },
+    },
+  );
+  expect(f.post('--tasks', 'dependent').code).toBe(0);
+  await f.sql`UPDATE jobs SET claim_host = 'remote-host', claim_token = 'remote-token', claimed_at = clock_timestamp()::text WHERE task = 'dependent'`;
+  const offered = launch(f.poster, ['run', '--offer', '--jobs', '2'], f.env);
+  const has = (id: string) => existsSync(join(control, id));
+  try {
+    await waitFor(async () => has('seed'));
+    writeFileSync(join(control, 'release-seed'), '');
+    await waitFor(async () => has('p-stopping'));
+    await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL WHERE task = 'dependent'`;
+    await waitFor(async () => has('dependent'));
+    expect(readFileSync(join(control, 'q'), 'utf8')).toBe('start\n');
+    writeFileSync(join(control, 'release-p-stopping'), '');
+    await waitFor(async () => offered.out().includes("provider 'p' stop done"));
+    expect(readFileSync(join(control, 'q'), 'utf8')).toBe('start\n');
+    writeFileSync(join(control, 'release-dependent'), '');
+    const result = await offered.done;
+    expect(result.code, result.out + result.err).toBe(0);
+    expect(readFileSync(join(control, 'q'), 'utf8')).toBe('start\nstop\n');
+    expect(result.out.indexOf("provider 'q' stop done")).toBeLessThan(
+      result.out.indexOf('summary:'),
+    );
+    const [job] = await f.sql`SELECT outcome FROM jobs WHERE task = 'dependent'`;
+    expect(job.outcome).toBe('green');
+  } catch (error) {
+    throw new Error(
+      `${error}\n${offered.out()} ${offered.err()}\nq: ${has('q') ? readFileSync(join(control, 'q'), 'utf8') : 'missing'}\njobs: ${JSON.stringify(await f.sql`SELECT task, claim_host, outcome FROM jobs`)}`,
+    );
+  } finally {
+    for (const id of ['seed', 'p-stopping', 'dependent'])
+      writeFileSync(join(control, `release-${id}`), '');
+    await offered.done;
+  }
+});
