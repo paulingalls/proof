@@ -1,9 +1,17 @@
 # Changelog
 
-## 0.80.1
+## 0.80.2
 
 - Retained logs and their artifacts older than two days are deleted on the next failure
   or incomplete log retained in that project. The newest-ten limit per label still applies.
+
+## 0.80.1
+
+- `proof stats --json` gives each task `cpu`: for each platform, how many attempts in the window have
+  a CPU reading and their total CPU seconds, red and incomplete ones included. It is `null` when
+  there are none. Use it to size what a test costs: `cores` is a peak, chosen so that a price never
+  overloads a host, so runs times median times `cores` overstates. It leaves out containers,
+  simulators, emulators and provider starts. Readings are complete from 2026-12-28.
 
 ## 0.80.0
 
