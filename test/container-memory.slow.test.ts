@@ -365,15 +365,16 @@ async function retainedWorker(gb: number, load: ReturnType<typeof loaded>, gateS
   const f = await setup(
     postgres,
     {
-      seed: posted(gated(control, 'seed'), { needs: ['p'] }),
-      sibling: posted(gated(control, 'sibling'), { needs: ['p'], 'container-gb': 4 }),
-      dependent: posted(gated(control, 'dependent'), { 'container-gb': gb }),
+      seed: posted(gated(control, 'seed'), { needs: ['p'], lane: 'one' }),
+      sibling: posted(gated(control, 'sibling'), { needs: ['p'], 'container-gb': 4, lane: 'one' }),
+      dependent: posted(gated(control, 'dependent'), { 'container-gb': gb, lane: 'one' }),
       holder: posted(gated(control, 'holder'), {
         platforms: undefined,
         ...(gateStop ? { 'container-gb': 2 } : {}),
       }),
     },
     {
+      lanes: { one: 1 },
       providers: {
         p: provider(
           3,
