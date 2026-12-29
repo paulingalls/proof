@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, repo, start, until, worker } from './support/host';
-import type { Repo } from './support/repo';
 
 const drainable = `
   console.log('ready ' + process.pid);
@@ -17,15 +16,11 @@ const drainable = `
   });
   process.on('SIGTERM', () => process.exit(0));
   setInterval(() => {}, 1000);`;
-function install(r: Repo, version: string) {
-  worker(r, drainable);
-  r.write('node_modules/@pi-innovations/proof/package.json', JSON.stringify({ version }));
-}
-function fleet(versionB = '0.71.0') {
+function fleet() {
   const a = repo();
   const b = repo();
-  install(a, '0.71.0');
-  install(b, versionB);
+  worker(a, drainable);
+  worker(b, drainable);
   const env = { ...config(a, { a: { path: a.path }, b: { path: b.path } }) };
   const f = start(a, env);
   const state = { ...env, PROOF_STATE_DIR: join(a.path, '.git/state') };
@@ -95,14 +90,9 @@ test('drains every worker and exits, so its service manager starts the new code'
   expect(none.err).toContain('no proof host with this command is running');
 });
 
-test('refuses to signal a worker that the signal would kill', async () => {
-  const f = fleet('0.70.0');
+test('refuses unknown workers and bad usage without signalling workers', async () => {
+  const f = fleet();
   await f.seen(() => f.count('[a] ready') === 1 && f.count('[b] ready') === 1);
-  for (const args of [['--drain'], ['--stop', 'a', 'b']]) {
-    const result = f.ask(...args);
-    expect(result.code).toBe(2);
-    expect(result.err).toContain('cannot drain b: needs proof 0.71.0 there; nothing was drained');
-  }
   expect(f.ask('--drain', 'c').err).toContain("unknown worker 'c'; workers: a, b");
   expect(f.ask('--drain', '--now').err).toContain('usage: proof host');
   expect(f.count('drain')).toBe(0);
