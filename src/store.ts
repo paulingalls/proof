@@ -71,6 +71,21 @@ export class Store {
     }
   }
 
+  /** A failed close must not replace the first error. */
+  static async use<T>(project: string, work: (store: Store) => Promise<T>) {
+    const store = await Store.open(project);
+    try {
+      return await work(store);
+    } catch (error) {
+      try {
+        await store.close();
+      } catch {}
+      throw error;
+    } finally {
+      await store.close();
+    }
+  }
+
   get shared() {
     if (!this.remote || this.offline) throw new Error('shared store is unavailable');
     return this.remote;

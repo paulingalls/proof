@@ -15,8 +15,7 @@ export async function flakes(args: string[]) {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1 - days);
   if (!Number.isSafeInteger(days) || !Number.isFinite(+start)) throw new Error(flakesUsage);
   const { project } = declarations(new RefTree('HEAD'));
-  const store = await Store.open(project);
-  try {
+  await Store.use(project, async (store) => {
     const rows = await store.flakes(project, start.toISOString());
     console.log(
       rows.length
@@ -26,12 +25,5 @@ export async function flakes(args: string[]) {
           ].join('\n')
         : `no contradictions in ${days}d`,
     );
-  } catch (error) {
-    try {
-      await store.close();
-    } catch {}
-    throw error;
-  } finally {
-    await store.close();
-  }
+  });
 }

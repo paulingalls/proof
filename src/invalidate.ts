@@ -31,18 +31,10 @@ export async function invalidate(args: string[]) {
     if (current.key === undefined) throw new Error(`undecidable: ${current.reason}`);
     selected = current.key;
   }
-  const store = await Store.open(project);
-  try {
+  return Store.use(project, async (store) => {
     const result = await store.invalidate(project, id, selected, hostname(), tree.commit);
     return result.shared === undefined
       ? `deleted ${result.local} proof(s)`
       : `deleted ${result.local} local proof(s); deleted ${result.shared} shared proof(s)`;
-  } catch (error) {
-    try {
-      await store.close();
-    } catch {}
-    throw error;
-  } finally {
-    await store.close();
-  }
+  });
 }

@@ -47,8 +47,7 @@ export async function stats(args: string[]) {
   const tasks = selectTasks(view.tasks, set);
   if (by && ![...tasks.values()].some((task) => task.dimensions?.some(([name]) => name === by)))
     throw new Error(statsUsage);
-  const store = await Store.open(view.project);
-  try {
+  await Store.use(view.project, async (store) => {
     if (neverGreen) {
       const today = localDay(now);
       const history = await store.history(view.project, today, today);
@@ -203,12 +202,5 @@ export async function stats(args: string[]) {
           })
         : lines.join('\n'),
     );
-  } catch (error) {
-    try {
-      await store.close();
-    } catch {}
-    throw error;
-  } finally {
-    await store.close();
-  }
+  });
 }
