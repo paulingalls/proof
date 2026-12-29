@@ -484,7 +484,7 @@ export async function executeRun({
       } finally {
         await pool.close();
         processes.close();
-        budget?.close();
+        budget?.close(processes.failure?.error);
       }
     }
   }

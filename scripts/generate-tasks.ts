@@ -57,7 +57,7 @@ const represents: Record<string, string> = {
   'heartbeat-thread': 'worker-books workers previous-release work-load',
   help: '',
   'held-claims':
-    'worker-books offer offer-recovery work work-room work-recovery work-setup work-fresh workers previous-release job-logs',
+    'silent-worker worker-books offer offer-recovery work work-room work-recovery work-setup work-fresh workers previous-release job-logs',
   offer: 'run-on-platform offer offer-recovery offer-fresh',
   host: 'previous-release',
   'host-control': 'host-drain',
@@ -95,7 +95,7 @@ const represents: Record<string, string> = {
   'run-process': 'provider-limits interrupt jobs-interrupt orphan reap task-memory timeout',
   'run-task':
     'start-room run-on-platform contested delivered job-logs rerun-red fresh-run provider-wait strict-inputs offer offer-recovery provider-cores host-core-budget build-wait previous-release jobs provider-revision',
-  run: 'worker-books provider-limits provider-wait offer-stop start-room run-on-platform job-needs work-room background-runs immediate-runs contested container-memory container-workers fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips provider-cores build-wait previous-release provider-revision',
+  run: 'silent-worker worker-books provider-limits provider-wait offer-stop start-room run-on-platform job-needs work-room background-runs immediate-runs contested container-memory container-workers fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips provider-cores build-wait previous-release provider-revision',
   sandbox: 'sandbox sandbox-cleanup sandbox-pool workspace-sandbox symlinked-links delivered',
   scan: 'imports import-types',
   scratch: 'provider-records reap sandbox-cleanup',
@@ -114,7 +114,7 @@ const represents: Record<string, string> = {
   unkeyed: 'unkeyed super-only delivered',
   why: '',
   'worker-setup': 'work-setup',
-  work: 'worker-books work-fit background-runs work-recovery work-drain job-needs container-memory container-workers',
+  work: 'silent-worker worker-books work-fit background-runs work-recovery work-drain job-needs container-memory container-workers',
   workspaces: 'workspaces workspace-sandbox',
   'yaml-keys': 'declarations host-workers',
 };

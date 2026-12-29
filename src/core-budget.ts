@@ -428,13 +428,16 @@ export class CoreBudget {
     this.refusal.clear();
   }
 
-  close() {
+  close(failure?: unknown) {
     try {
       this.write('closing', () => {
         this.db.query('DELETE FROM waiters WHERE run = ?').run(this.run);
         this.db.query('DELETE FROM background_waiters WHERE run = ?').run(this.run);
         this.db.query('DELETE FROM solos WHERE run = ?').run(this.run);
       });
+    } catch (error) {
+      if (failure !== undefined) console.error(`proof: ${failure}`);
+      throw error;
     } finally {
       this.db.close();
     }
