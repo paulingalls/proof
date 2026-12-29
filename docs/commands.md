@@ -324,7 +324,7 @@ Load average does not control admission.
 While another run on the host sharing its state directory has a `solo` task running, or more to
 come after one, a worker claims nothing, its own host's jobs included, and prints
 `work: no room; a solo task is running on this host` about once a minute. Jobs it already runs
-finish, and other runs are not held.
+finish, and other runs are not held. See [before you use `solo`](#before-you-use-solo).
 
 A hold prints `core budget: holding <task>; price <p> cores; claimed <c> of <capacity> cores`,
 with the held task's full price (including needed providers) and claimed cores to one decimal.
@@ -1341,6 +1341,28 @@ proof flakes --since 7d
 There is no command that deletes a proof. To run a proven task again use
 `proof run --fresh --tasks <t>`: its green replaces the proof and its red deletes it.
 
+
+## Before you use `solo`
+
+`solo` stops everything else in its run, and stops every worker on the host from taking jobs,
+whatever the task's own CPU use. The cost falls on every project that shares the host. It does not
+promise a quiet host either: jobs already running finish, and other local runs carry on. Use it
+only for a task that gives wrong answers beside other work, after you have seen it do so.
+
+| The task | Declare |
+| --- | --- |
+| must not run beside others of its kind (one browser, one port, one device) | a lane with a limit of 1, such as `lanes: {browser: 1}` |
+| uses many cores or much memory in its own processes | nothing: proof prices it by its recorded use |
+| uses many cores or much memory through a service or simulator | `cores` and `memory-gb` on that provider |
+| starts containers | `container-gb` |
+| fails when the host is busy | fix what it waits for: an event, not a time |
+| really measures elapsed time, or compares pictures that change under load | `solo`, for that task alone |
+
+A lane limits one run. Two runs on a host, such as a worker and a push, can still overlap, so a
+fixed port or shared device needs its own lock or a number per slot (`PROOF_LANE_SLOT`).
+
+Split a suite so that only the part that needs `solo` has it, and keep that part short. To move a
+task off `solo`, change its lane, run it beside other work several times and compare its results.
 
 ## Generated declarations
 
