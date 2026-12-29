@@ -1350,7 +1350,9 @@ and cannot publish proof.
 Literal absolute `importlib.import_module('m')`, `import_module('m')` and `__import__('m')`
 calls follow the same resolution. Any `<expr>.import_module(...)` receiver is treated
 the same way, including `loader.import_module('m')`, `obj.loader.import_module('m')`,
-`factory().import_module('m')` and `loaders[0].import_module('m')`.
+`factory().import_module('m')` and `loaders[0].import_module('m')`. A name written with a
+backslash in a non-raw string, such as `'\x6d'`, is not decoded: it is undecidable like a
+computed name.
 Computed arguments and relative calls requiring package context are undecidable.
 Call aliases are not inferred. Imports inside functions,
 conditionals, parenthesized lists and backslash continuations are followed. Import-looking

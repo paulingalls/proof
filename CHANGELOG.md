@@ -13,6 +13,9 @@
 - `proof host --help` prints the forms of the command and the path of the installed
   `docs/commands.md`; the host file, restart rules and service examples are in its sections
   "Keeping a host's workers running" and "Draining workers", no longer in the help text.
+- A Python `import_module("...")` or `__import__("...")` name written with a backslash escape is no
+  longer decoded: the task is undecidable, as for a computed name, and runs every time. Write the
+  module name plainly or in a raw string.
 
 ## 0.73.1
 
