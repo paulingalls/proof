@@ -1,4 +1,4 @@
-import type { CoreUsage } from './core-budget';
+import type { CoreUsage } from './host-room';
 import type { JobNeeds } from './job-needs';
 import { expireHistory } from './jobs-schema';
 import type { Backend, Outcome, Query } from './store';
