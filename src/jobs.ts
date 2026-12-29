@@ -1,6 +1,7 @@
 import type { CoreUsage } from './core-budget';
 import type { JobNeeds } from './job-needs';
 import type { Backend, Outcome, Query } from './store';
+import { supportedPlatforms } from './task-options';
 
 const leaseSeconds = 90;
 export const renewalMilliseconds = 20_000;
@@ -15,6 +16,7 @@ export type JobKind = 'ordinary' | 'fresh';
 
 export type Job = {
   kind: JobKind;
+  target?: string;
   id: string;
   project: string;
   commit: string;
@@ -59,15 +61,28 @@ export type Worker = {
   live: boolean;
 };
 
-type StoredJob = Omit<Job, 'kind'>;
+type StoredJob = Omit<Job, 'kind' | 'target'>;
 type StoredWorker = Omit<Worker, 'kind'>;
 
-function encode(value: string, kind: JobKind) {
+/** The first release whose workers ask for a job sent to one platform; older ones never list it. */
+export const targetedFrom = '0.76.0';
+
+function encode(value: string, kind: JobKind, target?: string) {
+  if (target) return `on:${target}:${value}`;
   return kind === 'fresh' ? `fresh:${value}` : value;
 }
 
 function decodeJob(row: StoredJob): Job {
   const fresh = row.key.startsWith('fresh:');
+  const target = row.key.startsWith('on:') ? row.key.split(':')[1] : undefined;
+  if (target)
+    return {
+      ...row,
+      kind: 'ordinary',
+      target,
+      key: row.key.slice(`on:${target}:`.length),
+      platforms: JSON.stringify([target]),
+    };
   return {
     ...row,
     kind: fresh ? 'fresh' : 'ordinary',
@@ -93,11 +108,16 @@ function eligibility(
   return {
     predicate: `project = ? AND outcome IS NULL AND claim_host IS NULL
       AND claim_token IS NULL
-      ${platform === undefined ? `AND key ${kind === 'fresh' ? 'LIKE' : 'NOT LIKE'} 'fresh:%'` : 'AND platforms::jsonb @> ?::text::jsonb'}
+      ${platform === undefined ? `AND key ${kind === 'fresh' ? 'LIKE' : 'NOT LIKE'} 'fresh:%'` : `AND (platforms::jsonb @> ?::text::jsonb${kind === 'ordinary' ? ' OR platforms::jsonb @> ?::text::jsonb' : ''})`}
       ${declined.length ? `AND id NOT IN (${declined.map(() => '?').join(', ')})` : ''}`,
     values: [
       project,
-      ...(platform === undefined ? [] : [JSON.stringify([encode(platform, kind)])]),
+      ...(platform === undefined
+        ? []
+        : [
+            JSON.stringify([encode(platform, kind)]),
+            ...(kind === 'ordinary' ? [JSON.stringify([`on:${platform}`])] : []),
+          ]),
       ...declined,
     ],
   };
@@ -124,12 +144,13 @@ export class Jobs {
 
   async newestRed(project: string, task: string, key: string) {
     const [row] = await this.query<StoredJob>(
-      `SELECT ${columns} FROM jobs WHERE project = ? AND task = ? AND key IN (?, ?)
+      `SELECT ${columns} FROM jobs WHERE project = ? AND task = ? AND key IN (?, ?, ?, ?)
        AND outcome = 'red' ORDER BY finished_at DESC LIMIT 1`,
       project,
       task,
       key,
       encode(key, 'fresh'),
+      ...supportedPlatforms.map((platform) => encode(key, 'ordinary', platform)),
     );
     return row && decodeJob(row);
   }
@@ -207,6 +228,7 @@ export class Jobs {
     publicKey?: string,
     kind: JobKind = 'ordinary',
     generated?: string,
+    target?: string,
   ) {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       // The connection keeps their order, so ids still follow the declarations.
@@ -217,8 +239,8 @@ export class Jobs {
             project,
             commit,
             task,
-            encode(key, kind),
-            platforms.map((platform) => encode(platform, kind)),
+            encode(key, kind, target),
+            target ? [`on:${target}`] : platforms.map((platform) => encode(platform, kind)),
             host,
             rerunReason,
             needs,

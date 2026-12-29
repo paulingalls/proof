@@ -1,4 +1,4 @@
-import { lookup, newestResult, type Proof } from './store-proof';
+import { lookup, newestResult, type Proof, redHost } from './store-proof';
 
 export { lookup } from './store-proof';
 
@@ -106,7 +106,7 @@ export class Store {
         const proof = await lookup(project, task, key, this.remote.query, false);
         await this.observe(project, task, key, this.remote.query, proof);
         const [red] = await this.local.query<{ red_commit: string; red_host: string }>(
-          `SELECT r."commit" AS red_commit, r.host AS red_host
+          `SELECT r."commit" AS red_commit, ${redHost('r')} AS red_host
           FROM unshared_reds u JOIN results r ON r.id = u.result_id
           WHERE u.project = ? AND u.task = ? AND u.key = ?`,
           project,
@@ -189,7 +189,7 @@ export class Store {
     let red = proof;
     if (!proof) {
       [red] = await query<Proof>(
-        `SELECT r."commit" AS red_commit, r.host AS red_host
+        `SELECT r."commit" AS red_commit, ${redHost('r')} AS red_host
         FROM contradictions c JOIN results r ON r.id = c.red_result
         WHERE c.project = ? AND c.task = ? AND c.key = ? AND c.deleted_proof = 1 LIMIT 1`,
         project,

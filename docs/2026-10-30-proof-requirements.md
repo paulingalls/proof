@@ -405,6 +405,22 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   providers own transient service state and cleanup, while installed dependencies and proof
   records retain their existing lifetimes.
 
+  **Amendment, Paul, 2026-12-28 — named-platform validation:** "no, proof should count
+  everywhere or we won't get any value running on a different platform like linux. instead
+  lets let runs target a platform like simplyhuman suggested. Then when a project gets a red,
+  they can validate it where the red occurred."
+  `run --on darwin|linux` forces selected tasks to execute on that platform: here when it
+  matches, otherwise through the existing offer lifecycle, with no local fallback. Every
+  selected task must declare the target; otherwise exit 2 before executing or posting.
+  `post --on` always posts. Ordinary target workers take these jobs, fresh workers do not,
+  and older workers cannot see their encoded platform token. Execution intent belongs to
+  each targeted job, superseding the worker-wide fresh rule above only for targeted jobs;
+  plain ordinary decisions and fresh super publication remain unchanged. These results are
+  ordinary, store the executing platform, and green proves the unchanged key everywhere.
+  The target extends the fresh job encoding in the same queue, with normal priority unless
+  background is requested. Run refuses combination with fresh, staged, since, strict-inputs
+  or immediate priority; post refuses fresh. No hint or automatic routing follows a red.
+
   **Amendment, Paul/card review, 2026-12-27 — registered workers:** running workers record
   host, project, platform, host capacity, sampled host claimed cores, installed proof version
   and store-clock seen time in additive Postgres-only rows keyed by project/host. The existing

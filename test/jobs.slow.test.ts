@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
+import { runUsage } from '../src/run-options';
 import { fixture, spawn, stop, task, until, wait } from './support/jobs';
 import { withoutResources } from './support/repo';
 
@@ -47,9 +48,7 @@ test('jobs requires one positive safe integer', () => {
   ]) {
     const result = f.run(...args);
     expect(result.code).toBe(2);
-    expect(result.err).toContain(
-      'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>]',
-    );
+    expect(result.err).toContain(runUsage);
   }
   for (let invocation = 0; invocation < 2; invocation++) {
     const selected = f.run('--jobs', '2', '--tasks', 'a');

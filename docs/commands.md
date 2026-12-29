@@ -22,7 +22,7 @@ proof post [--set <name> | --tasks <id> ...] [--wait]  ask workers to run unprov
 proof plan [--since <ref>] [--set <name>] [--json]  what must run, and why
 proof why <task>            current key parts and changes since the newest proof
 proof status --ref <ref> [--set <name>] [--json]  proof state at a committed ref
-proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]  run tasks and record each result
+proof run [--fresh | --staged | --since <ref> | --on <platform>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]  run tasks and record each result
 proof record <task> --outcome green|red|incomplete [--seconds N]
 proof flakes [--since Nd]    tasks ranked by ordinary contradictions
 proof lint                   check declarations against the staged tree
@@ -43,8 +43,13 @@ When no proof remains and the newest clean green/red result at the current key i
 `plan`, `status` and `run` print:
 
 ```text
-REFUSED check: no input changed since red at <commit> on <host> <time>
+REFUSED check: no input changed since red at <commit> on <host> (<platform>) <time>
 ```
+
+`(<platform>)` is `darwin` or `linux`, where the red ran; a contested proof names it the same way
+(`contested: red at <commit> on <host> (<platform>) after green`). To run the task there again,
+use `proof run --on <platform> --tasks <id>`. A red stored before platforms were recorded has none
+and prints the host alone.
 
 A red counts only if it ran on this host's platform or on one the task's `platforms` list here, so
 a red from trying a task on Linux does not refuse it in a checkout that keeps it on a Mac. Reds
@@ -126,6 +131,40 @@ exit 1 as local ones do, and repeat after the run as `<outcome> <task>; ran on <
 `--offer` with `--staged`, `--strict-inputs`, `--priority immediate`, or a duplicate `--offer`, is a usage error
 (exit 2). With `--since <ref>` only the tasks it would run are posted; UNREACHED ones are not.
 
+`proof run --on darwin|linux` forces execution of the selection on that named platform.
+Every selected task must declare it in `platforms`; a mismatch or absent declaration exits 2
+naming the task and its declarations, before any task runs or job is posted.
+
+```sh
+proof run --on darwin --tasks a
+proof post --on darwin --tasks a
+```
+
+On the matching host, run executes here even if proven; explicit `--offer` posts nothing.
+On another host, run implies offering and waits without starting local admission or providers.
+Only ordinary workers of the target platform take the jobs; fresh workers leave them alone.
+No live eligible worker prints `no live worker takes [<platform>]` and the run keeps waiting.
+A worker running proof older than 0.76.0 never sees such a job and does not count. When only such
+workers of the platform are live the line names them, and the job waits until one is restarted on
+0.76.0 or later:
+
+```text
+no live worker takes [linux]: workers older than proof 0.76.0 cannot see a job sent to one platform: build-1 (0.75.0)
+```
+
+Released or expired jobs stay remote. Store loss, changed identity or a green without a shared
+proof fails loudly (exit 2), with no local fallback. Interruption leaves the posted jobs open.
+`post --on` always posts, including on the matching host; add `--wait` to wait for results.
+
+Targeted jobs use normal priority by default or `--priority background`. They execute even if
+the key is proven, without forcing an ordinary sibling in the same worker batch. Their results
+are ordinary: green proves the same key on every platform; red contests or refuses as usual,
+with its executing platform stored. No keys change and no automatic routing follows a red.
+`--rerun-red <reason>` supplies the recorded reason over a red; otherwise the reason names the
+targeted execution. Run refuses `--on` with `--fresh`, `--staged`, `--since`, `--strict-inputs`
+or immediate priority (exit 2). Post refuses `--on` with `--fresh`. Unknown platforms, repeated
+or missing targets are usage errors; `--on` is also accepted after `--tasks`.
+
 `proof run --fresh --offer` is a shared nightly: every selected task executes, proven or not.
 Tasks declaring `platforms` are posted as fresh jobs, which only `proof work --fresh` takes; the
 rest, and whatever no fresh worker claims, run here. A fresh job already open for the same content
@@ -143,7 +182,7 @@ reacquires a job slot before running its command.
 Reacquisition reserves the full task price, including needed providers, again through the
 shared budget. At most N task commands run concurrently with `--jobs N`. A `solo` task remains exclusive during startup.
 `--jobs 1` preserves serial execution and live output.
-`--jobs` accepts a positive safe integer. The mode (`--fresh`, `--staged` or `--since <ref>`),
+`--jobs` accepts a positive safe integer. The mode (`--fresh`, `--staged`, `--since <ref>` or `--on <platform>`),
 `--strict-inputs`, `--jobs N` and `--set <name>` may appear in any order.
 `--tasks <id> ...` consumes the remaining task IDs and must come last;
 `--strict-inputs`, `--offer` and `--priority` are also accepted after it. Repeated flags, conflicting modes, both selectors, missing values
@@ -1500,7 +1539,7 @@ can write jobs can have workers run a repository's commands at a commit. Workers
 
 `post` prints `no live worker takes [linux]` once per distinct unsupported stored platform
 list, including reposts, before waiting. Any live same-project worker of the requested kind on a listed platform
-suppresses it, even if busy. Fresh posts print `no live fresh worker takes [linux]`. Lost and foreign-project workers do not. This is advisory: jobs
+suppresses it, even if busy. Fresh posts print `no live fresh worker takes [linux]`. Lost and foreign-project workers do not, nor for `post --on` do workers older than 0.76.0, which the line then names. This is advisory: jobs
 stay posted and exit status is unchanged. Registry read failures remain operational errors.
 
 ## Work

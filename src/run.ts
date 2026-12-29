@@ -12,7 +12,7 @@ import { providerMismatch } from './provider-inputs';
 import { recoverProviders } from './provider-records';
 import { Providers } from './providers';
 import { type ClaimSource, dispatch } from './run-admission';
-import { runOptions } from './run-options';
+import { runOptions, validateTarget } from './run-options';
 import { RunProcesses } from './run-process';
 import { runTask, type TaskResult } from './run-task';
 import { localDay, Store } from './store';
@@ -34,11 +34,14 @@ export async function executeRun({
   jobs,
   set,
   requested,
+  target,
+  forcedTasks,
   rerunReasons,
   expectedKeys,
   completed,
   source,
 }: ReturnType<typeof runOptions> & {
+  forcedTasks?: Map<string, string>;
   rerunReasons?: Map<string, string>;
   expectedKeys?: Map<string, string>;
   completed?: (id: string, result: TaskResult) => void | Promise<void>;
@@ -46,6 +49,15 @@ export async function executeRun({
 }) {
   const capacity = hostCapacity();
   const fresh = mode === '--fresh';
+  const remoteTarget = target !== undefined && target !== process.platform;
+  const forceReason = (id: string) => {
+    const platform = target ?? forcedTasks?.get(id);
+    return fresh
+      ? 'fresh execution requested'
+      : platform
+        ? `execution on ${platform} requested`
+        : undefined;
+  };
   const staged = mode === '--staged';
   const since = sinceRef === undefined ? undefined : new Since(sinceRef);
   const parent = staged ? resolveRef('HEAD') : undefined;
@@ -60,6 +72,7 @@ export async function executeRun({
   };
   const lanes = new Lanes(selected.lanes);
   const roster = selectTasks(selected.tasks, set, requested);
+  validateTarget(roster, target);
   const ids = [...roster.keys()];
   const store = await Store.open(selected.project);
   const summary: string[] = [];
@@ -140,8 +153,10 @@ export async function executeRun({
   );
   const providerMismatches = new Map<string, string>();
   try {
-    await recoverProviders(processes, selected.project, process.cwd());
-    budget = new CoreBudget(capacity, priority);
+    if (!remoteTarget) {
+      await recoverProviders(processes, selected.project, process.cwd());
+      budget = new CoreBudget(capacity, priority);
+    }
     console.log(
       `run: ${ids.length} tasks, jobs ${jobs}${priority === 'normal' ? '' : `; priority ${priority}`}`,
     );
@@ -164,7 +179,7 @@ export async function executeRun({
           initial.project,
           store,
           inspection,
-          fresh,
+          forceReason(id),
           since,
           rerunReasons?.get(id) ?? rerunReason,
         );
@@ -208,7 +223,7 @@ export async function executeRun({
           `warning: ${refusals.length} ${refusals.length === 1 ? 'task cannot' : 'tasks cannot'} publish: ${refusals[0]}`,
         );
     }
-    if (offer) {
+    if (remoteTarget || (offer && !target)) {
       offering = await prepareOffer(
         selected,
         decisions,
@@ -217,9 +232,26 @@ export async function executeRun({
         () => processes.cancelled,
         fresh,
         priority === 'background' ? 'background' : 'normal',
+        remoteTarget ? target : undefined,
       );
       source = offering?.source;
     }
+    if (remoteTarget) {
+      if (!offering) throw new Error('targeted run was not posted');
+      const results = await offering.wait();
+      for (const result of results.values()) counts[result.outcome]++;
+      console.log(`summary: ${tally()}`);
+      return processes.interrupted === 'SIGINT'
+        ? 130
+        : processes.interrupted === 'SIGHUP'
+          ? 129
+          : processes.interrupted
+            ? 143
+            : [...results.values()].some((result) => result.outcome !== 'green')
+              ? 1
+              : 0;
+    }
+    if (!budget) throw new Error('core budget is not open');
     const today = localDay(new Date());
     // Proven tasks too: an edit during the run can revise one to RUN, which then needs its price.
     const history = (await store.history(initial.project, today, today, { tasks: ids })).results;
@@ -289,6 +321,7 @@ export async function executeRun({
           refresh,
           skipped: (id) => skipped.push(id),
           fresh,
+          forceReason: forceReason(id),
           strictInputs,
           since,
           rerunReason: claimedReason ?? rerunReasons?.get(id) ?? rerunReason,
