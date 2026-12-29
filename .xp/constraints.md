@@ -25,6 +25,8 @@ copy: delete it.
    failure would be silent or corrupting. No meta-tests of gates. No mutation sweeps; restore a
    mutant from a saved copy, since `git checkout` also wipes uncommitted fixes.
    No code or test for a failure that is vanishingly rare and loud.
+   Prefer failing loudly to handling a corner case. A second patch for the same gap means the
+   design is wrong: find the simpler rule that has no gap, or stop and say what is not handled.
 7. **Tests cost what code costs.** Test lines stay at or below twice the lines
    they test. The commit hook finishes in under a minute.
 8. **Small files: target 300 lines, hard cap 500, tests included.** Extract,
