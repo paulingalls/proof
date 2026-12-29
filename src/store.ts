@@ -4,6 +4,7 @@ export { lookup } from './store-proof';
 
 import { storeConfig } from './config';
 import { Jobs } from './jobs';
+import { expireTails } from './jobs-schema';
 import { postgres, UnreachableStore } from './postgres';
 import { sqlite } from './sqlite';
 import { initialize } from './store-schema';
@@ -58,6 +59,7 @@ export class Store {
       if (store.remote) {
         try {
           await initialize(store.remote);
+          if (requiredShared) await expireTails(store.remote.query);
         } catch (error) {
           store.fallback(error);
         }

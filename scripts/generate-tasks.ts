@@ -54,7 +54,7 @@ const represents: Record<string, string> = {
   'job-logs': 'job-logs offer offer-recovery',
   'job-choice': 'work-fit',
   'job-needs': 'job-needs offer offer-fresh',
-  'jobs-schema': 'job-needs workers work post offer store-round-trips',
+  'jobs-schema': 'job-needs workers work post offer store-round-trips job-logs',
   jobs: 'work-fit job-needs workers work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips',
   'key-parts': 'version-key closure-manifests why unkeyed',
   key: 'generated-input version-key imports delivered generate unkeyed',
@@ -91,7 +91,8 @@ const represents: Record<string, string> = {
   stats: 'stats store-round-trips',
   status: '',
   'store-proof': 'contested replica',
-  'store-schema': 'replica rerun-red stats why-postgres',
+  'store-schema':
+    'replica rerun-red stats why why-postgres store-round-trips postgres doctor job-needs',
   store: 'contested replica fresh-run stats store-list offer offer-recovery flakes why',
   'task-memory': 'task-memory',
   'task-options': 'container-memory declarations jobs',

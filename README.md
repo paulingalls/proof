@@ -786,8 +786,8 @@ registers a host. A refusal for another machine's red prints it. First posting c
 key loses access to earlier tails, and a host registered after the failure is told so. Each tail
 uses a fresh AES-256-GCM secret and nonce, the secret wrapped with each registered host's
 RSA-3072 public key using OAEP/SHA-256. The store holds ciphertext,
-never readable log text. On any shared-store open, tails older than seven days by store time
-are deleted; job rows remain. Worker log retention is unchanged.
+never readable log text. On every post and worker start, tails older than seven days by store
+time are deleted; job rows remain. Worker log retention is unchanged.
 
 Declare `logs: local` to send no tail, even on failure. Like `platforms`, this field does not
 enter the task key (selected declaration bytes still do). The waiter names the worker and

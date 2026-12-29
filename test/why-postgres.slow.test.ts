@@ -109,9 +109,12 @@ test('remote and replica schema-one proofs migrate preserving files and unavaila
   expect(repo.cli(['record', 'gate', '--outcome', 'green'], env).code).toBe(0);
   await sql`ALTER TABLE proofs DROP COLUMN env_hashes`;
   await sql`UPDATE schema_version SET version = 1`;
+  await sql`DELETE FROM schema_stamps`;
   const db = new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
   try {
-    db.exec('ALTER TABLE proofs DROP COLUMN env_hashes; UPDATE schema_version SET version = 1');
+    db.exec(
+      'ALTER TABLE proofs DROP COLUMN env_hashes; UPDATE schema_version SET version = 1; DELETE FROM schema_stamps',
+    );
     repo.commit({ 'src/a': 'changed' });
     const result = repo.cli(['why', 'gate'], env);
     expect(result.code).toBe(0);

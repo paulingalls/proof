@@ -5,6 +5,12 @@
 - A `proof.yaml` that still declares `carry` on a task is now refused as an unknown field, naming
   the task and the field; 0.72.0 accepted and ignored it. Take the field out.
 
+## 0.73.1
+
+- Opening a store whose schema is current is one query. Every command used to re-apply the whole
+  schema on each open, about thirty waits on the shared store under one store-wide lock.
+- Tails older than seven days are deleted by a post or a worker start, no longer by every open.
+
 ## 0.73.0
 
 - A provider may declare `memory-gb`, the memory it uses outside its tasks' process trees. Each task
