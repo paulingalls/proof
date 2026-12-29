@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.79.7
+
+- An idle worker gives back retained provider container memory when its selected job cannot
+  start, including a job older than ten minutes. Such a job can now start without restarting
+  the worker. Giving memory back may cost the worker its core turn once; a waiter holding no
+  container memory keeps its place.
+
 ## 0.79.6
 
 - A failed write of proof's own generate statistics or generator log now ends the command with the file-system error; a new store no longer has `dimension_values`.
