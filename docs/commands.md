@@ -1742,9 +1742,10 @@ The checkout must be clean, including staged and untracked files. At each job's 
 work checks for changed files. The first change prints one stderr line per worker process naming
 its commit, paths, the completed job, still-running jobs and their declared providers as possible
 causes. It does not identify a proven culprit or restore files. The next checkout of a different
-commit, or the next start, still refuses with `work requires a clean tree`. A change made only
-when a provider stops after the last job's completion is outside this diagnostic; the next
-checkout or start still refuses it. Missing, excluded or
+commit, or the next start, still refuses with `work requires a clean tree`. A tree already
+changed before a run's first job is reported as the work of `worker.setup` or an earlier
+provider stop, not of those jobs. A change made by the last provider stop before a checkout or
+start is refused there without this line. Missing, excluded or
 unreachable sharing refuses startup with exit 2 before claiming. Work lists all open jobs
 scoped to the project, kind and this host's declared platform. Listing assigns no token.
 Selection prefers normal jobs over background. The first background job in this worker's

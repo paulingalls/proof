@@ -3,7 +3,8 @@
 ## 0.79.18
 
 - A worker that finds changed files at job completion reports the commit, paths, completed job,
-  still-running jobs and their declared providers once. These are possible causes; the worker
+  still-running jobs and their declared providers once. A tree already changed before the first job
+  is put down to worker setup or an earlier provider stop. These are possible causes; the worker
   leaves files intact and still refuses the next checkout or start with a dirty tree.
 
 ## 0.79.17

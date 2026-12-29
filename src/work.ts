@@ -131,6 +131,11 @@ export async function work(args: string[]) {
     );
     claims.startRenewal();
     let named = false;
+    const nameChange = (commit: string, cause: string) => {
+      const dirty = named ? [] : dirtyPaths();
+      named ||= dirty.length > 0;
+      if (dirty.length) console.error(`work: ${dirty.join(', ')} changed in ${commit}; ${cause}`);
+    };
     let nextChoice: ReturnType<typeof chooseJobs> | undefined;
     while (!interrupted && !draining) {
       claims.check();
@@ -210,6 +215,7 @@ export async function work(args: string[]) {
       if (!runnable.length) continue;
       let intent = choice.intent;
       const running = new Set<string>();
+      nameChange(commit, 'before its jobs ran: by worker setup or an earlier provider stop');
       const byTask = new Map(runnable.map((job) => [job.task, job]));
       await executeRun({
         ...runOptions(fresh ? ['--fresh'] : []),
@@ -306,12 +312,10 @@ export async function work(args: string[]) {
         },
         completed: (id, result) => {
           running.delete(id);
-          const dirty = named ? [] : dirtyPaths();
-          named ||= dirty.length > 0;
-          if (dirty.length)
-            console.error(
-              `work: ${dirty.join(', ')} changed in ${commit}; one of these changed it: ${[id, ...running].map((task, i) => `${i ? 'running' : 'completed'} job ${byTask.get(task)?.id} ${task}, needs ${document.tasks.get(task)?.needs?.join(', ') || 'none'}`).join('; ')}`,
-            );
+          nameChange(
+            commit,
+            `one of these changed it: ${[id, ...running].map((task, i) => `${i ? 'running' : 'completed'} job ${byTask.get(task)?.id} ${task}, needs ${document.tasks.get(task)?.needs?.join(', ') || 'none'}`).join('; ')}`,
+          );
           const job = byTask.get(id);
           if (!job) throw new Error(`missing candidate '${id}'`);
           return claims.complete(job, result);

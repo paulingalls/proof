@@ -284,6 +284,16 @@ test('renewal notices a superseded identity while its task is still running', as
   }
 }, 40_000);
 
+test('does not blame a job for a tree its worker setup changed', async () => {
+  const worker = { setup: 'echo x >> package.json', inputs: ['input'] };
+  const f = await setup(postgres, { a: task('true') }, { worker });
+  const commit = f.poster.commit({ 'package.json': '{}' });
+  expect(f.post().code).toBe(0);
+  expect(f.work().err).toBe(
+    `work: package.json changed in ${commit}; before its jobs ran: by worker setup or an earlier provider stop\n`,
+  );
+});
+
 test('names possible tree-changing jobs once and still refuses the next checkout', async () => {
   const control = directory();
   const f = await setup(
