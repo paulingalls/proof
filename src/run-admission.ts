@@ -215,15 +215,13 @@ export async function dispatch({
             )
           );
         };
-        if (providers.canStop(keep)) {
-          const stopping = providers
-            .stopExcept(keep)
-            .catch(fail)
-            .finally(() => {
-              starts.delete(stopping);
-              notify();
-            });
-          starts.add(stopping);
+        const stopping = providers.stopExcept(keep);
+        if (stopping) {
+          const done = stopping.catch(fail).finally(() => {
+            starts.delete(done);
+            notify();
+          });
+          starts.add(done);
         }
       }
       const overloaded = budget.overloaded();

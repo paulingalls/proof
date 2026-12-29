@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { join } from 'node:path';
 import { positiveDecimal, statePath } from './config';
@@ -53,14 +53,6 @@ function initialize(db: Database, schema = 'main') {
     db.exec(`ALTER TABLE ${schema}.reservations ADD COLUMN asked INTEGER`);
 }
 
-function openLedger() {
-  mkdirSync(statePath(), { recursive: true });
-  const db = new Database(join(statePath(), 'container-memory.db'));
-  db.exec('PRAGMA busy_timeout = 30000');
-  initialize(db);
-  return db;
-}
-
 /** Undefined when neither the task nor a provider it needs declares any. */
 export function containerNeed(task: Task, providers: Map<string, Provider>) {
   const declared = [
@@ -76,13 +68,13 @@ export function containerFits({ limit, used }: ContainerSnapshot, wanted: number
   return used + Math.min(wanted, limit) <= limit + 1e-6;
 }
 
-function liveReservations(db: Database, schema = 'main') {
+function liveReservations(db: Database, schema = 'main', prune = true) {
   const rows: Row[] = [];
   for (const row of db
     .query<Row, []>(`SELECT * FROM ${schema}.reservations ORDER BY sequence`)
     .all())
     if (processAlive(row.owner)) rows.push(row);
-    else db.query(`DELETE FROM ${schema}.reservations WHERE run = ?`).run(row.run);
+    else if (prune) db.query(`DELETE FROM ${schema}.reservations WHERE run = ?`).run(row.run);
   return rows;
 }
 
@@ -99,16 +91,16 @@ export function containerSnapshot(exclude?: string): ContainerSnapshot | undefin
     unavailableUntil = performance.now() + 60_000;
     return undefined;
   }
-  if (!existsSync(join(statePath(), 'container-memory.db'))) return { limit, used: 0 };
-  using db = openLedger();
-  return db
-    .transaction(() => ({
-      limit,
-      used: liveReservations(db)
-        .filter((row) => row.held && row.run !== exclude)
-        .reduce((total, row) => total + row.gb, 0),
-    }))
-    .immediate();
+  const path = join(statePath(), 'container-memory.db');
+  if (!existsSync(path)) return { limit, used: 0 };
+  using db = new Database(path, { readonly: true });
+  db.exec('PRAGMA busy_timeout = 30000');
+  return {
+    limit,
+    used: liveReservations(db, 'main', false)
+      .filter((row) => row.held && row.run !== exclude)
+      .reduce((total, row) => total + row.gb, 0),
+  };
 }
 
 export type ContainerClaim = {
@@ -118,10 +110,9 @@ export type ContainerClaim = {
 };
 
 type Share = { name: string; slot?: number; gb: number };
-type Pressure = { priority: RunPriority; asked: number | null };
+type Pressure = ContainerSnapshot & { priority: RunPriority; asked: number | null };
 
 export class ContainerMemory {
-  private initialized = false;
   private limit: number | undefined;
   private readonly run = crypto.randomUUID();
   private readonly waiter = crypto.randomUUID();
@@ -137,7 +128,9 @@ export class ContainerMemory {
     private readonly providers: Providers,
     private readonly worker: boolean,
     private readonly priority: RunPriority = 'normal',
-  ) {}
+  ) {
+    budget.containers((db) => initialize(db, 'containers'));
+  }
 
   private demand(id: string, slot?: number) {
     const task = this.view().tasks.get(id);
@@ -147,7 +140,11 @@ export class ContainerMemory {
       const gb = this.view().providers.get(name)?.containerGb;
       if (gb !== undefined) stacks.set(this.providers.instanceKey(name, slot), { name, slot, gb });
     }
-    return { gb: task.containerGb ?? 0, stacks };
+    const gb = task.containerGb ?? 0;
+    const added =
+      gb +
+      [...stacks].reduce((sum, [key, share]) => sum + (this.shares.has(key) ? 0 : share.gb), 0);
+    return { gb, stacks, added };
   }
 
   fitting(ids: string[]) {
@@ -165,16 +162,6 @@ export class ContainerMemory {
       this.shares.values().reduce((sum, share) => sum + share.gb, 0) +
       this.tasks.values().reduce((sum, task) => sum + task.gb, 0)
     );
-  }
-
-  private write<T>(work: (db: Database) => T) {
-    return this.budget.containers((db) => {
-      if (!this.initialized) {
-        initialize(db, 'containers');
-        this.initialized = true;
-      }
-      return work(db);
-    });
   }
 
   private rows(db: Database) {
@@ -207,12 +194,7 @@ export class ContainerMemory {
   ): ContainerClaim | false | undefined {
     if (this.tasks.has(id)) return;
     const task = this.demand(id, slot);
-    const added =
-      task.gb +
-      [...task.stacks].reduce(
-        (sum, [key, share]) => sum + (this.shares.has(key) ? 0 : share.gb),
-        0,
-      );
+    const { added } = task;
     if (!added && !task.stacks.size) return;
     if (this.limit === undefined) {
       if (performance.now() < this.unknownUntil) return false;
@@ -225,7 +207,6 @@ export class ContainerMemory {
         return false;
       }
     }
-    this.write(() => {});
     const limit = this.limit;
     const wanted = this.sum() + added;
     const gb = Math.min(wanted, limit) - Math.min(this.sum(), limit);
@@ -314,7 +295,7 @@ export class ContainerMemory {
         ![...this.tasks.values()].some((task) => task.stacks.has(key))
       )
         this.shares.delete(key);
-    this.write((db) => this.record(db));
+    this.budget.containers((db) => this.record(db));
   }
 
   used(name: string, slot?: number) {
@@ -324,12 +305,12 @@ export class ContainerMemory {
 
   stopped(name: string, slot?: number) {
     if (this.shares.delete(this.providers.instanceKey(name, slot)))
-      this.write((db) => this.record(db));
+      this.budget.containers((db) => this.record(db));
   }
 
   pressure(): Pressure[] {
-    if (!this.initialized) return [];
-    return this.write((db) => {
+    if (this.limit === undefined) return [];
+    return this.budget.containers((db) => {
       const rows = this.rows(db);
       const used = rows.filter((row) => row.held).reduce((sum, row) => sum + row.gb, 0);
       const waiting = db
@@ -340,7 +321,7 @@ export class ContainerMemory {
         ...waiting.map((row) => ({ ...row, priority: 'background' as const })),
       ]
         .filter((row) => !containerFits({ used, limit: this.limit as number }, row.gb))
-        .map(({ priority, asked }) => ({ priority, asked }));
+        .map(({ priority, asked }) => ({ priority, asked, used, limit: this.limit as number }));
     });
   }
 
@@ -352,15 +333,9 @@ export class ContainerMemory {
     priority = this.priority,
   ) {
     const task = this.demand(id, slot);
-    const added =
-      task.gb +
-      [...task.stacks].reduce(
-        (sum, [key, share]) => sum + (this.shares.has(key) ? 0 : share.gb),
-        0,
-      );
-    const room = containerSnapshot();
+    const { added } = task;
     return (
-      (!added || (room !== undefined && containerFits(room, added))) &&
+      pressure.every((room) => containerFits(room, added)) &&
       pressure.every(
         (waiter) =>
           (priority !== 'background' && waiter.priority === 'background') ||
@@ -369,20 +344,16 @@ export class ContainerMemory {
     );
   }
 
-  forgetWaiting() {
-    if (this.initialized) this.write((db) => this.leave(db));
-  }
-
   private leave(db: Database) {
     db.query('DELETE FROM containers.reservations WHERE run = ?').run(this.waiter);
     db.query('DELETE FROM containers.background_reservations WHERE run = ?').run(this.waiter);
   }
 
   close() {
-    if (this.initialized)
-      this.write((db) => {
-        this.leave(db);
-        db.query('DELETE FROM containers.reservations WHERE run = ?').run(this.run);
-      });
+    if (this.limit === undefined) return;
+    this.budget.containers((db) => {
+      this.leave(db);
+      db.query('DELETE FROM containers.reservations WHERE run = ?').run(this.run);
+    });
   }
 }

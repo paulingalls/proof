@@ -256,22 +256,17 @@ export class Providers {
     return attempt.ready;
   }
 
-  canStop(keep: (name: string, slot?: number) => boolean) {
-    return this.instances().some(
+  stopExcept(keep: (name: string, slot?: number) => boolean): Promise<void> | undefined {
+    const attempt = this.instances().find(
       (attempt) => !attempt.stopped && !keep(attempt.name, attempt.slot),
     );
-  }
-
-  async stopExcept(keep: (name: string, slot?: number) => boolean) {
-    for (const attempt of this.instances()) {
-      if (attempt.stopped || keep(attempt.name, attempt.slot)) continue;
-      attempt.stopped = true;
-      attempt.stopping = this.stop(attempt).finally(() => {
-        this.released?.(attempt.name, attempt.slot);
-        attempt.stopping = undefined;
-      });
-      await attempt.stopping;
-    }
+    if (!attempt) return;
+    attempt.stopped = true;
+    attempt.stopping = this.stop(attempt).finally(() => {
+      this.released?.(attempt.name, attempt.slot);
+      attempt.stopping = undefined;
+    });
+    return attempt.stopping.then(() => this.stopExcept(keep));
   }
 
   private async stop(attempt: Attempt) {
