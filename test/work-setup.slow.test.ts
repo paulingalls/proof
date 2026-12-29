@@ -131,17 +131,9 @@ describe('worker preparation', () => {
     const worker = { setup: 'sh setup.sh', inputs: ['setup.sh', 'pin'] };
     const extra = {
       tasks: Object.fromEntries(
-        ['a', 'b'].map((id) => [
-          id,
-          {
-            ...task(`touch '${control}/${id}'`),
-            needs: ['service'],
-          },
-        ]),
+        ['a', 'b'].map((id) => [id, { ...task(`touch '${control}/${id}'`), needs: ['service'] }]),
       ),
-      providers: {
-        service: { start: `touch '${control}/provider'` },
-      },
+      providers: { service: { start: `touch '${control}/provider'` } },
       generate: {
         run: `touch '${control}/generator'; echo '{}' > "$PROOF_DECLARATIONS/empty.yaml"`,
         inputs: ['input'],

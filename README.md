@@ -1073,8 +1073,8 @@ pre-push hook, move it to the landing or merge step first; this repository's
   is returned with its key mismatch, not run.
 
 `--once` drains eligible work and exits 0 for green, 1 for a setup decline or other outcomes,
-or 2 for an
-operational error. An empty queue exits at once, so post before a by-hand run.
+or 2
+for an operational error. An empty queue exits at once, so post before a by-hand run.
 It waits when eligible jobs exist but the host has no room, using the ordinary
 `core budget: holding a; price 1.0 cores; claimed 1.0 of 1 cores` diagnostic.
 Omit it to wait for more jobs. One `post` makes all its jobs visible together.
