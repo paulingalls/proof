@@ -25,6 +25,7 @@ async function bounded<T>(run: ReturnType<typeof launch>, work: () => Promise<T>
 
 test("a logged-in silent store falls back to this machine's proofs", async () => {
   const f = await setup(postgres, { a: task(), b: task() });
+  expect(f.poster.cli(['plan'], f.env).code).toBe(0);
   expect(
     f.poster.cli(['record', 'a', '--outcome', 'green'], {
       PROOF_STATE_DIR: f.env.PROOF_STATE_DIR,
