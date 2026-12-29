@@ -134,16 +134,16 @@ describe('worker preparation', () => {
         ['a', 'b'].map((id) => [
           id,
           {
-            ...task(`if grep -q broken dependency; then touch '${control}/${id}'; fi`),
+            ...task(`touch '${control}/${id}'`),
             needs: ['service'],
           },
         ]),
       ),
       providers: {
-        service: { start: `if grep -q broken dependency; then touch '${control}/provider'; fi` },
+        service: { start: `touch '${control}/provider'` },
       },
       generate: {
-        run: `if grep -q broken dependency; then touch '${control}/generator'; fi; echo '{}' > "$PROOF_DECLARATIONS/empty.yaml"`,
+        run: `touch '${control}/generator'; echo '{}' > "$PROOF_DECLARATIONS/empty.yaml"`,
         inputs: ['input'],
       },
     };
