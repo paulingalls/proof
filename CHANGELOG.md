@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.75.0
 
+- An exclusion restarts a task's import walk only when it removed a file an import had reached. 0.74.0
+  restarted it at every exclusion that removed anything, which made tasks with several slower.
 - A host keeps the newest 1,000 generated declarations, compressed, instead of 32 uncompressed. One
   large project's list is 69 MB as text and 1 MB packed, and a busy host's oldest of 32 was 25
   minutes old. The old `.json` files under the state directory's `generated` are neither read nor
