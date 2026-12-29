@@ -575,8 +575,15 @@ every dependent must declare that same lane. Tasks and their provider instance r
 Optional `stop` runs for every attempted instance after the last selected dependent,
 including on task failure, startup failure or interruption.
 `stop` may run in a later proof process than `start`, after a start that did not finish,
-and must succeed when there is nothing left to stop. Before attempting a start with a stop,
-proof privately records the checkout, owner pid, provider name, lane slot and stop command
+and must succeed when there is nothing left to stop.
+
+Two runs may use one checkout at once, and each starts its own providers and counts its own lane
+slots. Name every container, folder and port claim after `PROOF_RUN_PID` as well as the checkout
+and `PROOF_LANE_SLOT`, or hold a lock: with one name for both, the first run to finish stops what the
+other is still using. `stop` gets the same two variables but none of the exports, and a task gets the
+exports but no `PROOF_RUN_PID`, so export the names tasks need.
+
+Before attempting a start with a stop, proof privately records the checkout, owner pid, provider name, lane slot and stop command
 under the state directory; provider exports are never recorded. On entry, a run stops dead
 owners' instances in its own checkout before starting providers. A failed recovery prints
 its log path, keeps the record for the next entry, and leaves the exit status to this run's

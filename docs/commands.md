@@ -1367,8 +1367,9 @@ only for a task that gives wrong answers beside other work, after you have seen 
 | fails when the host is busy | fix what it waits for: an event, not a time |
 | really measures elapsed time, or compares pictures that change under load | `solo`, for that task alone |
 
-A lane limits one run. Two runs on a host, such as a worker and a push, can still overlap, so a
-fixed port or shared device needs its own lock or a number per slot (`PROOF_LANE_SLOT`).
+A lane limits one run. Two runs on a host, such as a worker and a push, can still overlap and both
+use slot 0, so a fixed port or shared device needs its own lock. A provider names what it creates
+after `PROOF_RUN_PID` as well as `PROOF_LANE_SLOT`.
 
 Split a suite so that only the part that needs `solo` has it, and keep that part short. To move a
 task off `solo`, change its lane, run it beside other work several times and compare its results.
