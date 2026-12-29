@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Postgres, waitFor } from './support/postgres';
-import { directory, gated, launch, setup, task } from './support/work';
+import { directory, foreignPlatform, gated, launch, setup, task } from './support/work';
 
 let postgres: Postgres;
 beforeAll(async () => {
@@ -223,5 +223,36 @@ for (const noticed of ['claim', 'result']) {
     expect(
       await f.sql`SELECT task FROM jobs WHERE task IN ('remote', 'queued') AND outcome IS NOT NULL`,
     ).toHaveLength(0);
+  });
+}
+
+for (const fault of ['outage', 'unproven green']) {
+  test(`a targeted offer refuses local fallback after ${fault}`, async () => {
+    const control = directory();
+    const f = await setup(postgres, { a: task(`echo hit >> '${control}/a'`) });
+    expect(f.post('--on', process.platform).code).toBe(0);
+    await f.sql`UPDATE jobs SET claim_host = 'foreign-host', claim_token = 'foreign-token', claimed_at = clock_timestamp()::text`;
+    const offered = launch(f.poster, ['run', '--on', process.platform], f.env, foreignPlatform());
+    await waitFor(
+      async () => offered.out().includes('waiting for job') || offered.child.exitCode !== null,
+    );
+    expect(offered.child.exitCode, offered.err()).toBe(null);
+    let stopped = false;
+    try {
+      if (fault === 'outage') {
+        postgres.stop();
+        stopped = true;
+      } else
+        await f.sql`UPDATE jobs SET outcome = 'green', finishing_host = 'foreign-host', finished_at = clock_timestamp()::text`;
+      const result = await offered.done;
+      expect(result.code, result.out + result.err).toBe(2);
+      expect(result.err).toContain(
+        fault === 'outage' ? 'shared store' : 'does not prove the current key',
+      );
+      expect(existsSync(join(control, 'a'))).toBe(false);
+    } finally {
+      if (stopped) await postgres.restart();
+    }
+    expect(await f.sql`SELECT id FROM results`).toHaveLength(0);
   });
 }

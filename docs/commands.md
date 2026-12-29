@@ -22,7 +22,7 @@ proof post [--set <name> | --tasks <id> ...] [--wait]  ask workers to run unprov
 proof plan [--since <ref>] [--set <name>] [--json]  what must run, and why
 proof why <task>            current key parts and changes since the newest proof
 proof status --ref <ref> [--set <name>] [--json]  proof state at a committed ref
-proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]  run tasks and record each result
+proof run [--fresh | --staged | --since <ref> | --on <platform>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]  run tasks and record each result
 proof record <task> --outcome green|red|incomplete [--seconds N]
 proof flakes [--since Nd]    tasks ranked by ordinary contradictions
 proof lint                   check declarations against the staged tree
@@ -126,6 +126,32 @@ exit 1 as local ones do, and repeat after the run as `<outcome> <task>; ran on <
 `--offer` with `--staged`, `--strict-inputs`, `--priority immediate`, or a duplicate `--offer`, is a usage error
 (exit 2). With `--since <ref>` only the tasks it would run are posted; UNREACHED ones are not.
 
+`proof run --on darwin|linux` forces execution of the selection on that named platform.
+Every selected task must declare it in `platforms`; a mismatch or absent declaration exits 2
+naming the task and its declarations, before any task runs or job is posted.
+
+```sh
+proof run --on darwin --tasks a
+proof post --on darwin --tasks a
+```
+
+On the matching host, run executes here even if proven; explicit `--offer` posts nothing.
+On another host, run implies offering and waits without starting local admission or providers.
+Only ordinary workers of the target platform take the jobs; fresh workers leave them alone.
+No live eligible worker prints `no live worker takes [<platform>]` and the run keeps waiting.
+Released or expired jobs stay remote. Store loss, changed identity or a green without a shared
+proof fails loudly (exit 2), with no local fallback. Interruption leaves the posted jobs open.
+`post --on` always posts, including on the matching host; add `--wait` to wait for results.
+
+Targeted jobs use normal priority by default or `--priority background`. They execute even if
+the key is proven, without forcing an ordinary sibling in the same worker batch. Their results
+are ordinary: green proves the same key on every platform; red contests or refuses as usual,
+with its executing platform stored. No keys change and no automatic routing follows a red.
+`--rerun-red <reason>` supplies the recorded reason over a red; otherwise the reason names the
+targeted execution. Run refuses `--on` with `--fresh`, `--staged`, `--since`, `--strict-inputs`
+or immediate priority (exit 2). Post refuses `--on` with `--fresh`. Unknown platforms, repeated
+or missing targets are usage errors; `--on` is also accepted after `--tasks`.
+
 `proof run --fresh --offer` is a shared nightly: every selected task executes, proven or not.
 Tasks declaring `platforms` are posted as fresh jobs, which only `proof work --fresh` takes; the
 rest, and whatever no fresh worker claims, run here. A fresh job already open for the same content
@@ -143,7 +169,7 @@ reacquires a job slot before running its command.
 Reacquisition reserves the full task price, including needed providers, again through the
 shared budget. At most N task commands run concurrently with `--jobs N`. A `solo` task remains exclusive during startup.
 `--jobs 1` preserves serial execution and live output.
-`--jobs` accepts a positive safe integer. The mode (`--fresh`, `--staged` or `--since <ref>`),
+`--jobs` accepts a positive safe integer. The mode (`--fresh`, `--staged`, `--since <ref>` or `--on <platform>`),
 `--strict-inputs`, `--jobs N` and `--set <name>` may appear in any order.
 `--tasks <id> ...` consumes the remaining task IDs and must come last;
 `--strict-inputs`, `--offer` and `--priority` are also accepted after it. Repeated flags, conflicting modes, both selectors, missing values

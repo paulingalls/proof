@@ -6,7 +6,7 @@ import { jobNeeds } from './job-needs';
 import { type Job, type JobKind, Jobs } from './jobs';
 import { key } from './key';
 import type { currentTree, decide } from './plan';
-import { postingHead, printJobOutcome } from './post';
+import { postingHead, printJobOutcome, warnMissingWorkers } from './post';
 import { UnreachableStore } from './postgres';
 import type { ClaimSource, Observation } from './run-admission';
 import type { TaskResult } from './run-task';
@@ -21,6 +21,7 @@ export async function prepareOffer(
   cancelled: () => boolean,
   fresh: boolean,
   priority: 'normal' | 'background',
+  target?: string,
 ) {
   const kind: JobKind = fresh ? 'fresh' : 'ordinary';
   const { commit, problem } = postingHead();
@@ -31,6 +32,7 @@ export async function prepareOffer(
       ? 'shared store is unreachable'
       : (config.excluded ?? (!config.url ? 'requires a shared store' : undefined)));
   if (reason) {
+    if (target) throw new Error(`--on ${target}: ${reason}`);
     console.error(`offer: nothing offered: ${reason}`);
     return;
   }
@@ -40,13 +42,14 @@ export async function prepareOffer(
     const task = view.tasks.get(id);
     if (!task?.platforms || decision.state !== 'RUN') continue;
     if (!('key' in decision)) {
+      if (target) throw new Error(`${id}: --on ${target}: ${decision.reason}`);
       console.log(`${id}: not offered: ${decision.reason}`);
       continue;
     }
     eligible.push({
       task: id,
       key: decision.key,
-      platforms: task.platforms,
+      platforms: target ? [target] : task.platforms,
       reason: fresh ? undefined : decision.rerunReason,
     });
   }
@@ -58,6 +61,7 @@ export async function prepareOffer(
     view.providers,
   );
   if (store.offline) {
+    if (target) throw new Error(`--on ${target}: shared store is unreachable`);
     console.error('offer: nothing offered: shared store is unreachable');
     return;
   }
@@ -77,9 +81,17 @@ export async function prepareOffer(
       logPublicKey(),
       kind,
       view.generatedIdentity,
+      target,
     );
+    if (posted.length)
+      await warnMissingWorkers(
+        jobs,
+        view.project,
+        kind,
+        posted.map(({ job }) => job.platforms),
+      );
   } catch (error) {
-    if (!(error instanceof UnreachableStore)) throw error;
+    if (!(error instanceof UnreachableStore) || target) throw error;
     console.error(
       `offer: nothing offered: posting unconfirmed (${error.message}); jobs may remain open`,
     );
@@ -96,6 +108,7 @@ export async function prepareOffer(
   }
   let local = false;
   function fallback(message: string) {
+    if (target) throw new Error(`--on ${target}: shared store unavailable: ${message}`);
     if (local) return;
     local = true;
     store.offline = true;
@@ -124,7 +137,7 @@ export async function prepareOffer(
     if (!task) throw new Error(`undeclared task '${job.task}'`);
     return !current.declaration && key(job.task, task, current.tree, current.dirty).key === job.key;
   }
-  const source: ClaimSource = {
+  const source: ClaimSource & { observe: () => Promise<Observation[]> } = {
     observe: async () => {
       claims.check();
       if (store.offline) fallback('this run has switched to local proofs');
@@ -161,6 +174,10 @@ export async function prepareOffer(
           }
           byTask.delete(job.task);
           if (!matches(job) || (job.outcome === 'green' && !proof)) {
+            if (target)
+              throw new Error(
+                `${job.task}: posted outcome does not prove the current key on ${target}`,
+              );
             console.log(`${job.task}: posted outcome does not prove the current key; running here`);
             events.push({ id: job.task, state: 'ready' });
           } else {
@@ -184,13 +201,14 @@ export async function prepareOffer(
           events.push({ id: job.task, state: 'remote' });
         } else {
           waiting.delete(job.task);
-          events.push({ id: job.task, state: 'ready' });
+          events.push({ id: job.task, state: target ? 'remote' : 'ready' });
         }
       }
       return events;
     },
     posted: (id) => !local && byTask.has(id),
     claim: async (id) => {
+      if (target) return { state: 'taken' };
       if (store.offline) fallback('this run has switched to local proofs');
       const candidate = byTask.get(id);
       if (local || !candidate) return { state: 'local' };
@@ -211,6 +229,15 @@ export async function prepareOffer(
   };
   return {
     source,
+    async wait() {
+      const results = new Map<string, TaskResult>();
+      while (byTask.size && !cancelled()) {
+        for (const event of await source.observe())
+          if (event.state === 'done') results.set(event.id, event.result);
+        if (byTask.size) await Bun.sleep(250);
+      }
+      return results;
+    },
     async completed(id: string, result: TaskResult) {
       const job = byTask.get(id);
       if (store.offline) fallback('this run has switched to local proofs');

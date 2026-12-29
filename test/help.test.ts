@@ -21,13 +21,13 @@ afterAll(() => {
 
 const usages: Record<string, string> = {
   check: 'usage: proof check <cases.yaml>',
-  post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--priority normal|background] [--fresh | --rerun-red <reason>]',
+  post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--priority normal|background] [--fresh | --on <platform>] [--rerun-red <reason>]',
   work: 'usage: proof work [--once] [--fresh]',
   host: 'usage: proof host [--drain | --stop | --start [<worker>...]]',
   plan: 'usage: proof plan [--since <ref>] [--set <name>] [--json]',
   record: 'usage: proof record <task> --outcome green|red|incomplete [--seconds N]',
   lint: 'usage: proof lint',
-  run: 'usage: proof run [--fresh | --staged | --since <ref>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]',
+  run: 'usage: proof run [--fresh | --staged | --since <ref> | --on <platform>] [--rerun-red <reason>] [--strict-inputs] [--jobs N] [--tasks <id> ... | --set <name>] [--offer] [--priority immediate|normal|background]',
   doctor: 'usage: proof doctor',
   status: 'usage: proof status --ref <ref> [--set <name>] [--json]',
   why: 'usage: proof why <task>',
@@ -81,6 +81,13 @@ for (const args of [
   ['run', '--offer', '--offer'],
   ['run', '--offer', '--staged'],
   ['run', '--offer', '--strict-inputs'],
+  ...['run', 'post'].flatMap((command) => [
+    [command, '--on'],
+    [command, '--on', 'darwin', '--on', 'linux'],
+    [command, '--on', 'darwin', '--fresh'],
+  ]),
+  ...['--staged', '--strict-inputs'].map((flag) => ['run', '--on', 'linux', flag]),
+  ['run', '--on', 'linux', '--since', 'HEAD'],
 ]) {
   test(`preserves usage error: ${args.join(' ')}`, () => {
     expect(repo.cli(args)).toEqual({ code: 2, out: '', err: `proof: ${usages[args[0] ?? '']}\n` });
@@ -235,11 +242,15 @@ test('run help describes shared core admission at every job count', () => {
   expect(out).toContain('--staged defaults to immediate');
   expect(out).toContain('container reservations');
   expect(out).toContain('waits for claimed tasks');
+  expect(out).toContain('--on darwin|linux');
+  expect(out).toContain('ordinary workers');
+  expect(out).toContain('no local fallback');
 });
 
 test('post and doctor help describe worker warnings and listings', () => {
   expect(repo.cli(['post', '--help']).out).toContain('no live worker');
   expect(repo.cli(['post', '--help']).out).toContain('--fresh');
+  expect(repo.cli(['post', '--help']).out).toContain('--on darwin|linux');
   expect(repo.cli(['doctor', '--help']).out).toContain('job kind');
   expect(repo.cli(['doctor', '--help']).out).toContain('lost workers');
 });
@@ -264,3 +275,11 @@ test('host help lists its forms and names the installed manual section', () => {
   const general = repo.cli(['--help'], {}, outside).out.match(/Commands: (.+)$/m)?.[1];
   expect(result.out).toContain(`\n  ${general}\n`);
 });
+
+for (const command of ['run', 'post']) {
+  test(`${command} refuses an unknown target even after task selection`, () => {
+    const result = repo.cli([command, '--tasks', 'a', '--on', 'windows']);
+    expect(result.code).toBe(2);
+    expect(result.err).toContain('--on: expected darwin or linux');
+  });
+}

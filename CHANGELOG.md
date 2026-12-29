@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `proof run --on darwin|linux` validates selected tasks on a declared platform even when
+  proven: locally when it matches, otherwise through ordinary workers with no local fallback.
+  `post --on` always posts. Fresh and older workers leave targeted jobs alone; results remain
+  ordinary proofs reusable on every platform. Normal and background priorities are supported.
+
 - A host keeps the newest 1,000 generated declarations, compressed, instead of 32 uncompressed. One
   large project's list is 69 MB as text and 1 MB packed, and a busy host's oldest of 32 was 25
   minutes old. The old `.json` files under the state directory's `generated` are neither read nor

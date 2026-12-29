@@ -357,7 +357,8 @@ outcome is NULL, including claimed jobs. A unique partial index on project/key p
 concurrent posters creating a second open job. Existing rows retain their identity, commit,
 platforms, price and poster; terminal attempts do not prevent a later post.
 
-Logical open identity is project/content-key/job-kind. Ordinary rows retain their original
+Logical open identity is project/content-key/job-kind, plus the target for targeted jobs.
+Ordinary rows retain their original
 physical keys and platform tokens. Fresh rows use `fresh:<content-key>` in `jobs.key` and
 `fresh:darwin`/`fresh:linux` in the platform JSON list. Content keys are hex, so the namespace
 cannot collide. The existing `jobs_open_key` index and its predicate stay unchanged, including
@@ -367,6 +368,17 @@ platform containment filter cannot match fresh rows. Jobs alone translates stora
 to content keys, real platform names and job kind for CLI callers. No prefixed key reaches
 proofs or results. Fresh and ordinary jobs use the same claim, renewal, expiry and finish.
 Both carry the poster public key and encrypted failure tails through the same path.
+Targeted ordinary rows use `on:<platform>:<content-key>` and the sole platform token
+`on:<platform>`. They deduplicate separately per target, including while claimed, and coexist
+with plain ordinary and fresh rows. Only current ordinary workers of that platform match the
+token; previous-release platform containment queries and fresh workers cannot see it. Jobs alone
+decodes the target alongside the plain key and platform. Workers select at most one identity
+per task per batch, taking the targeted identity first and leaving the other for the next batch.
+Targeted execution bypasses proof reuse per job while retaining ordinary publication and red
+semantics; other tasks in the same batch keep their own decisions. Results store the real
+executing platform and plain content key, so a green remains reusable everywhere. No schema,
+priority class or second queue is added.
+
 Posted jobs also have nullable `log_public_key`, `tail_payload`, `tail_reason`, `tail_path`
 (TEXT) and `tail_created_at` (TIMESTAMPTZ), added on shared-store open. The poster sends its
 RSA-3072 public key; deduplication keeps the original recipient. Its private PEM stays in

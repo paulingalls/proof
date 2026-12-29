@@ -773,6 +773,22 @@ proof post --tasks a b --wait
 proof status --ref HEAD
 ```
 
+To validate a task where a red occurred, target a declared platform (`darwin` or `linux`):
+
+```sh
+proof run --on darwin --tasks a
+proof post --on darwin --tasks a
+```
+
+`run --on` executes even proven tasks here when the platform matches, posting nothing even
+with `--offer`. On another platform it implies offering, waits for an ordinary target worker,
+and never falls back to local execution. `post --on` always posts. Fresh workers leave these
+jobs alone. Priority defaults to normal; `--priority background` is accepted. Every selected
+task must declare the target, or the whole command exits 2 before posting or executing.
+`run --on` rejects `--fresh`, `--staged`, `--since`, `--strict-inputs` and immediate priority;
+`post --on` rejects `--fresh`. Results retain ordinary semantics: green proves the key everywhere,
+and red contests or refuses as usual. See [command details](docs/commands.md).
+
 Failed posted jobs (red, or incomplete with a retained task log) send an encrypted tail to
 Postgres. `post --wait` prints it under the finished line: at most 200 lines and 65,536 UTF-8
 bytes including the cut marker and display newline. A long line keeps its suffix. Green jobs

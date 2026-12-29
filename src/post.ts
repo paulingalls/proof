@@ -5,12 +5,12 @@ import { logPublicKey, readAndDecryptJobTail } from './job-logs';
 import { jobNeeds } from './job-needs';
 import { type Job, type JobKind, Jobs, type Worker } from './jobs';
 import { decide, linkInspector } from './plan';
-import { takePriority, validateRerunReason } from './run-options';
+import { takePriority, takeTarget, validateRerunReason, validateTarget } from './run-options';
 import { shareGenerated } from './shared-generation';
 import { Store } from './store';
 
 export const postUsage =
-  'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--priority normal|background] [--fresh | --rerun-red <reason>]';
+  'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--priority normal|background] [--fresh | --on <platform>] [--rerun-red <reason>]';
 
 export function matchingWorkers(workers: Worker[], kind: JobKind, platforms: string[]) {
   return workers.filter(
@@ -21,9 +21,14 @@ export function matchingWorkers(workers: Worker[], kind: JobKind, platforms: str
 export async function post(input: string[]) {
   const taken = takePriority(input, ['normal', 'background']);
   const priority = taken.priority ?? 'normal';
-  let args = taken.rest;
+  const targeted = takeTarget(taken.rest, postUsage);
+  const target = targeted.target;
+  let args = targeted.rest;
   const fresh = args.includes('--fresh');
-  if (args.filter((arg) => arg === '--fresh').length > 1 || (fresh && args.includes('--rerun-red')))
+  if (
+    args.filter((arg) => arg === '--fresh').length > 1 ||
+    (fresh && (target || args.includes('--rerun-red')))
+  )
     throw new Error(postUsage);
   args = args.filter((arg) => arg !== '--fresh');
   const kind = fresh ? 'fresh' : 'ordinary';
@@ -55,6 +60,7 @@ export async function post(input: string[]) {
   const tree = new RefTree(commit);
   const document = declarations(tree);
   const selected = selectTasks(document.tasks, set, requested);
+  validateTarget(selected, target);
   const store = await Store.open(document.project, true);
   try {
     const jobs = new Jobs(store.shared);
@@ -75,7 +81,11 @@ export async function post(input: string[]) {
                   document.project,
                   store,
                   inspect(decl),
-                  fresh ? 'fresh execution requested' : undefined,
+                  fresh
+                    ? 'fresh execution requested'
+                    : target
+                      ? `execution on ${target} requested`
+                      : undefined,
                   undefined,
                   rerunReason,
                 ).then((decision) => [task, decision] as const),
@@ -104,7 +114,7 @@ export async function post(input: string[]) {
       eligible.push({
         task,
         key: decision.key,
-        platforms: decl.platforms,
+        platforms: target ? [target] : decl.platforms,
         reason: !fresh && 'rerunReason' in decision ? decision.rerunReason : undefined,
       });
     }
@@ -137,6 +147,7 @@ export async function post(input: string[]) {
       logPublicKey(),
       kind,
       document.generatedIdentity,
+      target,
     );
     for (const { job, created, reasonApplied } of posted) {
       const task = job.task;
@@ -149,14 +160,7 @@ export async function post(input: string[]) {
       postedPlatforms.add(job.platforms);
       console.log(`${created ? 'posted' : 'already posted'} job ${job.id}: ${task} key ${job.key}`);
     }
-    if (ids.length) {
-      const workers = await jobs.workers(document.project);
-      for (const group of postedPlatforms) {
-        const platforms: string[] = JSON.parse(group);
-        if (!matchingWorkers(workers, kind, platforms).length)
-          console.log(`no live ${fresh ? 'fresh ' : ''}worker takes [${platforms.join(', ')}]`);
-      }
-    }
+    if (ids.length) await warnMissingWorkers(jobs, document.project, kind, postedPlatforms);
     const status =
       wait && ids.length ? await waitForJobs(jobs, ids, document.project, kind, firstReport) : 0;
     return status || (failed ? 1 : 0);
@@ -260,4 +264,20 @@ export function postingHead() {
       ? `requires HEAD ${commit} contained in a remote-tracking branch`
       : undefined;
   return { commit, problem };
+}
+
+export async function warnMissingWorkers(
+  jobs: Jobs,
+  project: string,
+  kind: JobKind,
+  groups: Iterable<string>,
+) {
+  const workers = await jobs.workers(project);
+  for (const group of new Set(groups)) {
+    const platforms: string[] = JSON.parse(group);
+    if (!matchingWorkers(workers, kind, platforms).length)
+      console.log(
+        `no live ${kind === 'fresh' ? 'fresh ' : ''}worker takes [${platforms.join(', ')}]`,
+      );
+  }
 }
