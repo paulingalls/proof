@@ -1,6 +1,6 @@
 import { type ContainerSnapshot, containerFits } from './container-memory';
 import { backgroundPromotionMs, type jobPriority } from './core-budget';
-import { type CoreUsage, fits, taskMemory } from './host-room';
+import { type CoreUsage, fits } from './host-room';
 import type { Job } from './jobs';
 
 export function chooseJobs(
@@ -12,7 +12,7 @@ export function chooseJobs(
   let room: ContainerSnapshot | undefined;
   let read = false;
   const fitting = (job: Job) => {
-    if (!fits(usage, job.price, taskMemory(job.peak_gb, job.task_container_gb))) return false;
+    if (!fits(usage, job.price, job.peak_gb)) return false;
     if (job.container_gb === null) return true;
     if (!read) {
       room = containers();

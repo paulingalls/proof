@@ -53,6 +53,7 @@ tasks:
   test-linux:
     run: bun run test-linux
     keyed:
+      - src/container-memory.ts
       - src/core-budget.ts
       - src/host-room.ts
       - src/process-table-linux.ts
@@ -75,6 +76,7 @@ tasks:
       - test/task-cores.slow.test.ts
       - test/support/fast-clock.ts
       - test/support/jobs.ts
+      - test/support/budget.ts
       - test/support/wait-file.ts
       - test/support/repo.ts
       - scripts/test-linux

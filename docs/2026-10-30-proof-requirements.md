@@ -200,6 +200,12 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     total before starting the first, within three quarters of Docker's memory, in order of arrival; a
     larger run runs alone. `container-gb` never enters keys. Paul asked for it to work accurately, and
     for a first version the same night, corrected afterwards from recorded use.
+  - **Amendment, Paul, 2026-12-29:** Linux uses the same container reservation ledger, with a
+    default limit of three eighths of the host's memory (6 GB on 16). This supersedes the VM-only
+    reservation rule above and the Linux task-container process charge in the 2026-12-28 placement
+    amendment below. `PROOF_CONTAINER_GB` still overrides the limit. Shared providers reserve once
+    per instance, through the end of stop; task containers reserve once in this ledger. The current
+    free-memory check remains separate. The Mac container and process-memory limits are unchanged.
   - **Amendment, Paul, 2026-12-28:** a provider may declare `memory-gb` beside `cores`: the memory it uses
     outside its tasks' process trees, as a simulator or emulator does. Each task that needs it adds it to
     its recorded peak, once per provider, in its claim and its posted job. It never enters keys. Paul:
@@ -553,7 +559,9 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   **Amendment, Paul, 2026-12-28 — a job is judged by what the accepting host will claim:**
   approved. The row carries the measured peak GB and the task's own container GB apart, replacing
   the combined peak above; each host adds the containers by its own rule, on Linux only, through
-  the function its budget uses. A Mac no longer passes over a job it has room for.
+  the function its budget uses (superseded on Linux by the 2026-12-29 container amendment: the
+  task's containers go to the container ledger, not process memory). A Mac no longer passes over a
+  job it has room for.
   A job older than ten minutes wins oldest-first ahead of fit on a host that can run it
   alone under those same oversized rules. Its worker takes nothing else until it starts
   or ceases to be open, retaining its turns in the core and container lines.

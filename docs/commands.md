@@ -283,7 +283,10 @@ finite number, never in a key) adds to that peak once, as `cores` adds to the pr
 `; needs <n> GB with <m> of <M> GB claimed`. A task needing more than that runs alone.
 On Linux the peak must also fit in what the kernel reports available, less a sixteenth of the
 host's memory, so containers and other programs count; the hold then ends ` and <f> GB free`.
-There a task's own `container-gb` adds to its claim, because its recorded peak leaves containers out.
+Declared containers reserve memory separately from process claims on every platform: three eighths
+of host memory on Linux, three quarters of Docker's memory on a Mac, or `PROOF_CONTAINER_GB`.
+A shared provider reserves once per instance, and its share returns after its stop command ends.
+A task's own `container-gb` is reserved once in that same container ledger.
 An invalid value exits 2 before work starts, even with an empty selection.
 
 A refused run joins its priority line in arrival order. Retries refresh liveness, not order; each

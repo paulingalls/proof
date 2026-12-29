@@ -62,14 +62,6 @@ export type CoreUsage = {
 export const roomInMemory = (usage: CoreUsage, gb: number) =>
   usage.memory + gb <= usage.memoryCapacity && gb <= usage.free;
 
-/** What a task claims here. Without a VM its own containers take the host's memory, which its
- * recorded peak misses. Providers' do too, but tasks share those, and the free memory shows what is
- * running. Null when nothing is known of the task. */
-export function taskMemory(peak: number | null, ownContainerGb: number | null) {
-  const containers = process.platform === 'linux' ? (ownContainerGb ?? 0) : 0;
-  return peak === null && !containers ? null : (peak ?? 0) + containers;
-}
-
 export function fits(usage: CoreUsage, price: number | null, gb: number | null) {
   return (
     usage.count === 0 ||
