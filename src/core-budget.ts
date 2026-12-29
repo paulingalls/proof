@@ -59,6 +59,7 @@ export class CoreBudget {
   /** What this pass last read; a task it already rules out is refused without another write. */
   private readonly refusal = new Map<RunPriority, { usage?: CoreUsage; earlier: number }>();
   private alone = false;
+  private soloSeen = false;
   private readonly run = crypto.randomUUID();
   private readonly claims = new Set<string>();
   private prices = new Map<string, number>();
@@ -193,6 +194,7 @@ export class CoreBudget {
 
   pass() {
     this.refusal.clear();
+    this.soloSeen = false;
   }
 
   releaseSolo() {
@@ -236,6 +238,8 @@ export class CoreBudget {
   ) {
     const priority = jobClass ?? this.priority;
     if (this.owns(id)) return true;
+    // One look a pass: each look takes the write lock the solo run itself needs.
+    if (intent.worker && this.soloSeen) return false;
     const price = Math.max(this.prices.get(id) ?? 1, minimum);
     const known = this.refusal.get(priority);
     if (
@@ -260,6 +264,7 @@ export class CoreBudget {
       const reading =
         priority === 'immediate' ? this.write(`claiming '${id}'`, acquire) : this.transact(acquire);
       if (!reading) {
+        this.soloSeen = true;
         if (Date.now() - (this.reportedAt ?? -Infinity) >= 60_000) {
           console.log('work: no room; a solo task is running on this host');
           this.reportedAt = Date.now();

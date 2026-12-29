@@ -74,3 +74,48 @@ for (const [solo, independent] of [
     }
   }, 20000);
 }
+
+test('a revised PROVEN waits for a start another task is making without cores or a command slot', async () => {
+  const a = fixture(
+    {
+      starter: task(command('starter'), ['p']),
+      first: task(command('first')),
+      other: task(command('other')),
+      revised: { ...task(command('revised'), ['p']), inputs: ['later'] },
+      next: task(command('next')),
+    },
+    { p: { start: `touch scratch/start-p; ${wait('ready-p')}`, 'start-cores': 3 } as never },
+    { later: 'old' },
+  );
+  const env = { ...a.env, PROOF_CPUS: '12' };
+  for (const [id, seconds] of [
+    ['starter', 9],
+    ['first', 5],
+    ['other', 4],
+    ['revised', 3],
+    ['next', 2],
+  ] as const)
+    seed(a, id, [1], seconds);
+  expect(a.repo.cli(['record', 'revised', '--outcome', 'green'], a.env).code).toBe(0);
+  const run = launch(a, env, '--jobs', '2');
+  try {
+    await until(() => a.has('start-p') && a.has('first') && a.has('other'));
+    a.repo.write('later', 'changed');
+    a.mark('release-first');
+    await until(() => run.text().includes('RUN revised: undecidable'));
+    await until(() => a.has('next'));
+    expect(claims(a)).toEqual([
+      { task: 'next', price: 1 },
+      { task: 'other', price: 1 },
+      { task: 'starter', price: 3 },
+    ]);
+    for (const id of ['ready-p', 'release-starter', 'release-other', 'release-next']) a.mark(id);
+    await until(() => a.has('revised'));
+    a.mark('release-revised');
+    await run.green();
+  } finally {
+    for (const id of ['ready-p', 'starter', 'first', 'other', 'revised', 'next'])
+      a.mark(id === 'ready-p' ? id : `release-${id}`);
+    await stop(run.child);
+  }
+}, 20000);

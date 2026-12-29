@@ -153,12 +153,14 @@ export async function runTask(
     let started = false;
     if (decision.state === 'RUN' && !processes.cancelled) {
       const needs = exhausted ? [] : (task.needs ?? []);
-      const zero = (name: string) => view.providers.get(name)?.startCores === 0;
-      for (const name of [...needs.filter(zero), ...needs.filter((name) => !zero(name))]) {
+      // Waits come before starts of its own, so that none of them is spent holding cores.
+      const waits = (name: string) =>
+        providers.attemptedInstance(name, slot) || view.providers.get(name)?.startCores === 0;
+      for (const name of [...needs.filter(waits), ...needs.filter((name) => !waits(name))]) {
         if (processes.cancelled) break;
         const provider = view.providers.get(name);
         if (!provider) throw new Error(`unknown provider '${name}'`);
-        if (!providers.settled(name, slot)) await starting(provider.startCores !== 0);
+        if (!providers.settled(name, slot)) await starting(!waits(name));
         started = true;
         const ready = await startProvider(name, provider, slot);
         const providerLane = providers.lane(name);
