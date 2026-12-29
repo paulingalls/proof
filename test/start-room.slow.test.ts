@@ -138,7 +138,7 @@ for (const offer of [false, true])
           await Bun.sleep(500);
           expect(siblings.filter(f.has), await f.report()).toHaveLength(2);
         }
-        const executor = mode === 'remote' ? f.start(false, true) : first;
+        const executor = mode === 'remote' ? f.start(false, true, { PROOF_CPUS: '1' }) : first;
         if (mode !== 'remote') {
           const running = siblings.filter(f.has);
           for (const id of mode === 'memory' ? running : running.slice(0, 1)) f.release(id);
