@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.79.4
+
+- Takes back 0.79.3's admission rules, so admission is as in 0.79.2. With a provider declaring
+  `start-cores`, a 0.79.3 worker could start nothing, even on an empty host: the job held for start
+  room kept the others out, while the job the worker had kept the host for was the only one it
+  could take. Do not use 0.79.3 with `start-cores`; restarting a stuck worker frees it.
+- As before 0.79.3, small jobs can still pass a shared job that waits only for start room.
+
 ## 0.79.3
 
 - Workers and offered runs give a shared job room to start after it has waited 10 seconds from

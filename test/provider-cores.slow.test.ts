@@ -126,8 +126,6 @@ test('start-cores hold the budget while each provider slot starts, then give way
     await until(() => started().length === 1);
     const [slot] = started() as [string];
     const other = slot === '0' ? '1' : '0';
-    // Nothing ends or arrives here, so only looking again finds the core beside the start.
-    await until(() => f.has('small') && claims(f).length === 1);
     expect(claims(f)).toEqual([{ task: `provider 'device[${slot}]'`, price: 3 }]);
     expect(claimedMemory(f)).toEqual([{ task: `provider 'device[${slot}]'`, memory: 0.5 }]);
     await Bun.sleep(500);
@@ -137,6 +135,7 @@ test('start-cores hold the budget while each provider slot starts, then give way
     const running = f.has('a') ? 'a' : 'b';
     const waiting = running === 'a' ? 'b' : 'a';
     expect(claims(f)).toEqual([{ task: running, price: 2 }]);
+    expect(f.has('small')).toBe(false);
     f.mark(`ready-${other}`);
     f.mark(`release-${running}`);
     await until(() => f.has(waiting));
@@ -153,39 +152,6 @@ test('start-cores hold the budget while each provider slot starts, then give way
     if (run) await stop(run.child);
   }
 }, 20000);
-
-for (const [capacity, beside] of [
-  ['4', 1],
-  ['16', 3],
-] as const) {
-  test(`a start still to come keeps only its own cores free: ${beside} of 3 beside it on ${capacity}`, async () => {
-    const small = ['s1', 's2', 's3'];
-    const f = fixture({
-      a: task(command('a'), ['db', 'device']),
-      ...Object.fromEntries(small.map((id) => [id, task(command(id))])),
-    });
-    declare(f, {
-      db: { start: `touch scratch/db; ${wait('ready-db')}` },
-      device: { start: 'touch scratch/device', 'start-cores': 3 },
-    });
-    seed(f, 'a', [1], 10);
-    const run = launch(f, { ...f.env, PROOF_CPUS: capacity }, '--jobs', '4');
-    const running = () => small.filter((id) => f.has(id)).length;
-    try {
-      await until(() => f.has('db') && running() >= beside);
-      await Bun.sleep(500);
-      expect(running()).toBe(beside);
-      f.mark('ready-db');
-      await until(() => f.has('device'));
-      for (const id of ['a', ...small]) f.mark(`release-${id}`);
-      await run.green();
-    } finally {
-      for (const id of ['a', ...small]) f.mark(`release-${id}`);
-      f.mark('ready-db');
-      await stop(run.child);
-    }
-  }, 20000);
-}
 
 test('a pending task whose provider is up goes before a waiting start', async () => {
   const f = fixture({
