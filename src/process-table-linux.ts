@@ -47,10 +47,12 @@ function stat(pid: number) {
   const contents = read(pid, 'stat');
   if (contents === undefined) return;
   // comm may contain spaces and parentheses, including a closing parenthesis.
-  const match = contents.match(/^(\d+) \(.*\) (\S) (\d+) (\d+)(?:\s|$)/s);
+  const match = contents.match(/^(\d+) \(.*\) (\S) (\d+) (-1|\d+)(?:\s|$)/s);
   const path = `/proc/${pid}/stat`;
   if (!match || integer(match[1], path) !== pid) failure(path, 'malformed process stat');
-  return { state: match[2], parent: integer(match[3], path), group: integer(match[4], path) };
+  const parent = integer(match[3], path);
+  if (match[4] === '-1') return;
+  return { state: match[2], parent, group: integer(match[4], path) };
 }
 // Signal 0 still reaches dead but unreaped processes; a PID 1 that is not an init
 // never reaps them.

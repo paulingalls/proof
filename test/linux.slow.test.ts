@@ -72,7 +72,7 @@ test.skipIf(process.platform !== 'linux')(
         if (/^\\/proc\\/214748364[45]\\/status$/.test(path))
           throw new Error('exiting process reached memory accounting');
         if (/^\\/proc\\/\\d+\\/status$/.test(path))
-          real.writeFileSync(${JSON.stringify(f.repo.path + '/scratch/sampled')}, 'yes');
+          real.writeFileSync(${JSON.stringify(`${f.repo.path}/scratch/sampled`)}, 'yes');
         if (path === '/proc/2147483646/environ')
           throw Object.assign(new Error('protected'), { code: 'EACCES' });
         if (path.startsWith('/proc/2147483647/'))
