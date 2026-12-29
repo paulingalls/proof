@@ -384,7 +384,12 @@ async function retainedWorker(gb: number, load: ReturnType<typeof loaded>, gateS
     },
   );
   expect(f.post('--tasks', 'seed', 'sibling', 'dependent').code).toBe(0);
-  const env = { ...f.workerEnv, ...load.env, PROOF_CPUS: '8', PROOF_CONTAINER_GB: '8' };
+  const env = {
+    ...f.workerEnv,
+    ...load.env,
+    PROOF_CPUS: gateStop ? '8' : undefined,
+    PROOF_CONTAINER_GB: '8',
+  };
   const has = (id: string) => existsSync(join(control, id));
   const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
   const holder = launchWork(f.poster, ['run', '--tasks', 'holder'], env);
@@ -407,7 +412,8 @@ async function retainedWorker(gb: number, load: ReturnType<typeof loaded>, gateS
   expect(rows().some((row) => row.held === 1 && row.gb === 3)).toBe(true);
   await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - 660_000).toISOString()} WHERE task = 'dependent'`;
   load.set(gateStop ? 0 : 9);
-  await Bun.sleep(300);
+  // Measured overload uses a ten-second CPU window; configured CPUs bypass it.
+  await Bun.sleep(gateStop ? 300 : 10_000);
   release('seed');
   return { has, release, holder, worker, ledger, rows, until, control };
 }
@@ -431,14 +437,15 @@ test('a worker keeps returned memory reserved until its provider stop ends', asy
 });
 
 test('an idle worker keeps its memory and run when only cores refuse its aged job', async () => {
-  const load = loaded(undefined, 1);
+  const load = loaded(undefined, 8);
+  load.set(0, 0, 1);
   const f = await retainedWorker(4, load);
   using _ledger = f.ledger;
   await f.until(() => f.worker.out().includes('core budget: holding dependent'));
   await Bun.sleep(300);
   expect(f.rows().some((row) => row.held === 1 && row.gb === 3)).toBe(true);
   expect(f.has('stopped')).toBe(false);
-  load.set(0);
+  load.set(0, 0, 1);
   await f.until(() => f.has('dependent'));
   expect(f.has('stopped')).toBe(false);
   for (const id of ['holder', 'dependent', 'sibling']) f.release(id);
