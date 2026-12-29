@@ -90,7 +90,7 @@ const represents: Record<string, string> = {
   scan: 'imports import-types',
   scratch: 'provider-records reap sandbox-cleanup',
   sqlite: 'core-budget-lock contested',
-  stats: 'stats store-round-trips',
+  stats: 'stats generate store-round-trips',
   status: '',
   'store-proof': 'contested replica rerun-red run-on-platform',
   'store-schema':
