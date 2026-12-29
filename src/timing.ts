@@ -12,14 +12,18 @@ export function median(rows: TimedResult[]) {
 
 type Recorded = { outcome: string; finished_at: string };
 
-// Recent greens only, so a changed task's price follows it. Their highest, because a price that
-// is too small overloads the host.
-function recentHighest<Row extends Recorded>(rows: Row[], value: (row: Row) => number | null) {
-  const recent = rows
+function recentValues<Row extends Recorded>(rows: Row[], value: (row: Row) => number | null) {
+  return rows
     .filter((row) => row.outcome === 'green' && value(row) !== null)
     .sort((a, b) => (a.finished_at < b.finished_at ? 1 : -1))
-    .slice(0, 10);
-  return recent.length ? Math.max(...recent.map((row) => value(row) as number)) : null;
+    .slice(0, 10)
+    .map((row) => value(row) as number);
+}
+
+// The highest recent measurement avoids a price that overloads the host.
+function recentHighest<Row extends Recorded>(rows: Row[], value: (row: Row) => number | null) {
+  const recent = recentValues(rows, value);
+  return recent.length ? Math.max(...recent) : null;
 }
 
 export function memory(rows: (Recorded & { peak_gb: number | null })[]) {
