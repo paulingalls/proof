@@ -1,32 +1,31 @@
-type TimedResult = { task: string; outcome: string; seconds: number | null };
+type Recorded = { outcome: string; finished_at: string };
+type TimedResult = Recorded & { task: string; seconds: number | null };
 
 export const format = (value: number) => String(Number(value.toFixed(2)));
 
 export function median(rows: TimedResult[]) {
-  return midpoint(
-    rows
-      .filter((row) => row.outcome === 'green' && row.seconds !== null)
-      .map((row) => row.seconds as number),
-  );
+  return midpoint(recentValues(rows, (row) => row.seconds));
 }
 
-type Recorded = { outcome: string; finished_at: string };
-
-// Recent greens only, so a changed task's price follows it. Their highest, because a price that
-// is too small overloads the host.
-function recentHighest<Row extends Recorded>(rows: Row[], value: (row: Row) => number | null) {
-  const recent = rows
+function recentValues<Row extends Recorded>(rows: Row[], value: (row: Row) => number | null) {
+  return rows
     .filter((row) => row.outcome === 'green' && value(row) !== null)
     .sort((a, b) => (a.finished_at < b.finished_at ? 1 : -1))
-    .slice(0, 10);
-  return recent.length ? Math.max(...recent.map((row) => value(row) as number)) : null;
+    .slice(0, 10)
+    .map((row) => value(row) as number);
+}
+
+// The highest recent measurement avoids a price that overloads the host.
+function recentHighest<Row extends Recorded>(rows: Row[], value: (row: Row) => number | null) {
+  const recent = recentValues(rows, value);
+  return recent.length ? Math.max(...recent) : null;
 }
 
 export function memory(rows: (Recorded & { peak_gb: number | null })[]) {
   return recentHighest(rows, (row) => row.peak_gb);
 }
 
-export function cores(rows: (TimedResult & Recorded & { cpu_seconds: number | null })[]) {
+export function cores(rows: (TimedResult & { cpu_seconds: number | null })[]) {
   return recentHighest(rows, ({ cpu_seconds, seconds }) =>
     cpu_seconds !== null && seconds !== null && seconds > 0 ? cpu_seconds / seconds : null,
   );
