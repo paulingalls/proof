@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.77.1
 
+- A logged-in Postgres connection with pending work now fails after 45 seconds without a
+  statement or operation answer. Proof force-closes it, preserves existing local fallback and
+  worker outage handling, and retries on a fresh connection. Unanswered writes remain uncertain;
+  completed operations leave no deadline timer behind.
 - An offered run whose store connection drops while it posts falls back to local work and exits
   by that work's outcome. Since 0.77.0 it could exit 1 after a green fallback.
 
