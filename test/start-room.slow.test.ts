@@ -22,7 +22,7 @@ async function fixture(offer: boolean, warm: boolean, lane?: string, extra = {},
 import { Providers } from ${JSON.stringify(new URL('../src/providers.ts', import.meta.url).pathname)};
 // Deciding a real task hashes its inputs, so other passes run between its claim and its start.
 const start = Providers.prototype.start;
-if (${aged}) Providers.prototype.start = async function (...args) { await Bun.sleep(500); const up = await start.apply(this, args); await Bun.sleep(500); return up; };
+Providers.prototype.start = async function (...args) { await Bun.sleep(500); const up = await start.apply(this, args); await Bun.sleep(500); return up; };
 const now = performance.now.bind(performance); performance.now = () => now() + (existsSync('${control}/aged') ? 60_000 : 0);`,
   );
   const has = (id: string) => existsSync(join(control, id));
@@ -224,6 +224,19 @@ for (const lane of [undefined, 'lane']) {
     expect((await blocker.done).code).toBe(0);
   });
 }
+test('a task whose provider is up goes before a start in a cold slot', async () => {
+  const f = await fixture(false, true, 'lane');
+  const worker = f.start();
+  const claimed = async () =>
+    (await f.rows()).some((r) => r.task !== 'warm' && r.claim_token !== null);
+  await f.wait(async () => f.has('p'));
+  // Nothing else runs, so a cold slot's start fits until the warm task asks for its cores.
+  f.release('p');
+  await f.wait(async () => f.has('warm') || (await claimed()));
+  expect(await claimed(), await f.report()).toBe(false);
+  for (const id of ['warm', 'a', 'b']) f.release(id);
+  expect((await worker.done).code).toBe(0);
+});
 test('an overloaded host asks for start room before it reserves container memory', async () => {
   const f = await fixture(false, false, undefined, { 'container-gb': 1 });
   const load = loaded(undefined, 4);

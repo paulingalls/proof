@@ -256,7 +256,7 @@ running price and the highest `start-cores` among providers it would start. Othe
 stays unclaimed for another host, and this run keeps trying. Siblings that fit may pass at first.
 Once the job has waited 10 seconds from its first budget refusal, if its latest refusal was only
 for startup cores (its running cores and memory fit, with no earlier run ahead), this run holds
-siblings whose providers are not all up, except already proven tasks. The held job stays unclaimed
+siblings whose providers are not all up in the slot they would take, except already proven tasks. The held job stays unclaimed
 and open to other hosts. Siblings are admitted again when it is taken elsewhere or starts here.
 In every run the same restriction holds from the moment a task that must start such a provider is
 admitted until that start has its room, and again from the end of the start until the task asks

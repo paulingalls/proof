@@ -81,10 +81,9 @@ export class Providers {
     return attempt?.settled === true && !attempt.stopped;
   }
 
-  up(name: string) {
-    return this.instances().some(
-      (attempt) => attempt.name === name && attempt.ready && !attempt.stopped,
-    );
+  up(name: string, slot?: number) {
+    const attempt = this.attempts.get(name)?.get(this.instanceSlot(name, slot));
+    return attempt?.ready === true && !attempt.stopped;
   }
 
   startingUnlaned() {

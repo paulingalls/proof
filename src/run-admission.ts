@@ -150,11 +150,10 @@ export async function dispatch({
         if (idle && !source.exclusive?.()) {
           const usage = budget.placement();
           const containerRoom = containers.fitting(pending.map(({ id }) => id));
-          reconsider = !pending.some(({ id, lane }) => {
-            const allocation = lanes.allocate(lane);
-            lanes.release(lane, allocation.slot);
-            return budget.fits(id, usage, startRoom(id, allocation)) && containerRoom.has(id);
-          });
+          reconsider = !pending.some(
+            ({ id, lane }) =>
+              budget.fits(id, usage, startRoom(id, lanes.next(lane))) && containerRoom.has(id),
+          );
         }
         const current = await source.refresh(
           pending.map(({ id }) => id),
@@ -198,9 +197,10 @@ export async function dispatch({
                 ?.needs?.every((name) => providers.settled(name, allocation.slot))),
         );
         if ((admissions.startsWaiting || startHeld || startDue) && !processes.cancelled)
-          for (const { id } of pending) {
+          for (const { id, lane } of pending) {
             const needs = view().tasks.get(id)?.needs ?? [];
-            const ready = needs.length > 0 && needs.every((name) => providers.up(name));
+            const { slot } = lanes.next(lane);
+            const ready = needs.length > 0 && needs.every((name) => providers.up(name, slot));
             if (id === startHeld || ready || preview.get(id)?.startsWith('PROVEN ')) continue;
             excluded.add(id);
             gated = true;

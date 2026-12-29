@@ -10,6 +10,8 @@
 - In every run, a task admitted before a provider it must start with `start-cores` holds siblings
   until that start begins, and again once it ends until the task asks for its cores. They could
   take the room while the task's inputs were being hashed.
+- A task goes ahead of a waiting start only if its provider is up in the lane slot the task
+  would take. Any slot's instance counted before.
 - Tasks held for a start are considered again within 100 ms of the start getting its room. Before,
   they waited for another event, such as a task ending.
 
