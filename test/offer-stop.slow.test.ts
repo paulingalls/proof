@@ -166,7 +166,23 @@ test('a returned job keeps the next provider alive during a serial stop', async 
   );
   expect(f.post('--tasks', 'dependent').code).toBe(0);
   await f.sql`UPDATE jobs SET claim_host = 'remote-host', claim_token = 'remote-token', claimed_at = clock_timestamp()::text WHERE task = 'dependent'`;
-  const offered = launch(f.poster, ['run', '--offer', '--jobs', '2'], f.env);
+  const preload = join(control, 'preload.ts');
+  writeFileSync(
+    preload,
+    `
+    import { existsSync } from 'node:fs';
+    import { Providers } from ${JSON.stringify(new URL('../src/providers.ts', import.meta.url).pathname)};
+    const stop = Providers.prototype.stopExcept;
+    Providers.prototype.stopExcept = async function(remaining) {
+      // Isolate the pass paused at p: another pass could legitimately stop q before the return.
+      while (existsSync(${JSON.stringify(join(control, 'p-stopping'))}) &&
+        !existsSync(${JSON.stringify(join(control, 'dependent'))}) &&
+        !existsSync(${JSON.stringify(join(control, 'release-p-stopping'))})) await Bun.sleep(5);
+      return stop.call(this, remaining);
+    };
+  `,
+  );
+  const offered = launch(f.poster, ['run', '--offer', '--jobs', '2'], f.env, preload);
   const has = (id: string) => existsSync(join(control, id));
   try {
     await waitFor(async () => has('seed'));
