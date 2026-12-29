@@ -2,7 +2,16 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Provider } from '../src/declarations';
-import { claimedMemory, claims, command, hold, launch, seed, share } from './support/budget';
+import {
+  auditClaims,
+  claimedMemory,
+  claims,
+  command,
+  hold,
+  launch,
+  seed,
+  share,
+} from './support/budget';
 import { fixture, stop, task, until, wait } from './support/jobs';
 import { waitFile } from './support/wait-file';
 
@@ -114,6 +123,7 @@ test('start-cores hold the budget while each provider slot starts, then give way
   const started = () => ['0', '1'].filter((slot) => f.has(`started-${slot}`));
   try {
     await until(() => blocker.has('blocker'));
+    const events = auditClaims(f);
     run = launch(f, env, '--jobs', '2');
     await until(
       () => run?.text().includes('core budget: holding') === true && claims(f).length === 1,
@@ -128,8 +138,10 @@ test('start-cores hold the budget while each provider slot starts, then give way
     const other = slot === '0' ? '1' : '0';
     // Nothing ends or arrives here, so only looking again finds the core beside the start.
     await until(() => f.has('small') && claims(f).length === 1);
-    expect(claims(f)).toEqual([{ task: `provider 'device[${slot}]'`, price: 3 }]);
-    expect(claimedMemory(f)).toEqual([{ task: `provider 'device[${slot}]'`, memory: 0.5 }]);
+    const payer = (claims(f)[0] as { task: string }).task;
+    expect(['a', 'b']).toContain(payer);
+    expect(claims(f)).toEqual([{ task: payer, price: 3 }]);
+    expect(claimedMemory(f)).toEqual([{ task: payer, memory: 0.5 }]);
     await Bun.sleep(500);
     expect(started()).toEqual([slot]);
     f.mark(`ready-${slot}`);
@@ -143,6 +155,16 @@ test('start-cores hold the budget while each provider slot starts, then give way
     f.mark(`release-${waiting}`);
     await first.green();
     const out = await run.green();
+    for (const task of ['a', 'b']) {
+      const history = events(task);
+      expect(history).toHaveLength(3);
+      const identity = history[0] as object;
+      expect(history).toEqual([
+        { ...identity, op: 'insert', price: 3 },
+        { ...identity, op: 'resize', price: 2 },
+        { ...identity, op: 'delete', price: 2 },
+      ]);
+    }
     expect(out.match(/start ready/g)).toHaveLength(2);
     expect(out).toMatch(/provider 'device\[[01]\]' start ready .*; cores \d+\.\d, host \d+\.\d/);
     expect(claims(f)).toEqual([]);

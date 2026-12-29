@@ -61,6 +61,24 @@ export function claimedMemory(f: Fixture) {
   db.exec('PRAGMA busy_timeout = 5000');
   return db.query('SELECT task, memory FROM claims ORDER BY task').all();
 }
+export function auditClaims(f: Fixture) {
+  using db = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
+  db.exec(`CREATE TABLE claim_events (op TEXT, task TEXT, price REAL, run TEXT, owner INTEGER,
+    claimed_at INTEGER);
+    CREATE TRIGGER claim_insert AFTER INSERT ON claims BEGIN
+      INSERT INTO claim_events SELECT 'insert', NEW.task, NEW.price, NEW.run, NEW.owner, NEW.claimed_at;
+    END;
+    CREATE TRIGGER claim_resize AFTER UPDATE OF price ON claims WHEN OLD.price <> NEW.price BEGIN
+      INSERT INTO claim_events SELECT 'resize', NEW.task, NEW.price, NEW.run, NEW.owner, NEW.claimed_at;
+    END;
+    CREATE TRIGGER claim_delete AFTER DELETE ON claims BEGIN
+      INSERT INTO claim_events SELECT 'delete', OLD.task, OLD.price, OLD.run, OLD.owner, OLD.claimed_at;
+    END;`);
+  return (task: string) => {
+    using reading = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
+    return reading.query('SELECT * FROM claim_events WHERE task = ? ORDER BY rowid').all(task);
+  };
+}
 export const hold = (id: string, price: string, claimed: string, capacity: number) =>
   `core budget: holding ${id}; price ${price} cores; claimed ${claimed} of ${capacity} cores`;
 export const command = (id: string) => `touch scratch/${id}; ${wait(`release-${id}`)}`;
