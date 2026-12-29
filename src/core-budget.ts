@@ -12,7 +12,6 @@ import {
   hostMemory,
   hostPeak,
   roomInMemory,
-  taskMemory,
 } from './host-room';
 import { groupAlive, processAlive } from './process-table';
 import { taskPrices } from './task-prices';
@@ -122,10 +121,7 @@ export class CoreBudget {
   ) {
     const results = Map.groupBy(rows, (row) => row.task);
     for (const [id, task] of tasks)
-      this.memories.set(
-        id,
-        taskMemory(hostPeak(results.get(id) ?? [], task, providers), task.containerGb ?? null) ?? 0,
-      );
+      this.memories.set(id, hostPeak(results.get(id) ?? [], task, providers) ?? 0);
     this.prices = taskPrices(rows, tasks, providers);
   }
 

@@ -200,6 +200,12 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     total before starting the first, within three quarters of Docker's memory, in order of arrival; a
     larger run runs alone. `container-gb` never enters keys. Paul asked for it to work accurately, and
     for a first version the same night, corrected afterwards from recorded use.
+  - **Amendment, Paul, 2026-12-29:** Linux uses the same container reservation ledger, with a
+    default limit of three eighths of the host's memory (6 GB on 16). This supersedes the VM-only
+    reservation rule above and the Linux task-container process charge in the 2026-12-28 placement
+    amendment below. `PROOF_CONTAINER_GB` still overrides the limit. Shared providers reserve once
+    per instance, through the end of stop; task containers reserve once in this ledger. The current
+    free-memory check remains separate. The Mac container and process-memory limits are unchanged.
   - **Amendment, Paul, 2026-12-28:** a provider may declare `memory-gb` beside `cores`: the memory it uses
     outside its tasks' process trees, as a simulator or emulator does. Each task that needs it adds it to
     its recorded peak, once per provider, in its claim and its posted job. It never enters keys. Paul:

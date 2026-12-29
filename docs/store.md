@@ -411,8 +411,9 @@ median of the last ten timed greens by finish time (all when fewer), across keys
 including dirty results; peak GB is the recent measured process peak alone; task container GB is
 the task's own `container-gb`; container GB is the task's own plus one instance of each needed
 provider's declaration. Missing measurements or declarations remain NULL. The accepting host
-judges a job by what it would claim for it: the peak, plus the task's own containers only on
-Linux, where they take the host's memory. A worker older than `task_container_gb` reads the peak
+judges a job by the peak against process memory and `container_gb` against the container ledger
+on every platform. `task_container_gb` is still written for workers older than this release, which
+add it to process memory on Linux. A worker older than `task_container_gb` reads the peak
 alone, and a job posted before it carries its own containers inside `peak_gb`. Providers without a container declaration
 add no reservation. Class accepts `normal` or `background`; current post and offer always supply it, defaulting
 to normal. A normal repost promotes only an unclaimed background row in one guarded update;
