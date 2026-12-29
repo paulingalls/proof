@@ -1,5 +1,6 @@
 import type { CoreUsage } from './core-budget';
 import type { JobNeeds } from './job-needs';
+import { expireTails } from './jobs-schema';
 import type { Backend, Outcome, Query } from './store';
 import { supportedPlatforms } from './task-options';
 
@@ -231,8 +232,10 @@ export class Jobs {
     target?: string,
   ) {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
+      // A run that only offers never opens the store as a poster, so expiry rides on the post itself.
+      const expiring = expireTails(query);
       // The connection keeps their order, so ids still follow the declarations.
-      return Promise.all(
+      const posted = await Promise.all(
         candidates.map(({ task, key, platforms, reason: rerunReason, ...needs }) =>
           this.postOne(
             query,
@@ -249,6 +252,8 @@ export class Jobs {
           ),
         ),
       );
+      await expiring;
+      return posted;
     });
   }
 
