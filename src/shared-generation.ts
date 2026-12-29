@@ -1,4 +1,4 @@
-import { cacheGenerated, type Generated, hasGenerated } from './generate';
+import { cacheGenerated, type Generated, hasGenerated, pack } from './generate';
 import type { Backend } from './store';
 
 const kept = 32;
@@ -20,7 +20,7 @@ export async function shareGenerated(backend: Backend, project: string, generate
     identity,
   );
   if (known.length) return;
-  const payload = Bun.zstdCompressSync(JSON.stringify(files), { level: 9 }).toString('base64');
+  const payload = pack(JSON.stringify(files)).toString('base64');
   await backend.query(
     `INSERT INTO generated (project, identity, payload, used_at)
      VALUES (?, ?, ?, clock_timestamp()) ON CONFLICT DO NOTHING`,
