@@ -20,6 +20,12 @@ Never run `bun test`, with or without `scripts/guarded`. A bare run is refused b
 
 ## How the work is run
 
+- Every change to proof's code gets a card and an independent review before it merges, however
+  urgent. Only a one-line docs change or a release bump goes by hand.
+- Start the fix when the cause is found. Ask Paul only about money, requirements or product
+  behaviour, and keep working while waiting.
+- Two leads work here. Neither reserves files or sets a landing order: say what you are building so
+  nothing is built twice; whoever is ready lands, and the other merges main.
 - A failure under load is a finding about performance. Read the timings; never hold a release,
   an upgrade or a run for a quiet host, and never raise a timeout to make it pass.
 - When a disk, memory or time limit is hit, find what fills or slows it. Do not raise the limit.
