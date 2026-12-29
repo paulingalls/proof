@@ -172,13 +172,17 @@ test('offer with since posts reached tasks and leaves unreached ones alone', asy
 
 test('offer refills local room while a worker holds a sibling', async () => {
   const control = directory();
-  const f = await setup(postgres, {
-    a: task(gated(control, 'a')),
-    b: task(gated(control, 'b')),
-    local: task(`echo hit >> '${control}/local'`, { platforms: undefined }),
-    c: task(gated(control, 'c')),
-    d: task(`echo hit >> '${control}/d'`),
-  });
+  const f = await setup(
+    postgres,
+    {
+      a: task(gated(control, 'a'), { needs: ['p'] }),
+      b: task(gated(control, 'b')),
+      local: task(`echo hit >> '${control}/local'`, { platforms: undefined }),
+      c: task(gated(control, 'c')),
+      d: task(`echo hit >> '${control}/d'`),
+    },
+    { providers: { p: { start: 'true', stop: gated(control, 'stopping') } } },
+  );
   expect(f.post('--tasks', 'b').code).toBe(0);
   const worker = launch(f.worker, ['work', '--once'], { ...f.workerEnv, PROOF_CPUS: '1' });
   await waitFor(async () => existsSync(join(control, 'b')));
@@ -195,19 +199,25 @@ test('offer refills local room while a worker holds a sibling', async () => {
     );
     expect(offered.out()).toContain('waiting for job');
     expect(offered.child.exitCode).toBe(null);
-    writeFileSync(join(control, 'release-c'), '');
-    await waitFor(async () => existsSync(join(control, 'd')));
-    expect(offered.child.exitCode).toBe(null);
+    writeFileSync(join(control, 'release-a'), '');
+    await waitFor(async () => existsSync(join(control, 'stopping')));
+    writeFileSync(join(control, 'release-b'), '');
     await waitFor(
       async () =>
-        (await f.sql`SELECT task FROM jobs WHERE task IN ('c', 'd') AND outcome = 'green'`)
-          .length === 2,
+        (await f.sql`SELECT task FROM jobs WHERE task = 'b' AND outcome = 'green'`).length === 1,
     );
-    expect(
-      await f.sql`SELECT task FROM jobs WHERE claim_host IS NOT NULL AND outcome IS NULL ORDER BY task`,
-    ).toEqual([{ task: 'a' }, { task: 'b' }]);
+    await waitFor(async () => /progress:.*task b/.test(offered.out()));
+    writeFileSync(join(control, 'release-c'), '');
+    await waitFor(async () => existsSync(join(control, 'd')));
+    expect(existsSync(join(control, 'release-stopping'))).toBe(false);
+    expect(offered.child.exitCode).toBe(null);
+  } catch (error) {
+    throw new Error(
+      `${error}\noffer: ${offered.out()} ${offered.err()}\nworker: ${worker.out()} ${worker.err()}\njobs: ${JSON.stringify(await f.sql`SELECT * FROM jobs`)}`,
+    );
   } finally {
-    for (const id of ['a', 'b', 'c']) writeFileSync(join(control, `release-${id}`), '');
+    for (const id of ['a', 'b', 'c', 'stopping']) writeFileSync(join(control, `release-${id}`), '');
+    await Promise.all([worker.done, offered.done]);
   }
   expect((await worker.done).code).toBe(0);
   const result = await offered.done;
