@@ -65,7 +65,7 @@ of all test time.
   meaning of its declaration, the content of its tree-derived inputs, and declared
   dimensions. OS, CPU and Bun version are deliberately not in the key.
 - **Proofs live in one shared store.** Postgres (optional) stores proof metadata: task, key,
-  outcome, host, timings, dimension hashes, declared dimension values and contradictions,
+  outcome, host, timings, dimension hashes and contradictions,
   plus encrypted failed posted-job tails, never readable logs. Each machine keeps a local
   SQLite copy of its own results.
 - **Declarations are enforced, not trusted.** Tasks run in a sandbox holding their selected
@@ -512,8 +512,7 @@ exempt:
   the dimension with `command exited <code>`, `command killed by <signal>`,
   `command timed out after 60s` or `empty output`; it runs and publishes nothing.
   Each distinct command has a 60-second deadline; a timeout kills its whole process group.
-  Successful trimmed dimension values are stored per result
-  by `record` and `run`, for `stats --by tool`. A dimension declares a non-secret fact:
+  A dimension declares a non-secret fact:
   it must not print a secret, even when its command reads ambient env. Task env and dotenv
   values remain excluded from the store. General command output stays out of diagnostics
   and the store.
@@ -1143,7 +1142,7 @@ suite. The shape, using Docker and [Tailscale](https://tailscale.com):
 If the store is unreachable, proof-reading and execution commands say so and use that machine's own proofs;
 `post` and `work` refuse instead of falling back. Results recorded
 meanwhile aren't uploaded later. The store holds proof metadata
-(task, key, outcome, host, timings, dimension hashes, declared dimension values), plus the
+(task, key, outcome, host, timings, dimension hashes), plus the
 encrypted failed posted-job tails described above. Readable logs and general command output
 never enter the stores. Losing the store costs re-runs and any pending job requests.
 

@@ -61,13 +61,6 @@ test('shared skips report once across clones and offline history stays local', a
   expect(db.query('SELECT project, task, day, count FROM skips').all()).toEqual(
     await sql`SELECT project, task, day, count FROM skips`,
   );
-  const query = `SELECT r.outcome, d.name, d.value FROM results r
-    JOIN dimension_values d ON d.result_id = r.id ORDER BY r.id, d.name`;
-  expect(db.query(query).all()).toEqual(await sql.unsafe(query));
-  expect(db.query(query).all()).toEqual([
-    { outcome: 'green', name: 'arch', value: 'arm64' },
-    { outcome: 'green', name: 'platform', value: 'ios' },
-  ]);
   for (const { name } of db
     .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'")
     .all())
@@ -88,21 +81,12 @@ test('shared skips report once across clones and offline history stays local', a
     err: '',
     out: 'a: median 20s; 1 runs in 30d\nestimated 0m for 0 RUN tasks\nsaved 1m of 1.33m in 30d (75%); previous 30d: unavailable\n',
   });
-  const report = (r: Repo, state: string) =>
-    r.cli(['stats', '--by', 'platform', '--json'], { ...env, PROOF_STATE_DIR: state });
-  const online = JSON.parse(report(clone, directory()).out);
-  expect(online.tasks[0].split.values).toEqual([{ value: 'ios', median: 20, runs: 1 }]);
   postgres.stop();
   try {
     expect(cli('record', 'a', '--outcome', 'green', '--seconds', '100').code).toBe(0);
     const run = cli('run');
     expect(run.code).toBe(0);
     expect(run.err).toContain('store unreachable');
-    const split = report(repo, env.PROOF_STATE_DIR);
-    expect(split.err).toContain('store unreachable');
-    expect(JSON.parse(split.out).tasks[0].split.values).toEqual([
-      { value: 'ios', median: 60, runs: 2 },
-    ]);
     const offline = cli('stats');
     expect(offline.code).toBe(0);
     expect(offline.err).toContain("using this machine's own proofs");
@@ -113,7 +97,6 @@ test('shared skips report once across clones and offline history stays local', a
     await postgres.restart();
   }
   expect(cli('stats')).toEqual(shared);
-  expect(JSON.parse(report(repo, env.PROOF_STATE_DIR).out)).toEqual(online);
   expect(await sql`SELECT count FROM skips`).toEqual([{ count: 3 }]);
 }, 60_000);
 
@@ -194,10 +177,6 @@ test('v0.14.1 stores remain schema 2 and both real clients preserve proof and sk
     'dimension:arch',
     'dimension:platform',
   ]);
-  expect(await sql`SELECT name, value FROM dimension_values ORDER BY name`).toEqual([
-    { name: 'arch', value: 'arm64' },
-    { name: 'platform', value: 'ios' },
-  ]);
   expect(cli('run').out).toContain('PROVEN a');
   expect(cli('stats').out).toContain('saved 0.33m of 1m');
   expect(old('plan')).toContain('PROVEN a');
@@ -208,7 +187,6 @@ test('v0.14.1 stores remain schema 2 and both real clients preserve proof and sk
     'SELECT version FROM schema_version',
     'SELECT task, count FROM skips',
     'SELECT key, env_hashes FROM proofs ORDER BY key',
-    'SELECT name, value FROM dimension_values ORDER BY name',
     'SELECT outcome, seconds, cpu_seconds, held_seconds FROM results ORDER BY id',
   ])
     expect(db.query(query).all()).toEqual(await sql.unsafe(query));
@@ -220,10 +198,6 @@ test('v0.14.1 stores remain schema 2 and both real clients preserve proof and sk
       expect(row.cpu_seconds).toBeNull();
       expect(row.held_seconds).toBeNull();
     }
-  expect(JSON.parse(cli('stats', '--by', 'platform', '--json').out).tasks[0].split.values).toEqual([
-    { value: 'ios', median: 20, runs: 1 },
-    { value: null, median: 30, runs: 2 },
-  ]);
   expect(await sql`SELECT version FROM schema_version`).toEqual([{ version: 2 }]);
   expect(await sql`SELECT task, count FROM skips`).toEqual([{ task: 'a', count: 1 }]);
 });

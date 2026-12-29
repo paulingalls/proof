@@ -69,15 +69,12 @@ Nullable `proofs.env_hashes` is JSON name/identity pairs: NULL denotes unavailab
 metadata; `[]` denotes no dimensions. Opening older stores preserves results and proofs
 without backfilling identities.
 
-Declared dimension values are non-secret facts. `record` and `run` also write their resolved,
-trimmed values for every result outcome, in the result transaction on each backend. A dimension
-must not print a secret, even if its command reads ambient env. General command output and logs
-remain excluded from result metadata; encrypted posted-job tails live only in the shared jobs
-registry described below. The additive `dimension_values` table has `result_id` referencing `results(id)`,
-`name`, and `value`, with primary key `(result_id, name)`. It is created with `IF NOT EXISTS`;
-schema version stays 2, and v0.14.1 clients continue opening and writing the store. No values are
-backfilled: older clients' results appear under `(no recorded value)` in `stats --by`.
-These stored facts do not change keys, skip pricing or savings.
+Declared dimension values are non-secret facts: `doctor` prints them and their hashes are
+stored. A dimension must not print a secret, even if its command reads ambient env. General
+command output and logs remain excluded from result metadata; encrypted posted-job tails live
+only in the shared jobs registry described below. The `dimension_values` table (`result_id`,
+`name`, `value`) is still created, because workers on older versions insert into it; this
+version neither writes nor reads it.
 
 Executed attempts store nullable `results.cpu_seconds DOUBLE PRECISION` alongside wall
 `seconds` in both Postgres and the local replica. Units are CPU seconds for the command and

@@ -32,7 +32,6 @@ type HistoryResult = {
   peak_gb: number | null;
   held_seconds: number | null;
   finished_at: string;
-  dimension_value: string | null;
 };
 type Skip = { task: string; day: string; count: number };
 
@@ -223,7 +222,6 @@ export class Store {
     dirty: boolean,
     dirtyInputs: boolean,
     envHashes: [string, string][],
-    dimensionValues: [string, string][],
     mode: 'ordinary' | 'super' = 'ordinary',
     rerunReason?: string,
     cpuSeconds: number | null = null,
@@ -254,8 +252,6 @@ export class Store {
           process.platform,
         );
         if (!result) throw new Error('store did not return the inserted result');
-        for (const [name, value] of dimensionValues)
-          await query('INSERT INTO dimension_values VALUES (?, ?, ?)', result.id, name, value);
         if (outcome === 'green' && !dirty)
           await query(
             `
@@ -379,12 +375,7 @@ export class Store {
   }
 
   /** Name `tasks` unless every one is needed: a long history is hundreds of megabytes in memory. */
-  async history(
-    project: string,
-    start: string,
-    end: string,
-    { dimension, tasks }: { dimension?: string; tasks?: string[] } = {},
-  ) {
+  async history(project: string, start: string, end: string, { tasks }: { tasks?: string[] } = {}) {
     const only = !tasks
       ? ''
       : tasks.length
@@ -392,10 +383,8 @@ export class Store {
         : 'AND 1 = 0';
     const read = async (query: Query) => ({
       results: await query<HistoryResult>(
-        `SELECT r.task, r.outcome, r.seconds, r.cpu_seconds, r.held_seconds, r.peak_gb, r.finished_at, d.value AS dimension_value
-        FROM results r LEFT JOIN dimension_values d ON d.result_id = r.id AND d.name = ?
-        WHERE r.project = ? AND r.outcome <> 'manual' ${only}`,
-        dimension ?? null,
+        `SELECT r.task, r.outcome, r.seconds, r.cpu_seconds, r.held_seconds, r.peak_gb, r.finished_at
+        FROM results r WHERE r.project = ? AND r.outcome <> 'manual' ${only}`,
         project,
         ...(tasks ?? []),
       ),

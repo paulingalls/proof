@@ -65,6 +65,7 @@ export async function initialize(backend: Backend) {
     );
     if (!index.length)
       await query('CREATE INDEX IF NOT EXISTS results_task_key ON results (project, task, key)');
+    // Nothing here reads or writes this table; workers on older versions still insert into it.
     await query(`CREATE TABLE IF NOT EXISTS dimension_values (
       result_id ${reference} NOT NULL REFERENCES results(id), name TEXT NOT NULL,
       value TEXT NOT NULL, PRIMARY KEY (result_id, name)

@@ -7,6 +7,9 @@
 - `proof invalidate` is gone and is refused as an unknown command. To run a proven task again use
   `proof run --fresh --tasks <t>`: its green replaces the proof and its red deletes it. The
   `manual` rows it left in a store stay out of `stats` and `flakes`.
+- `stats --by` and `stats --never-green` are gone; each is refused with usage (exit 2). Results no
+  longer store dimension values; `doctor` still prints this machine's. Nothing replaces the
+  never-green list: in `stats --json` a task whose `median` is `null` has no timed green.
 
 ## 0.73.1
 

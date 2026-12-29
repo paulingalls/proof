@@ -48,7 +48,7 @@ const commands: Record<string, [string, string]> = {
   flakes: [flakesUsage, 'Report tasks ranked by contradictions.'],
   stats: [
     statsUsage,
-    'Report timings, recent peak cores, --never-green inventory, optional dimension splits, the RUN estimate and time saved; held time is task time, not elapsed; supports JSON. Generation hits, runs and median are local to this machine, independent of --set/--by; failed runs count.',
+    'Report timings, recent peak cores, the RUN estimate and time saved; held time is task time, not elapsed; supports JSON. Generation hits, runs and median are local to this machine, independent of --set; failed runs count.',
   ],
   why: [whyUsage, 'Explain current key parts and changes since the newest proof.'],
   help: [helpUsage, 'Show general help or help for one command.'],
@@ -78,7 +78,7 @@ proof.yaml root fields:
   generate: {run, inputs, links?}; runs repo code in a sandbox to produce declaration YAML.
   coverage: list of globs requiring ownership; exempt: map of exact paths to reasons.
   providers: map of provider declarations; lanes: map of names to positive limits.
-  dimensions: map of names to commands whose output enters keys and is stored; must not print secrets.
+  dimensions: map of names to commands whose output enters keys; must not print secrets.
   delivered: tracked snapshot patterns added to task sandboxes, never to keys.
   super-only: file patterns excluded from every key, without representatives.
   unkeyed: ordered file patterns excluding shared files from nonrepresentative keys.

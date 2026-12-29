@@ -31,8 +31,7 @@ const usages: Record<string, string> = {
   doctor: 'usage: proof doctor',
   status: 'usage: proof status --ref <ref> [--set <name>] [--json]',
   why: 'usage: proof why <task>',
-  stats:
-    'usage: proof stats [--never-green | [--since Nd] [--by <dimension>]] [--set <name>] [--json]',
+  stats: 'usage: proof stats [--since Nd] [--set <name>] [--json]',
   flakes: 'usage: proof flakes [--since Nd]',
   help: 'usage: proof help [<command>]',
 };
@@ -221,9 +220,8 @@ test('installed reference paths resolve from a relocated module with spaces', ()
   }
 });
 
-test('plan and stats help describe totals and never-green inventory', () => {
+test('plan and stats help describe totals and held time', () => {
   expect(repo.cli(['help', 'plan']).out).toContain('totals');
-  expect(repo.cli(['help', 'stats']).out).toContain('never-green');
   expect(repo.cli(['help', 'stats']).out).toContain('held time is task time, not elapsed');
 });
 

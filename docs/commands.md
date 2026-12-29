@@ -28,7 +28,7 @@ proof flakes [--since Nd]    tasks ranked by ordinary contradictions
 proof lint                   check declarations against the staged tree
 proof check <cases.yaml>     run a requirement suite
 proof doctor                 store health and all declared dimension values
-proof stats [--never-green | [--since Nd] [--by <dimension>]] [--set <name>] [--json]  timings, current RUN estimate and time saved
+proof stats [--since Nd] [--set <name>] [--json]  timings, current RUN estimate and time saved
 ```
 
 `run` exits 0 when every task is proven or green, 1 when a task is red/incomplete/refused or a provider
@@ -1060,7 +1060,7 @@ a task selects, a file hidden by `assume-unchanged` or
 `skip-worktree`, or a linked `node_modules` escaping into tracked files. Status's `trusted links`
 suffix restates the declaration rather than reporting an inspection.
 
-`proof stats [--never-green | [--since Nd] [--by <dimension>]] [--set <name>] [--json]` reports the current declaration roster in
+`proof stats [--since Nd] [--set <name>] [--json]` reports the current declaration roster in
 its declared order. `--set` scopes every task, count, estimate and total to that set;
 an unknown set exits 2 as in `plan`. Removed or renamed tasks leave all figures.
 Each task's median uses every timed green result across keys, hosts and dates,
@@ -1072,8 +1072,7 @@ command left in a store are excluded.
 Task rows also show `; cores <n.n>` when CPU history is available. This is the
 highest of each result's CPU seconds divided by its own wall seconds, over the last ten greens
 with a CPU figure and positive wall seconds, across keys and hosts.
-It includes zero CPU; rows without an eligible sample omit the text suffix. Dimension splits
-are unchanged. For the `nap` run above, `proof stats` printed
+It includes zero CPU; rows without an eligible sample omit the text suffix. For the `nap` run above, `proof stats` printed
 `nap: median 4.32s; 1 runs in 30d; cores 0.0` on a contended host.
 `proof stats --json` reported unrounded `cores: 0.008114789114065712` for that run.
 
@@ -1087,28 +1086,6 @@ it excludes jobs and lanes before the first refusal and provider starts, and inc
 time after refusal while a cheaper task holds the same run's job slot. Overlapping
 waits sum as task time, not elapsed time. Waiting changes no execution seconds, prices,
 cores, keys or savings.
-
-`stats --never-green` lists selected declared task ids with no green result under any key,
-one per line in declaration order, with no statistics trailer. Reds and incompletes do not
-count as green. Any green suffices, including an untimed or dirty result, an old key, or a
-result whose proof was deleted. The inventory is all-time; offline it reflects only this
-machine's local history. It accepts `--set` and `--json` in either order. Combining it with
-`--since` or `--by`, or repeating it, exits 2 with usage. Empty text output has no lines;
-empty JSON is `[]`.
-
-For the example above, with both tasks in `sets: [push]`, these text commands each print `audit`:
-
-```sh
-proof stats --never-green
-proof stats --never-green --set push
-```
-
-These JSON commands each print `["audit"]`:
-
-```sh
-proof stats --never-green --json
-proof stats --set push --json --never-green
-```
 
 `--since` defaults to `30d` and accepts positive whole days with representable calendar
 boundaries. The current window includes today and the preceding N−1 local calendar days;
@@ -1124,7 +1101,7 @@ generate: 2 hits, 1 runs, median 1.25s in 30d (local to this machine)
 ```
 
 These figures cover the declaration's project across clones sharing this machine's state
-directory, independently of `--set` and `--by`. Hits count validated cache reads; every other
+directory, independently of `--set`. Hits count validated cache reads; every other
 generator call counts as a run, including failures. The median includes all timed runs in the
 window, unlike task medians, and is `unavailable` when there are none. JSON adds
 `generate: {"hits":2,"runs":1,"median":1.25,"local":true}`; `median` is unrounded seconds or
@@ -1160,44 +1137,22 @@ estimated 0m for 0 RUN tasks
 saved 1m of 1.33m in 2d (75%); previous 2d: unavailable
 ```
 
-`--by <dimension>` adds split rows below tasks declaring that dimension. If no selected task
-uses it, or its argument is missing, exit 2 with usage. Tasks without the dimension have no split.
-Each value's median uses timed greens in the current window; its run count includes every outcome
-in that window. Actual values sort lexically and use JSON quoting. Older results have no value:
-`(no recorded value)` sorts last. Split counts sum to the task's window run count. Task medians
-remain all-time; splits change neither pricing nor savings. There is no `--where` flag.
-
-For the preceding example with root `dimensions: {platform: 'printf ios'}` and task
-`dimensions: [platform]`, run:
-
-```sh
-proof stats --by platform --set push --since 2d
-proof stats --json --by platform --set push --since 2d
-```
-
-The first command adds this row immediately below `text`:
-
-```text
-  platform="ios": median 20s; 1 runs in 2d
-```
-
 `--json` emits one JSON document, without the text trailer; diagnostics stay on stderr.
-It works with or without `--by` and `--set`, in any flag order. The shape is:
+It works with or without `--set`, in any flag order. The shape is:
 
 ```text
-{days, tasks: [{task, median, cores, runs, held, split?: {dimension, values: [{value, median, runs}]}}],
+{days, tasks: [{task, median, cores, runs, held}],
  estimate: {seconds, runs, unpriced}, saved: {current, previous}}
 ```
 
 Each saved window has `{seconds, totalSeconds, percent, unpricedSkips}`. Durations and medians
 are unrounded seconds; percentages are unrounded numbers on a 0–100 scale. Unavailable medians
-and percentages are `null`, as are absent dimension values. Task `cores` is an unrounded
+and percentages are `null`. Task `cores` is an unrounded
 number or `null` when unavailable. Zero remains numeric zero. Task `held` is
 `{seconds, held, measured}` with an unrounded seconds sum, positive-measurement count,
 and non-NULL measurement count in the window, or `null` when none was measured.
-It has no dimension-level or top-level counterpart.
+It has no top-level counterpart.
 Estimate `runs` counts current RUN tasks and `unpriced` lists their unpriced task ids.
-Nondeclaring tasks omit `split`. Empty split histories have `values: []`.
 Dimension values are stored: commands must not print secrets, even from ambient env.
 
 The estimate sums medians for today's selected RUN tasks, counting and naming tasks
