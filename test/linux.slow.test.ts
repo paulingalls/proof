@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { fixture, preloaded, task } from './support/jobs';
+import { fixture, preloaded, task, wait } from './support/jobs';
 
 for (const args of [[], ['--jobs', '1']])
   test.skipIf(process.platform !== 'linux')(
@@ -55,7 +55,7 @@ test.skipIf(process.platform !== 'linux')(
 test.skipIf(process.platform !== 'linux')(
   'proc exit races, protected environments and command delimiters allow execution',
   async () => {
-    const f = fixture({ a: task('echo yes > scratch/started; sleep 1.2') });
+    const f = fixture({ a: task(`echo yes > scratch/started; ${wait('sampled')}`) });
     const { child, output } = preloaded(
       f,
       `
@@ -64,9 +64,15 @@ test.skipIf(process.platform !== 'linux')(
     mock.module('node:fs', () => ({ ...real,
       readdirSync(path, ...args) {
         const entries = real.readdirSync(path, ...args);
-        return path === '/proc' ? [...entries, '2147483646', '2147483647'] : entries;
+        return path === '/proc' ? [...entries, '2147483644', '2147483645', '2147483646', '2147483647'] : entries;
       },
       readFileSync(path, ...args) {
+        if (path === '/proc/2147483644/stat') return '2147483644 (exiting) X 0 -1';
+        if (path === '/proc/2147483645/stat') return '2147483645 (zombie) Z 0 -1';
+        if (/^\\/proc\\/214748364[45]\\/status$/.test(path))
+          throw new Error('exiting process reached memory accounting');
+        if (/^\\/proc\\/\\d+\\/status$/.test(path))
+          real.writeFileSync(${JSON.stringify(f.repo.path + '/scratch/sampled')}, 'yes');
         if (path === '/proc/2147483646/environ')
           throw Object.assign(new Error('protected'), { code: 'EACCES' });
         if (path.startsWith('/proc/2147483647/'))
@@ -81,8 +87,9 @@ test.skipIf(process.platform !== 'linux')(
     }));
   `,
     );
-    expect(await child.exited).toBe(0);
+    const code = await child.exited;
     const [out, err] = await output;
+    expect(code, err + out).toBe(0);
     expect(err).toBe('');
     expect(f.has('started')).toBe(true);
     expect(out).toContain('green a; proof published; peak');
