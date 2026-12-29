@@ -65,6 +65,17 @@ function logDirectory(root: string, project: string, kind: string, task: string)
   return join(root, segment(project), kind, segment(task));
 }
 
+function removeLogs(paths: Iterable<string>) {
+  for (const path of paths) {
+    try {
+      rmSync(path.slice(0, -4), { recursive: true, force: true });
+      unlinkSync(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+}
+
 export function redDiagnostics(path: string, root: string, tree: RefTree, selected: Set<string>) {
   let content: string;
   try {
@@ -285,14 +296,7 @@ export class Capture {
         const logs = readdirSync(directory)
           .filter((name) => name.endsWith('.log'))
           .sort();
-        for (const name of logs.slice(0, -10)) {
-          try {
-            rmSync(join(directory, name.slice(0, -4)), { recursive: true, force: true });
-            unlinkSync(join(directory, name));
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-          }
-        }
+        removeLogs(logs.slice(0, -10).map((name) => join(directory, name)));
         if (sandbox?.patterns.length) {
           artifactDirectory = path.slice(0, -4);
           const files = new Set(
