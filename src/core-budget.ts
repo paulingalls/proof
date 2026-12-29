@@ -58,6 +58,7 @@ export class CoreBudget {
   private readonly path: string;
   /** What this pass last read; a task it already rules out is refused without another write. */
   private readonly refusal = new Map<RunPriority, { usage?: CoreUsage; earlier: number }>();
+  private containersAttached = false;
   private alone = false;
   private soloSeen = false;
   private readonly run = crypto.randomUUID();
@@ -168,6 +169,16 @@ export class CoreBudget {
         throw new Error(`${this.path}: ${operation} failed: ${error.message}`, { cause: error });
       }
     }
+  }
+
+  containers<T>(work: (db: Database) => T) {
+    if (!this.containersAttached) {
+      this.db
+        .query('ATTACH DATABASE ? AS containers')
+        .run(join(statePath(), 'container-memory.db'));
+      this.containersAttached = true;
+    }
+    return this.write('updating container memory', () => work(this.db));
   }
 
   snapshot() {

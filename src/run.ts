@@ -273,6 +273,7 @@ export async function executeRun({
     const unfinished = new Set(ids);
     let total = ids.length;
     const containers = new ContainerMemory(
+      budget,
       initial.project,
       () => selected,
       lanes,
@@ -468,8 +469,8 @@ export async function executeRun({
     try {
       await offering?.close();
     } finally {
-      budget?.close();
       reservation?.close();
+      budget?.close();
       try {
         await store.close();
       } finally {

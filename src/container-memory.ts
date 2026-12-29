@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { join } from 'node:path';
 import { positiveDecimal, statePath } from './config';
-import { backgroundPromotionMs, type RunPriority } from './core-budget';
+import { backgroundPromotionMs, type CoreBudget, type RunPriority } from './core-budget';
 import type { Provider, Task } from './declarations';
 import type { Lanes } from './lanes';
 import { processAlive } from './process-table';
@@ -35,18 +35,22 @@ export function containerLimit() {
   return (bytes / 2 ** 30) * 0.75;
 }
 
+function initialize(db: Database, schema = 'main') {
+  db.exec(`CREATE TABLE IF NOT EXISTS ${schema}.reservations (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
+      project TEXT NOT NULL, owner INTEGER NOT NULL, gb REAL NOT NULL, held INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS ${schema}.background_reservations (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
+      project TEXT NOT NULL, owner INTEGER NOT NULL, gb REAL NOT NULL, asked INTEGER NOT NULL
+    )`);
+}
+
 function openLedger() {
   mkdirSync(statePath(), { recursive: true });
   const db = new Database(join(statePath(), 'container-memory.db'));
   db.exec('PRAGMA busy_timeout = 30000');
-  db.exec(`CREATE TABLE IF NOT EXISTS reservations (
-      sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
-      project TEXT NOT NULL, owner INTEGER NOT NULL, gb REAL NOT NULL, held INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS background_reservations (
-      sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE,
-      project TEXT NOT NULL, owner INTEGER NOT NULL, gb REAL NOT NULL, asked INTEGER NOT NULL
-    )`);
+  initialize(db);
   return db;
 }
 
@@ -65,11 +69,13 @@ export function containerFits({ limit, used }: ContainerSnapshot, wanted: number
   return used + Math.min(wanted, limit) <= limit + 1e-6;
 }
 
-function liveReservations(db: Database) {
+function liveReservations(db: Database, schema = 'main') {
   const rows: Row[] = [];
-  for (const row of db.query<Row, []>('SELECT * FROM reservations ORDER BY sequence').all())
+  for (const row of db
+    .query<Row, []>(`SELECT * FROM ${schema}.reservations ORDER BY sequence`)
+    .all())
     if (processAlive(row.owner)) rows.push(row);
-    else db.query('DELETE FROM reservations WHERE run = ?').run(row.run);
+    else db.query(`DELETE FROM ${schema}.reservations WHERE run = ?`).run(row.run);
   return rows;
 }
 
@@ -104,7 +110,7 @@ export function containerSnapshot(exclude?: string): ContainerSnapshot | undefin
  * The line is of runs, so it is not in the core budget's ledger, whose line is of tasks.
  */
 export class ContainerMemory {
-  private db: Database | undefined;
+  private initialized = false;
   private limit: number | undefined;
   private readonly run = crypto.randomUUID();
   private readonly providers = new Map<string, number>();
@@ -119,6 +125,7 @@ export class ContainerMemory {
   private reportedAt = -Infinity;
 
   constructor(
+    private readonly budget: CoreBudget,
     private readonly project: string,
     private readonly view: () => { tasks: Map<string, Task>; providers: Map<string, Provider> },
     private readonly lanes: Lanes,
@@ -251,11 +258,14 @@ export class ContainerMemory {
     else if (left <= 0) this.leave();
   }
 
-  private open() {
-    if (this.db) return this.db;
-    const db = openLedger();
-    this.db = db;
-    return db;
+  private write<T>(work: (db: Database) => T) {
+    return this.budget.containers((db) => {
+      if (!this.initialized) {
+        initialize(db, 'containers');
+        this.initialized = true;
+      }
+      return work(db);
+    });
   }
 
   private take(
@@ -272,67 +282,68 @@ export class ContainerMemory {
     // More than Docker has can only run alone; a run already holding that much adds nothing to it.
     if (mode === 'try' && this.reserved && wanted > limit) return false;
     const gb = Math.min(wanted, limit);
-    const db = this.open();
-    const { admitted, ahead, held } = db
-      .transaction(() => {
-        const rows = liveReservations(db);
-        let mine = rows.find((row) => row.run === this.run);
-        let background = priority === 'background' && (!mine || mine.held === 1);
-        const waiting: BackgroundRow[] = [];
-        if (background) {
-          for (const row of db
-            .query<BackgroundRow, []>('SELECT * FROM background_reservations ORDER BY sequence')
-            .all()) {
-            if (row.run === this.run || processAlive(row.owner)) waiting.push(row);
-            else db.query('DELETE FROM background_reservations WHERE run = ?').run(row.run);
-          }
-          const queued = waiting.find((row) => row.run === this.run);
-          if (queued && Date.now() - queued.asked >= backgroundPromotionMs) {
-            const inserted = db
-              .query(
-                'INSERT INTO reservations (run, project, owner, gb, held) VALUES (?, ?, ?, ?, 0)',
-              )
-              .run(this.run, this.project, process.pid, gb);
-            db.query('DELETE FROM background_reservations WHERE run = ?').run(this.run);
-            mine = { ...queued, sequence: Number(inserted.lastInsertRowid), gb, held: 0 };
-            rows.push(mine);
-            background = false;
-          }
+    const { admitted, ahead, held } = this.write((db) => {
+      const rows = liveReservations(db, 'containers');
+      let mine = rows.find((row) => row.run === this.run);
+      let background = priority === 'background' && (!mine || mine.held === 1);
+      const waiting: BackgroundRow[] = [];
+      if (background) {
+        for (const row of db
+          .query<BackgroundRow, []>(
+            'SELECT * FROM containers.background_reservations ORDER BY sequence',
+          )
+          .all()) {
+          if (row.run === this.run || processAlive(row.owner)) waiting.push(row);
+          else
+            db.query('DELETE FROM containers.background_reservations WHERE run = ?').run(row.run);
         }
-        const others = rows.filter((row) => row !== mine);
-        const place = mine && !mine.held ? mine.sequence : Infinity;
-        const ahead: (Row | BackgroundRow)[] = others.filter(
-          (row) => !row.held && row.sequence < place,
-        );
-        if (background) {
-          const queued = waiting.find((row) => row.run === this.run);
-          ahead.push(...waiting.filter((row) => row.sequence < (queued?.sequence ?? Infinity)));
+        const queued = waiting.find((row) => row.run === this.run);
+        if (queued && Date.now() - queued.asked >= backgroundPromotionMs) {
+          const inserted = db
+            .query(
+              'INSERT INTO containers.reservations (run, project, owner, gb, held) VALUES (?, ?, ?, ?, 0)',
+            )
+            .run(this.run, this.project, process.pid, gb);
+          db.query('DELETE FROM containers.background_reservations WHERE run = ?').run(this.run);
+          mine = { ...queued, sequence: Number(inserted.lastInsertRowid), gb, held: 0 };
+          rows.push(mine);
+          background = false;
         }
-        const held = others.filter((row) => row.held);
-        const used = held.reduce((total, row) => total + row.gb, 0);
-        const admitted = mode === 'force' || (!ahead.length && containerFits({ used, limit }, gb));
-        if (admitted || (mode === 'wait' && !background))
-          db.query(`INSERT INTO reservations (run, project, owner, gb, held) VALUES (?, ?, ?, ?, ?)
+      }
+      const others = rows.filter((row) => row !== mine);
+      const place = mine && !mine.held ? mine.sequence : Infinity;
+      const ahead: (Row | BackgroundRow)[] = others.filter(
+        (row) => !row.held && row.sequence < place,
+      );
+      if (background) {
+        const queued = waiting.find((row) => row.run === this.run);
+        ahead.push(...waiting.filter((row) => row.sequence < (queued?.sequence ?? Infinity)));
+      }
+      const held = others.filter((row) => row.held);
+      const used = held.reduce((total, row) => total + row.gb, 0);
+      const admitted = mode === 'force' || (!ahead.length && containerFits({ used, limit }, gb));
+      if (admitted || (mode === 'wait' && !background))
+        db.query(`INSERT INTO containers.reservations (run, project, owner, gb, held) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(run) DO UPDATE SET gb = excluded.gb, held = excluded.held`).run(
-            this.run,
-            this.project,
-            process.pid,
-            gb,
-            admitted ? 1 : 0,
-          );
-        if (admitted) db.query('DELETE FROM background_reservations WHERE run = ?').run(this.run);
-        else if (mode === 'wait' && background)
-          db.query(`INSERT INTO background_reservations (run, project, owner, gb, asked) VALUES (?, ?, ?, ?, ?)
+          this.run,
+          this.project,
+          process.pid,
+          gb,
+          admitted ? 1 : 0,
+        );
+      if (admitted)
+        db.query('DELETE FROM containers.background_reservations WHERE run = ?').run(this.run);
+      else if (mode === 'wait' && background)
+        db.query(`INSERT INTO containers.background_reservations (run, project, owner, gb, asked) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(run) DO UPDATE SET gb = excluded.gb`).run(
-            this.run,
-            this.project,
-            process.pid,
-            gb,
-            Date.now(),
-          );
-        return { admitted, ahead, held };
-      })
-      .immediate();
+          this.run,
+          this.project,
+          process.pid,
+          gb,
+          Date.now(),
+        );
+      return { admitted, ahead, held };
+    });
     if (admitted) {
       this.reserved = wanted;
       this.inLine = false;
@@ -356,19 +367,17 @@ export class ContainerMemory {
   }
 
   private leave() {
-    this.db?.query('DELETE FROM reservations WHERE run = ?').run(this.run);
-    this.db?.query('DELETE FROM background_reservations WHERE run = ?').run(this.run);
+    if (this.initialized)
+      this.write((db) => {
+        db.query('DELETE FROM containers.reservations WHERE run = ?').run(this.run);
+        db.query('DELETE FROM containers.background_reservations WHERE run = ?').run(this.run);
+      });
     this.reserved = 0;
     this.inLine = false;
     this.awaited = undefined;
   }
 
   close() {
-    try {
-      this.leave();
-    } finally {
-      this.db?.close();
-      this.db = undefined;
-    }
+    this.leave();
   }
 }
