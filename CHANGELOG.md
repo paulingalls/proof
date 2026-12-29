@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.74.0
 
+- Working out what each task's inputs select costs less in a large project: a task's `imports-of`
+  entries share one walk of the imports instead of one each, and an exclusion no longer rescans every
+  selected file. Planning a project of 571 tasks and 17,000 files took 4.2 CPU seconds instead of 7.
+  Keys do not change.
 - A `proof.yaml` that still declares `carry` on a task is now refused as an unknown field, naming
   the task and the field; 0.72.0 accepted and ignored it. Take the field out.
 

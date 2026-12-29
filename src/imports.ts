@@ -84,18 +84,19 @@ export function source(tree: RefTree, dirty?: string[]): Source {
   return view;
 }
 type ResolvedEdge = { specifier: string; deps: string[]; target?: string; error?: string };
-type ResolvedFile = { reason?: string; edges: ResolvedEdge[] };
-const resolved = new WeakMap<Source, Map<string, ResolvedFile>>();
+/** `edges` keeps only what a walk needs: a file's edges repeat the same few packages' manifests. */
+type ResolvedFile = { reason?: string; edges: ResolvedEdge[]; manifests: string[] };
+const resolved = new WeakMap<Source, [Map<string, ResolvedFile>, Map<string, ResolvedFile>]>();
 function resolvedFile(view: Source, path: string, types: boolean): ResolvedFile {
-  let cached = resolved.get(view);
-  if (!cached) {
-    cached = new Map();
-    resolved.set(view, cached);
+  let byTypes = resolved.get(view);
+  if (!byTypes) {
+    byTypes = [new Map(), new Map()];
+    resolved.set(view, byTypes);
   }
-  const cacheKey = JSON.stringify([path, types]);
-  const prior = cached.get(cacheKey);
+  const cached = byTypes[types ? 1 : 0];
+  const prior = cached.get(path);
   if (prior) return prior;
-  const result: ResolvedFile = { edges: [] };
+  const result: ResolvedFile = { edges: [], manifests: [] };
   const mode = view.mode(path);
   if (mode !== '100644' && mode !== '100755') {
     result.reason = `${path}: ${mode ? `unsupported mode ${mode}` : 'missing entry'}`;
@@ -138,60 +139,59 @@ function resolvedFile(view: Source, path: string, types: boolean): ResolvedFile 
       }
     }
   }
-  cached.set(cacheKey, result);
+  const seen = new Set<string>();
+  const targets = new Set<string>();
+  result.edges = result.edges.filter((edge) => {
+    edge.deps = edge.deps.filter((dep) => !seen.has(dep) && seen.add(dep));
+    if (edge.target && targets.has(edge.target)) edge.target = undefined;
+    if (edge.target) targets.add(edge.target);
+    return edge.deps.length || edge.target || edge.error;
+  });
+  result.manifests = [...seen].filter((dep) => posix.basename(dep) === 'package.json');
+  cached.set(path, result);
   return result;
 }
-const closures = new WeakMap<
-  Source,
-  Map<
-    string,
-    { paths: Set<string>; manifests: Set<string>; metadata: Set<string>; reason?: string }
-  >
->();
-export function closure(entry: string, view: Source, roots?: string[], types = false) {
-  let cached = closures.get(view);
-  if (!cached) {
-    cached = new Map();
-    closures.set(view, cached);
-  }
-  const cacheKey = entry.endsWith('.py')
-    ? JSON.stringify([entry, roots])
-    : JSON.stringify([entry, types]);
-  const prior = cached.get(cacheKey);
-  if (prior) return prior;
-  const paths = new Set<string>();
-  const manifests = new Set<string>();
-  const metadata = new Set<string>();
-  let reason: string | undefined;
-  function visit(path: string, asMetadata = false) {
-    if (!asMetadata) metadata.delete(path);
-    if (paths.has(path)) return;
-    if (asMetadata) metadata.add(path);
-    paths.add(path);
-    const file = resolvedFile(view, path, types);
-    reason ??= file.reason;
-    for (const edge of file.edges) {
-      try {
-        for (const dep of edge.deps) {
-          if (posix.basename(dep) === 'package.json') manifests.add(dep);
-          visit(dep, true);
+const scripts = new WeakMap<Source, Map<string, ReturnType<typeof pythonClosure>>>();
+/** Follows entries' imports for one task. Entries share what they reached, so each file is walked
+ * once however many entries lead to it, and each answer holds only what its entry added. Package
+ * manifests read to resolve an import go to `manifests`; those imported as files go to `whole`. */
+export function walker(view: Source, types: boolean, manifests: Set<string>, whole: Set<string>) {
+  const reached = new Set<string>();
+  return (entry: string, roots?: string[]): { paths: Set<string>; reason?: string } => {
+    const paths = new Set<string>();
+    if (entry.startsWith('/') || entry.split('/').some((part) => ['..', '.git'].includes(part)))
+      return { paths, reason: `unsafe entry '${entry}'` };
+    if (entry.endsWith('.py')) {
+      const cached = scripts.get(view) ?? new Map();
+      scripts.set(view, cached);
+      const cacheKey = JSON.stringify([entry, roots]);
+      const result = cached.get(cacheKey) ?? pythonClosure(entry, view, roots);
+      cached.set(cacheKey, result);
+      return result;
+    }
+    let reason: string | undefined;
+    function visit(path: string) {
+      if (reached.has(path)) return;
+      reached.add(path);
+      paths.add(path);
+      const file = resolvedFile(view, path, types);
+      reason ??= file.reason;
+      for (const dep of file.manifests) manifests.add(dep);
+      for (const edge of file.edges) {
+        try {
+          for (const dep of edge.deps) visit(dep);
+          if (edge.target) {
+            if (edge.target.endsWith('package.json')) whole.add(edge.target);
+            visit(edge.target);
+          }
+          if (edge.error) reason ??= edge.error;
+        } catch (error) {
+          reason ??= `${path}: import '${edge.specifier}': ${error}`;
         }
-        if (edge.target) visit(edge.target);
-        if (edge.error) reason ??= edge.error;
-      } catch (error) {
-        reason ??= `${path}: import '${edge.specifier}': ${error}`;
       }
     }
-  }
-  if (entry.startsWith('/') || entry.split('/').some((part) => ['..', '.git'].includes(part)))
-    return { paths, manifests, metadata, reason: `unsafe entry '${entry}'` };
-  if (entry.endsWith('.py')) {
-    const result = pythonClosure(entry, view, roots);
-    cached.set(cacheKey, result);
-    return result;
-  }
-  visit(entry);
-  const result = { paths, manifests, metadata, reason };
-  cached.set(cacheKey, result);
-  return result;
+    if (entry.endsWith('package.json')) whole.add(entry);
+    visit(entry);
+    return { paths, reason };
+  };
 }
