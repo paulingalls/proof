@@ -111,7 +111,7 @@ test('overlong multibyte output is bounded and a huge final line keeps its suffi
   }
 });
 
-test('a post expires only old tails by database time', async () => {
+test('an offered run expires only old tails by database time', async () => {
   const f = await setup(postgres, {
     old: task('echo expired-private-marker; exit 1'),
     fresh: task('echo fresh-private-marker; exit 1'),
@@ -123,7 +123,10 @@ test('a post expires only old tails by database time', async () => {
     true,
   );
   await f.sql`UPDATE jobs SET tail_created_at = clock_timestamp() - interval '7 days 1 second' WHERE task = 'old'`;
-  f.post();
+  const offered = f.poster.cli(['run', '--offer'], f.env);
+  expect(offered.code, offered.out + offered.err).toBe(1);
+  expect(offered.out).toContain('REFUSED old');
+  expect(offered.out).toContain('REFUSED fresh');
   const rows = await f.sql`SELECT task, tail_payload, tail_reason FROM jobs ORDER BY task`;
   expect(rows).toHaveLength(2);
   expect(rows[0].tail_payload).toBe(before[0].tail_payload);

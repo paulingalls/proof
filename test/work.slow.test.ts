@@ -336,8 +336,8 @@ for (const noticed of ['result', 'claim']) {
       stopped = false;
       // The worker allows itself 30 s to return its jobs.
       await waitFor(
-        // Open jobs only: when a claim noticed the outage `c` already has its cores, so the worker
-        // may take and finish it the moment the store is back, and a finished job keeps its host.
+        // Open jobs only: when a claim noticed the outage, the test freed the other owner's core,
+        // so the worker's next pass may finish `c` as the store returns; a finished job keeps its host.
         async () =>
           (await f.sql`SELECT 1 FROM jobs WHERE claim_host IS NOT NULL AND outcome IS NULL`)
             .length === 0,
