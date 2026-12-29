@@ -33,6 +33,7 @@ tasks:
   # Not in commit: a sprint may pass through the cap on its way to deleting something.
   source-cap:
     run: scripts/source-cap
+    keyed: [src/**]
     inputs: [src/**, scripts/source-cap]
     sets: [merge]
   test-fast:
