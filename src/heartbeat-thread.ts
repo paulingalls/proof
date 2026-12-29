@@ -12,20 +12,21 @@ async function run({ url, project, capacity, kind, every }: Beat, stopped: Promi
   const backend = postgres(url);
   const budget = new CoreBudget(capacity);
   const jobs = new Jobs(backend);
-  let previous = { busy: hostBusySeconds(), at: performance.now() };
+  let previous = { busy: hostBusySeconds(), at: performance.now(), waiting: [] as string[] };
   let warned = false;
   let beating: Promise<void> | undefined;
   async function beat() {
-    const current = { busy: hostBusySeconds(), at: performance.now() };
+    const current = { busy: hostBusySeconds(), at: performance.now(), waiting: [] as string[] };
     const figure = {
       busy: (current.busy - previous.busy) / ((current.at - previous.at) / 1000),
       cpus: cpus().length,
+      waiting: previous.waiting,
     };
     // A failed write leaves a gap; recovery must not average across it.
     previous = current;
     try {
       const usage = budget.placement();
-      await jobs.registerWorker(
+      current.waiting = await jobs.registerWorker(
         project,
         hostname(),
         process.platform,

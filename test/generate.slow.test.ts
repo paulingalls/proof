@@ -243,8 +243,9 @@ test('stats reports local generation costs before its own read, in text and JSON
   };
   const line = (hits: number, runs: number, median: number | null, days = 30) =>
     `generate: ${hits} hits, ${runs} runs, median ${median === null ? 'unavailable' : `${Number(median.toFixed(2))}s`} in ${days}d (local to this machine)`;
+  const generated = (lines: string[]) => lines.find((text) => text.startsWith('generate:'));
   const actual = report();
-  expect(actual.at(-2)).toBe(line(2, 1, events[0][2]));
+  expect(generated(actual)).toBe(line(2, 1, events[0][2]));
   expect(actual.at(-1)).toStartWith('saved ');
   const now = Date.now();
   const event = (seconds: number | null, time = now - 1000, project = 'generated-tests') =>
@@ -258,7 +259,7 @@ test('stats reports local generation costs before its own read, in text and JSON
     const seed = `${samples.map((seconds) => event(seconds)).join('\n')}\n`;
     writeFileSync(file, seed);
     const hits = samples.filter((s) => s === null).length;
-    expect(report().at(-2)).toBe(line(hits, samples.length - hits, median));
+    expect(generated(report())).toBe(line(hits, samples.length - hits, median));
     writeFileSync(file, seed);
     expect(JSON.parse(report(['--json'])[0] ?? '').generate).toEqual({
       hits,
@@ -279,7 +280,9 @@ test('stats reports local generation costs before its own read, in text and JSON
       event(9, now - 1000, 'other'),
     ].join('\n')}\n`,
   );
-  expect(report(['--since', '2d'], { ...env, TZ: 'Etc/GMT-14' }).at(-2)).toBe(line(1, 1, 1.25, 2));
+  expect(generated(report(['--since', '2d'], { ...env, TZ: 'Etc/GMT-14' }))).toBe(
+    line(1, 1, 1.25, 2),
+  );
   writeFileSync(file, '[]\n');
   const broken = r.cli(['stats'], env);
   expect(broken.code).toBe(2);

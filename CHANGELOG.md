@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.79.2
+
+- Idle while waiting is judged within each beat: 40% or more CPU free and the same eligible,
+  unclaimed job at both interval endpoints. Host-minutes OR those verdicts, so a quiet CPU
+  reading and a later waiting job cannot manufacture an idle minute. A claim and return
+  between beats remains invisible to these snapshots.
+- `stats` uses judged minutes and judged waiting minutes for idle shares; readings
+  from 0.79.0 and 0.79.1 remain in busy, queue, waiting and coverage figures but leave both idle denominators out.
+  Existing stores gain the nullable verdict column automatically; older workers keep beating,
+  and an upgraded beat can supply a verdict for a minute first written by either.
+
 ## 0.79.1
 
 - Workers and offered runs leave shared jobs unclaimed until the host has room for their

@@ -1269,20 +1269,28 @@ actual elapsed interval. This includes all processes. The host CPU count is inde
 `PROOF_CPUS`. The reading belongs to the store-clock minute in which it is written; it is an
 interval average, not a measurement of the entire minute. The first writer across projects
 and worker kinds keeps that minute's busy cores, CPU count and store-wide unclaimed depth.
-Waiting merges by OR across workers on that host.
+Waiting records whether a worker could claim a job at that beat and merges by OR across
+workers on that host. Each beat also judges idle while waiting: at least 40% of CPU was free
+through its interval and the same eligible, unclaimed job appeared at both the preceding
+successful beat and this one. Eligibility uses project, platform and ordinary/fresh kind.
+Declined jobs still count; memory, core fit and checkout health are excluded. The first beat,
+and the first after a failed write, cannot qualify without a preceding queue snapshot.
+A job claimed and returned between two beats can count as idle: the snapshots miss that hold.
+The minute merges these beat verdicts by OR, independently of its first CPU reading and its
+instantaneous waiting flag. This does not explain why a job waited or change admission.
 
 Each host line reports average busy cores and average host CPU count across covered minutes,
-then idle-while-waiting minutes divided by covered minutes and its percentage. The waiting
-count and the percentage of waiting minutes that were idle follow, for comparison with
-waiting-only samples. A minute is idle while waiting when at least 40% of its recorded CPUs
-are free (`busy / cpus <= 0.6`) and a beating worker could claim a waiting job through its
-project, platform and ordinary/fresh kind. Declined jobs still count; memory, core fit and
-checkout health are excluded. This does not explain why a job waited or change admission.
+then idle-while-waiting minutes divided by judged minutes and its percentage. The waiting
+count covers all readings; the idle share among waiting minutes divides by judged waiting
+minutes. A zero judged denominator prints `unavailable`. Rows from 0.79.0 and 0.79.1 have no verdict:
+they contribute busy cores, queue depth, waiting and coverage, but neither idle denominator.
+A later upgraded beat in the same minute supplies the missing verdict. Existing stores add
+the nullable verdict column automatically, and those workers can keep beating through the upgrade.
 
 Coverage is covered minutes divided by minutes from the selected local calendar start to
 command start, including the current partial store-clock minute. Missing minutes are excluded
 from averages and idle counts. JSON `hosts` entries contain
-`{host, busyCores, cpus, idleWhileWaitingMinutes, waitingMinutes, coveredMinutes, coverage}`;
+`{host, busyCores, cpus, idleWhileWaitingMinutes, waitingMinutes, judgedMinutes, judgedWaitingMinutes, coveredMinutes, coverage}`;
 `coverage` is an unrounded percentage. Empty history, no shared store or offline storage gives
 `hosts: []` and text `hosts: unavailable`; absent readings are never counted as idle.
 
@@ -1293,7 +1301,7 @@ median 1, p90 7.6 and sampled peak 10. JSON `queue` is
 `{median, p90, peak, coveredMinutes, coverage}`, or `null` (text `queue: unavailable`) without
 readings. Queues that rise and drain between beats are missed. A claim affects later samples;
 it does not rewrite a minute already sampled. Rows expire after 30 days on ordinary posting,
-including offered runs, so longer windows can have lower coverage. Older workers keep working
+including offered runs, so longer windows can have lower coverage. Workers before 0.79.0 keep working
 but supply no readings. A failed beat leaves a gap; recovery does not backfill it.
 
 Only `run` records skips, at its final PROVEN decisions; `plan` and `stats` record none.

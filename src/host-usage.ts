@@ -6,6 +6,8 @@ export type HostUsage = {
   cpus: number;
   idleWhileWaitingMinutes: number;
   waitingMinutes: number;
+  judgedMinutes: number;
+  judgedWaitingMinutes: number;
   coveredMinutes: number;
   coverage: number;
 };
@@ -24,7 +26,9 @@ export async function hostUsage(query: Query, start: Date, end: Date) {
      samples AS (SELECT h.* FROM host_minutes h, bounds w WHERE minute BETWEEN w.start AND w.stop),
      span AS (SELECT extract(epoch FROM (stop - start)) / 60 + 1 AS minutes FROM bounds),
      hosts AS (SELECT host, avg(busy) AS "busyCores", avg(cpus) AS cpus,
-       count(*) FILTER (WHERE waiting AND busy / cpus <= 0.6)::int AS "idleWhileWaitingMinutes",
+       count(*) FILTER (WHERE idle_while_waiting)::int AS "idleWhileWaitingMinutes",
+       count(idle_while_waiting)::int AS "judgedMinutes",
+       count(idle_while_waiting) FILTER (WHERE waiting)::int AS "judgedWaitingMinutes",
        count(*) FILTER (WHERE waiting)::int AS "waitingMinutes", count(*)::int AS "coveredMinutes",
        100.0 * count(*) / (SELECT minutes FROM span) AS coverage
        FROM samples GROUP BY host ORDER BY host),
