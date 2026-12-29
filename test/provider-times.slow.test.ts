@@ -3,7 +3,10 @@ import { fixture, stop, task, until, wait } from './support/jobs';
 
 const iso = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`;
 const timing = (phase: string) =>
-  new RegExp(`^provider 'p' ${phase} (\\d+\\.\\d)s, (${iso})\\.\\.(${iso})$`, 'gm');
+  new RegExp(
+    `^provider 'p' ${phase} (\\d+\\.\\d)s, (${iso})\\.\\.(${iso})${phase.startsWith('start') ? '; cores \\d+\\.\\d, host \\d+\\.\\d' : ''}$`,
+    'gm',
+  );
 
 test('provider timings arrive at completion while unrelated work remains held', async () => {
   const f = fixture(
@@ -71,3 +74,17 @@ for (const [start, stopCommand, phase] of [
     expect(result.out.match(timing(phase))).toHaveLength(1);
   });
 }
+
+test('a start line tells its own cores from the host’s', () => {
+  const f = fixture({ t: task('true', ['p']) }, { p: { start: 'sleep 2' } });
+  const other = Bun.spawn(['sh', '-c', 'while :; do :; done']);
+  try {
+    const result = f.run();
+    expect(result.code).toBe(0);
+    const [, own, host] = result.out.match(/start ready .*; cores ([\d.]+), host ([\d.]+)$/m) ?? [];
+    expect(Number(own)).toBeLessThan(0.3);
+    expect(Number(host)).toBeGreaterThan(Number(own) + 0.5);
+  } finally {
+    other.kill('SIGKILL');
+  }
+});

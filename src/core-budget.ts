@@ -1,6 +1,6 @@
 import { Database, SQLiteError } from 'bun:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { availableParallelism, totalmem } from 'node:os';
+import { availableParallelism, cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { positiveDecimal, statePath } from './config';
 import type { Provider, Task } from './declarations';
@@ -28,6 +28,13 @@ function freeMemory() {
   };
   const meminfo = readFileSync('/proc/meminfo', 'utf8');
   return (kilobytes('MemAvailable') - kilobytes('MemTotal') / 16) / 2 ** 20;
+}
+
+/** CPU seconds this host has spent on any work since it booted. */
+export function hostBusySeconds() {
+  let busy = 0;
+  for (const { times } of cpus()) busy += times.user + times.nice + times.sys + times.irq;
+  return busy / 1000;
 }
 
 /** The rest is for the system and for containers, whose memory no task's peak includes. */
@@ -187,6 +194,12 @@ export class CoreBudget {
         taskMemory(hostPeak(results.get(id) ?? [], task, providers), task.containerGb ?? null) ?? 0,
       );
     this.prices = taskPrices(rows, tasks, providers);
+  }
+
+  /** Prices something the run claims for that is not a task. */
+  price(id: string, cores: number, memoryGb: number) {
+    this.prices.set(id, cores);
+    this.memories.set(id, memoryGb);
   }
 
   private liveUsage(): CoreUsage {

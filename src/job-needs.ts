@@ -30,10 +30,16 @@ export async function jobNeeds(
       const task = tasks.get(id);
       if (!task) throw new Error(`undeclared task '${id}'`);
       const rows = history.get(id) ?? [];
+      const price = prices.get(id);
+      if (price === undefined) throw new Error(`missing price for '${id}'`);
       return [
         id,
         {
-          price: prices.get(id),
+          // A worker needs room to start the task's providers before it can run the task.
+          price: Math.max(
+            price,
+            ...(task.needs ?? []).map((name) => providers.get(name)?.startCores ?? 0),
+          ),
           expected_seconds: median(rows),
           peak_gb: hostPeak(rows, task, providers),
           task_container_gb: task.containerGb ?? null,

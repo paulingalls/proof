@@ -151,23 +151,39 @@ export function loaded(host?: string) {
   };
 }
 
-export async function classLine(postgres: Postgres, minutes = 0) {
+/** With `phone` the background job is claimed and its provider's start waits, not the job. */
+export async function classLine(postgres: Postgres, minutes = 0, phone = false) {
   const control = directory();
-  const f = await setup(postgres, {
-    a: task(gated(control, 'a')),
-    holder: task(gated(control, 'holder'), { platforms: undefined }),
-    local: task(gated(control, 'local'), { platforms: undefined }),
-  });
+  const f = await setup(
+    postgres,
+    {
+      a: task(gated(control, 'a'), phone ? { needs: ['phone'] } : {}),
+      holder: task(gated(control, 'holder'), { platforms: undefined }),
+      local: task(gated(control, 'local'), { platforms: undefined }),
+    },
+    phone
+      ? {
+          providers: {
+            phone: { start: `touch '${join(control, 'phone')}'`, 'start-cores': 4 },
+          },
+        }
+      : {},
+  );
   expect(f.post('--priority', 'background').code).toBe(0);
+  if (phone)
+    await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
+      VALUES ('work', 'local', 'history', 'green', 1, 4, 'host', 'old', 0, ${new Date().toISOString()})`;
   if (minutes)
     await f.sql`UPDATE jobs SET posted_at = ${new Date(Date.now() - minutes * 60_000).toISOString()}`;
-  const env = { ...f.workerEnv, PROOF_CPUS: '1' };
+  const env = { ...f.workerEnv, PROOF_CPUS: phone ? '4' : '1' };
   const has = (id: string) => existsSync(join(control, id));
   const release = (id: string) => writeFileSync(join(control, `release-${id}`), '');
   const holder = launch(f.poster, ['run', '--tasks', 'holder'], env);
   await waitFor(async () => has('holder'));
   const worker = launch(f.worker, ['work', '--once'], env);
-  await waitFor(async () => worker.out().includes('holding a'));
+  await waitFor(async () =>
+    worker.out().includes(phone ? "holding provider 'phone'" : 'holding a'),
+  );
   const normal = launch(f.poster, ['run', '--tasks', 'local'], env);
   await waitFor(async () => normal.out().includes('holding local'));
   return { ...f, has, release, holder, worker, normal };

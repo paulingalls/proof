@@ -72,12 +72,13 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
       proven: task(['darwin']),
       other: task(['linux'], ['other']),
       historic: task(['linux'], ['other']),
-      declared: { ...task(['linux'], ['other']), 'container-gb': 1 },
+      declared: { ...task(['linux'], ['other']), needs: ['heavy'], 'container-gb': 1 },
     },
     {
       providers: {
-        p: { start: 'true', cores: 2, 'memory-gb': 2.5, 'container-gb': 3 },
-        q: { start: 'true', 'container-gb': 4 },
+        p: { start: 'true', cores: 2, 'start-cores': 2.5, 'memory-gb': 2.5, 'container-gb': 3 },
+        q: { start: 'true', 'start-cores': 1, 'container-gb': 4 },
+        heavy: { start: 'true', cores: 0.5, 'start-cores': 6 },
       },
     },
   );
@@ -128,7 +129,7 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
   expect(supported.out).not.toContain('no live worker');
   expect(await sql`SELECT task, price FROM jobs ORDER BY task`).toEqual([
     { task: 'a', price: 3 },
-    { task: 'declared', price: 1 },
+    { task: 'declared', price: 6 },
     { task: 'historic', price: 4 },
     { task: 'other', price: 1 },
   ]);
@@ -167,6 +168,21 @@ test('posts selected unproven platform tasks with plan keys and reports skips an
     { platforms: '["linux"]' },
   ]);
   expect(repo.cli(['status', '--ref', 'HEAD', '--json'], env).code).toBe(1);
+});
+
+test('a background job’s provider start waits behind normal work', async () => {
+  const f = await classLine(postgres, 0, true);
+  try {
+    f.release('holder');
+    await waitFor(async () => f.has('local') || f.has('phone'));
+    expect(f.has('phone')).toBe(false);
+    f.release('local');
+    await waitFor(async () => f.has('a'));
+    f.release('a');
+    for (const run of [f.holder, f.worker, f.normal]) expect((await run.done).code).toBe(0);
+  } finally {
+    for (const id of ['holder', 'local', 'a']) f.release(id);
+  }
 });
 
 test('a background job ages from posting and takes its normal turn on the accepting host', async () => {

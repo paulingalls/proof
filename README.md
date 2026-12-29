@@ -561,7 +561,7 @@ ADDRESS=http://127.0.0.1:5432 proof run
 ```
 
 This prints the selected task count and effective job limit, then the complete selected plan,
-then `stack-ready` and a `provider 'stack' start ready <s>s, <start>..<end>` timing line, the
+then `stack-ready` and a `provider 'stack' start ready <s>s, <start>..<end>; cores <n.n>, host <n.n>` line, the
 input contents, then `stack-stopped` and its `provider 'stack' stop done ...` line. A second run reuses the proof and
 starts nothing. `proof run --tasks gate` considers only that task and its providers.
 
@@ -582,10 +582,15 @@ tasks. Records for missing checkouts are reported once and removed without runni
 
 Optional `cores` declares a positive finite number, including fractions. Each task that needs
 this provider adds that cost to its own estimated cores for as long as its task claim lives.
-A provider shared by tasks running at once declares each task's share. Provider start, stop,
-and idle time between tasks are not counted; no claim belongs to a provider. Without `cores`,
+A provider shared by tasks running at once declares each task's share. Provider stop
+and idle time between tasks are not counted. Without `cores`,
 the provider adds no cost. Adding or changing it preserves proof keys, except when a task
 selects the changed declaration bytes (for example, `proof.yaml`) as input.
+
+Optional `start-cores` is for a provider that costs more to start than to use, such as a phone
+simulator. It is claimed, with the provider's `memory-gb`, only while the start command runs, and
+the start waits for that room. A start line's
+`host` figure shows everything the host used meanwhile; `docs/commands.md` says how to read it.
 
 Optional `memory-gb` does the same for memory: a positive number of binary GB that each task needing
 this provider adds to its recorded peak, here and on a worker that takes its job. Declare both for

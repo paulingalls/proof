@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Provider } from '../src/declarations';
-import { claims, command, hold, launch, seed, share } from './support/budget';
+import { claimedMemory, claims, command, hold, launch, seed, share } from './support/budget';
 import { fixture, stop, task, until, wait } from './support/jobs';
 
 function declare(f: ReturnType<typeof fixture>, providers: Record<string, unknown>, lanes = {}) {
@@ -10,9 +10,9 @@ function declare(f: ReturnType<typeof fixture>, providers: Record<string, unknow
   f.repo.commit({ 'proof.yaml': JSON.stringify({ ...root, providers, lanes }) });
 }
 
-test('provider cores and memory-gb accept positive fractions and refuse invalid costs naming the provider', () => {
+test('provider cores, start-cores and memory-gb accept positive fractions and refuse invalid costs naming the provider', () => {
   const f = fixture({ a: task('true', ['device']) });
-  declare(f, { device: { start: 'true', cores: 0.25, 'memory-gb': 0.5 } });
+  declare(f, { device: { start: 'true', cores: 0.25, 'start-cores': 1.5, 'memory-gb': 0.5 } });
   expect(f.run().code).toBe(0);
   const refused = (message: string) => {
     const result = f.repo.cli(['plan'], f.env);
@@ -20,7 +20,7 @@ test('provider cores and memory-gb accept positive fractions and refuse invalid 
     expect(result.err).toContain("provider 'device'");
     expect(result.err).toContain(message);
   };
-  for (const field of ['cores', 'memory-gb']) {
+  for (const field of ['cores', 'start-cores', 'memory-gb']) {
     for (const cost of [0, -1, '2', null, true]) {
       declare(f, { device: { start: 'true', [field]: cost } });
       refused(`${field}: expected a positive finite number`);
@@ -88,6 +88,149 @@ test('startup releases cores and final RUN reserves the full provider price', as
   } finally {
     for (const id of ['ready', 'release-a', 'release-b', 'release-c', 'release-d']) f.mark(id);
     await stop(run.child);
+  }
+}, 20000);
+
+test('start-cores hold the budget while each provider slot starts, then give way to the running price', async () => {
+  const start =
+    'touch scratch/started-$PROOF_LANE_SLOT; while [ ! -e scratch/ready-$PROOF_LANE_SLOT ]; do sleep 0.02; done';
+  const f = fixture({
+    a: { ...task(command('a'), ['device']), lane: 'devices' },
+    b: { ...task(command('b'), ['device']), lane: 'devices' },
+    warm: { ...task('true', ['device']), lane: 'devices' },
+    small: task('touch scratch/small'),
+  });
+  declare(
+    f,
+    { device: { start, lane: 'devices', cores: 1, 'start-cores': 3, 'memory-gb': 0.5 } },
+    { devices: 2 },
+  );
+  const blocker = fixture({ blocker: task(command('blocker')) });
+  share(f, blocker, '4');
+  seed(blocker, 'blocker', [2]);
+  const env = { ...f.env, PROOF_CPUS: '4' };
+  const first = launch(blocker, { ...blocker.env, PROOF_CPUS: '4' });
+  let run: ReturnType<typeof launch> | undefined;
+  const started = () => ['0', '1'].filter((slot) => f.has(`started-${slot}`));
+  try {
+    await until(() => blocker.has('blocker'));
+    run = launch(f, env, '--jobs', '2');
+    await until(
+      () => run?.text().includes('core budget: holding') === true && claims(f).length === 1,
+    );
+    await Bun.sleep(300);
+    expect(claims(f)).toEqual([{ task: 'blocker', price: 2 }]);
+    expect(started()).toEqual([]);
+    expect(f.has('small')).toBe(false);
+    blocker.mark('release-blocker');
+    await until(() => started().length === 1);
+    const [slot] = started() as [string];
+    const other = slot === '0' ? '1' : '0';
+    expect(claims(f)).toEqual([{ task: `provider 'device[${slot}]'`, price: 3 }]);
+    expect(claimedMemory(f)).toEqual([{ task: `provider 'device[${slot}]'`, memory: 0.5 }]);
+    await Bun.sleep(500);
+    expect(started()).toEqual([slot]);
+    f.mark(`ready-${slot}`);
+    await until(() => f.has('a') || f.has('b'));
+    const running = f.has('a') ? 'a' : 'b';
+    const waiting = running === 'a' ? 'b' : 'a';
+    expect(claims(f)).toEqual([{ task: running, price: 2 }]);
+    expect(f.has('small')).toBe(false);
+    f.mark(`ready-${other}`);
+    f.mark(`release-${running}`);
+    await until(() => f.has(waiting));
+    f.mark(`release-${waiting}`);
+    await first.green();
+    const out = await run.green();
+    expect(out.match(/start ready/g)).toHaveLength(2);
+    expect(out).toMatch(/provider 'device\[[01]\]' start ready .*; cores \d+\.\d, host \d+\.\d/);
+    expect(claims(f)).toEqual([]);
+  } finally {
+    for (const id of ['ready-0', 'ready-1', 'release-a', 'release-b']) f.mark(id);
+    blocker.mark('release-blocker');
+    await stop(first.child);
+    if (run) await stop(run.child);
+  }
+}, 20000);
+
+test('a pending task whose provider is up goes before a waiting start', async () => {
+  const f = fixture({
+    a: { ...task(command('a'), ['up', 'device']), lane: 'devices' },
+    p: task(command('p'), ['up']),
+  });
+  declare(
+    f,
+    {
+      up: { start: 'true' },
+      device: { start: 'touch scratch/started', lane: 'devices', 'start-cores': 3 },
+    },
+    { devices: 1 },
+  );
+  const blocker = fixture({ blocker: task(command('blocker')) });
+  share(f, blocker, '4');
+  seed(blocker, 'blocker', [2]);
+  seed(f, 'p', [3]);
+  const first = launch(blocker, { ...blocker.env, PROOF_CPUS: '4' });
+  let run: ReturnType<typeof launch> | undefined;
+  try {
+    await until(() => blocker.has('blocker'));
+    run = launch(f, { ...f.env, PROOF_CPUS: '4' }, '--jobs', '3');
+    await until(() => Boolean(run?.text().includes("provider 'up' start ready")));
+    await Bun.sleep(500);
+    expect(claims(f)).toEqual([{ task: 'blocker', price: 2 }]);
+    blocker.mark('release-blocker');
+    await until(() => f.has('p') || f.has('started'));
+    expect(f.has('started')).toBe(false);
+    expect(claims(f)).toEqual([{ task: 'p', price: 3 }]);
+    f.mark('release-p');
+    await until(() => f.has('a'));
+    f.mark('release-a');
+    await first.green();
+    await run.green();
+  } finally {
+    for (const id of ['release-a', 'release-p']) f.mark(id);
+    blocker.mark('release-blocker');
+    await stop(first.child);
+    if (run) await stop(run.child);
+  }
+}, 20000);
+
+test('a failed start gives its start-cores back', () => {
+  const f = fixture({ a: task('true', ['device']) });
+  declare(f, { device: { start: 'exit 1', 'start-cores': 1 } });
+  expect(f.run().code).toBe(1);
+  expect(claims(f)).toEqual([]);
+});
+
+test('an interrupt ends a waiting provider start, and an immediate run starts it without waiting', async () => {
+  const blocker = fixture({ blocker: task(command('blocker')) });
+  const f = fixture({ a: task(command('a'), ['device']) });
+  declare(f, { device: { start: `touch scratch/starting; ${wait('ready')}`, 'start-cores': 2 } });
+  share(blocker, f, '2');
+  const first = launch(blocker, { ...blocker.env, PROOF_CPUS: '2' });
+  let run: ReturnType<typeof launch> | undefined;
+  try {
+    await until(() => blocker.has('blocker'));
+    run = launch(f, { ...f.env, PROOF_CPUS: '2' });
+    await until(() => Boolean(run?.text().includes(hold("provider 'device'", '2.0', '1.0', 2))));
+    run.child.kill('SIGINT');
+    expect(await run.child.exited).not.toBe(0);
+    expect(f.has('starting')).toBe(false);
+    expect(claims(f)).toEqual([{ task: 'blocker', price: 1 }]);
+    run = launch(f, { ...f.env, PROOF_CPUS: '2' }, '--priority', 'immediate');
+    await until(() => f.has('starting'));
+    expect(claims(f)).toContainEqual({ task: "provider 'device'", price: 2 });
+    f.mark('ready');
+    f.mark('release-a');
+    await run.green();
+    blocker.mark('release-blocker');
+    await first.green();
+  } finally {
+    f.mark('ready');
+    f.mark('release-a');
+    blocker.mark('release-blocker');
+    await stop(first.child);
+    if (run) await stop(run.child);
   }
 }, 20000);
 
@@ -231,7 +374,7 @@ for (const base of [undefined, 2]) {
   }, 20000);
 }
 
-test('adding and changing provider cores and memory-gb preserves proof except for selected declaration bytes', () => {
+test('adding and changing provider cores, start-cores and memory-gb preserves proof except for selected declaration bytes', () => {
   const f = fixture(
     { a: task('true', ['device']), yaml: { ...task('true', ['device']), inputs: ['proof.yaml'] } },
     { device: { start: 'true' } },
@@ -245,7 +388,7 @@ test('adding and changing provider cores and memory-gb preserves proof except fo
   const before = plan();
   expect(before.map((row) => row.state)).toEqual(['PROVEN', 'PROVEN']);
   for (const cores of [0.5, 2]) {
-    declare(f, { device: { start: 'true', cores, 'memory-gb': cores } });
+    declare(f, { device: { start: 'true', cores, 'start-cores': cores, 'memory-gb': cores } });
     const after = plan();
     expect(after[0]?.key).toBe(before[0]?.key);
     expect(after[0]?.state).toBe('PROVEN');

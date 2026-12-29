@@ -2,6 +2,10 @@
 
 ## 0.77.0
 
+- A provider may declare `start-cores`, claimed with its `memory-gb` only while it starts; the
+  start waits for that room, and a posted job's price is at least that figure. Without it nothing
+  changes. A provider's start line now ends `; cores <n.n>, host <n.n>`; a script that matches the
+  end of that line must allow for it.
 - Tails older than seven days are deleted whenever jobs are posted, by `post` or an offered run.
   Since 0.73.1 only `post` and a worker start did it, so a project that only offers kept tails
   until its workers restarted.
