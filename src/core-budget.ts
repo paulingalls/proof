@@ -270,7 +270,7 @@ export class CoreBudget {
 
   figures(usage: CoreUsage, onlyFull = false) {
     if (onlyFull && !overload(1 - (usage.measuredBusy ?? 0) / usage.capacity)) return;
-    return `claimed ${usage.claimed.toFixed(1)} of ${usage.capacity} cores${usage.measuredBusy === undefined ? '' : `; measured busy ${usage.measuredBusy.toFixed(1)} on ${usage.capacity} CPUs`}`;
+    return `claimed ${usage.claimed.toFixed(1)} of ${usage.capacity} cores${usage.measuredBusy === undefined ? '' : `; measured busy ${usage.measuredBusy.toFixed(1)} on ${usage.capacity} CPUs${usage.youngClaimed ? `; young claims ${usage.youngClaimed.toFixed(1)}` : ''}`}`;
   }
 
   fits(id: string, usage: CoreUsage) {

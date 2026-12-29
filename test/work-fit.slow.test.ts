@@ -64,7 +64,7 @@ async function pair(
 }
 
 for (const unknown of [false, true]) {
-  test(`a busy host chooses the newer fitting commit; unknown memory=${unknown}`, async () => {
+  test(`a busy host chooses the newer fitting commit; unknown memory=${unknown}; measured CPU=${unknown}`, async () => {
     const f = await pair({ busy: true, unknown, measured: unknown });
     const worker = launch(f.worker, ['work', '--once'], f.env);
     await waitFor(async () => f.has('small'));

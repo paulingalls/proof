@@ -89,7 +89,7 @@ test('young claims cover a four-process burst before CPU measurement catches up'
   for (const id of ids)
     await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
       VALUES ('work', ${id}, 'history', 'green', 1, 3, 'host', 'old', 0, ${new Date().toISOString()})`;
-  // A previous binary's ledger is opened by all four processes together.
+  // A previous binary's ledger, without the time column.
   const db = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
   db.exec(`CREATE TABLE claims (run TEXT NOT NULL, task TEXT NOT NULL, owner INTEGER NOT NULL,
     pgid INTEGER, price REAL NOT NULL, memory REAL NOT NULL DEFAULT 0, PRIMARY KEY (run, task))`);
@@ -104,6 +104,7 @@ test('young claims cover a four-process burst before CPU measurement catches up'
       started() === 4,
   );
   expect(started()).toBe(2);
+  expect(runs.filter((run) => run.out().includes('; young claims ')).length).toBe(2);
   host.set(0, 11, 0.375);
   await waitFor(async () => started() === 4);
   writeFileSync(join(host.control, 'release-all'), '');

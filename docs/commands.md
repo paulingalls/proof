@@ -320,7 +320,8 @@ finish, and other runs are not held.
 
 A hold prints `core budget: holding <task>; price <p> cores; claimed <c> of <capacity> cores`,
 with the held task's full price (including needed providers) and claimed cores to one decimal.
-When measurement applies it appends `; measured busy <b> on <capacity> CPUs`, also to one decimal.
+When measurement applies it appends `; measured busy <b> on <capacity> CPUs`, also to one decimal,
+and then `; young claims <y>` while claims younger than ten seconds are counted beside the measurement.
 For example, a five-core task beside one claimed core and twelve measured busy on sixteen CPUs prints:
 
 ```text
