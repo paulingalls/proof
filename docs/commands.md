@@ -1117,8 +1117,11 @@ couldn't be compared; unresolved inputs print their reasons and available parts.
 `env comparison unavailable` while files still compare. A pruned proof commit says
 `proof commit unavailable: <commit>` and leaves the current parts visible. A task never proven
 says `no proof for this task`. Why exits 0 for these explanations and 2 for an unknown task,
-invalid arguments, declarations or store errors. An available proof commit whose declarations
-cannot be reconstructed also fails with exit 2, after printing current parts. The shared store
+invalid arguments, current declarations or store errors. If the comparison commit's declarations
+cannot be read, it keeps the current parts and comparison header, then exits 0 with
+`historical comparison unavailable: proof <version> cannot read that commit's declarations: <first sentence of the error>`.
+For example, a removed `dotenv` input field is named without version-pin advice. An undeclared
+task at that commit or a later comparison error still exits 2. The shared store
 is authoritative while online; an unreachable store announces fallback once and uses only this
 machine's own proofs.
 

@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import pkg from '../package.json';
 import type { Task } from '../src/declarations';
 import { Repo } from './support/repo';
 
@@ -104,7 +105,7 @@ test('unavailable selected entries preserve valid parts without fabricated remov
   expect(changes(deleted.out)).toEqual(['removed file src/a.ts', 'removed file src/b.ts']);
 });
 
-test('unreachable proof commit prints current parts only; available invalid history fails loudly', () => {
+test('unreachable or unreadable proof history explains why comparison is unavailable', () => {
   const { repo, env } = fixture();
   const base = repo.git('rev-parse', 'HEAD');
   repo.git('checkout', '-qb', 'temporary');
@@ -123,8 +124,11 @@ test('unreachable proof commit prints current parts only; available invalid hist
   expect(result.out).toContain(`proof commit unavailable: ${temporary}`);
   expect(result.out).toContain('file src/a.ts');
   expect(changes(result.out)).toEqual([]);
-  const invalid = repo.commit({ 'proof.yaml': 'version: 99' });
-  repo.git('checkout', '--detach', base);
+  const valid = repo.git('show', 'HEAD:proof.yaml');
+  const doc = JSON.parse(valid);
+  doc.tasks.gate.inputs = [{ dotenv: 'config.json' }];
+  const invalid = repo.commit({ 'proof.yaml': JSON.stringify(doc) });
+  repo.commit({ 'proof.yaml': valid });
   const db = new Database(join(env.PROOF_STATE_DIR, 'proof.db'));
   try {
     db.query('UPDATE results SET "commit" = ?').run(invalid);
@@ -132,9 +136,18 @@ test('unreachable proof commit prints current parts only; available invalid hist
     db.close();
   }
   const broken = repo.cli(['why', 'gate'], env);
-  expect(broken.code).toBe(2);
+  expect(broken.code, broken.out + broken.err).toBe(0);
   expect(broken.out).toContain('file src/a.ts');
-  expect(broken.err).toContain('version must be 1');
+  expect(broken.out).toContain('declaration ');
+  expect(broken.out.split('\n')[0]).toBe(repo.cli(['plan'], env).out.split('\n')[0]);
+  expect(broken.out).toContain(`comparison: ${invalid} on `);
+  const comparison = broken.out.split('\n').findIndex((line) => line.startsWith('comparison:'));
+  expect(broken.out.split('\n')[comparison + 1]).toBe(
+    `historical comparison unavailable: proof ${pkg.version} cannot read that commit's declarations: ref '${invalid}' proof.yaml task 'gate' input 1 (quote '!' patterns): unknown field 'dotenv'.`,
+  );
+  expect(broken.out + broken.err).not.toContain('pin');
+  expect(changes(broken.out)).toEqual([]);
+  expect(broken.out).not.toContain('no inputs changed');
   expect(broken.out).not.toContain('proof commit unavailable');
 });
 
