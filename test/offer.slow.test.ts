@@ -294,18 +294,19 @@ for (const lane of [false, true]) {
         sibling: task(gated(control, 'sibling'), extra),
         remote: task(gated(control, 'remote'), extra),
         free: task(`touch '${control}/free'`, { platforms: undefined }),
+        probe: task(`touch '${control}/probe'`),
       },
       {
         ...(lane ? { lanes: { x: 2 } } : {}),
         providers: {
           p: {
-            start: `echo start >> '${control}/provider'; ${waitFile(control, 'ready', 0.05)}`,
-            stop: `echo stop >> '${control}/provider'`,
+            start: `if [ -f '${control}/stopping' ] && [ ! -f '${control}/stopped' ]; then echo premature-start >> '${control}/provider'; exit 1; fi; echo start >> '${control}/provider'; ${waitFile(control, 'ready', 0.05)}`,
+            stop: `echo stop >> '${control}/provider'; ${gated(control, 'stopping')}; touch '${control}/stopped'; echo stopped >> '${control}/provider'`,
           },
         },
       },
     );
-    expect(f.post('--tasks', 'remote').code).toBe(0);
+    expect(f.post('--tasks', 'remote', '--tasks', 'probe').code).toBe(0);
     await f.sql`UPDATE jobs SET claim_host = 'remote-host', claim_token = 'remote-token', claimed_at = clock_timestamp()::text`;
     const offered = launch(f.poster, ['run', '--offer', '--jobs', '3'], {
       ...f.env,
@@ -327,18 +328,30 @@ for (const lane of [false, true]) {
       for (const id of ['local', 'sibling']) writeFileSync(join(control, `release-${id}`), '');
       await waitFor(async () => readFileSync(join(control, 'provider'), 'utf8').includes('stop'));
       expect(offered.child.exitCode).toBe(null);
-      await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL WHERE task = 'remote'`;
-      await waitFor(async () => existsSync(join(control, 'remote')));
-      expect(readFileSync(join(control, 'provider'), 'utf8')).toBe('start\nstop\nstart\n');
+      await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL WHERE task IN ('remote', 'probe')`;
+      await waitFor(async () => existsSync(join(control, 'probe')));
+      writeFileSync(join(control, 'release-stopping'), '');
+      await waitFor(
+        async () => existsSync(join(control, 'remote')) || offered.child.exitCode !== null,
+      );
+      expect(existsSync(join(control, 'remote')), offered.out() + offered.err()).toBe(true);
+      expect(readFileSync(join(control, 'provider'), 'utf8')).toBe('start\nstop\nstopped\nstart\n');
+    } catch (error) {
+      throw new Error(
+        `${error}\n${offered.out()} ${offered.err()}\nevents: ${readFileSync(join(control, 'provider'), 'utf8')}\njobs: ${JSON.stringify(await f.sql`SELECT task, claim_host, outcome FROM jobs`)}`,
+      );
     } finally {
+      writeFileSync(join(control, 'release-stopping'), '');
       for (const id of ['local', 'sibling', 'remote'])
         writeFileSync(join(control, `release-${id}`), '');
       writeFileSync(join(control, 'ready'), '');
     }
     const result = await offered.done;
     expect(result.code, result.out + result.err).toBe(0);
-    expect(result.out).toContain('summary: green 4');
-    expect(readFileSync(join(control, 'provider'), 'utf8')).toBe('start\nstop\nstart\nstop\n');
+    expect(result.out).toContain('summary: green 5');
+    expect(readFileSync(join(control, 'provider'), 'utf8')).toBe(
+      'start\nstop\nstopped\nstart\nstop\nstopped\n',
+    );
   });
 }
 
