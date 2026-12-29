@@ -90,6 +90,7 @@ for (const trigger of ['local', 'remote', 'return']) {
         writeFileSync(join(control, 'release-pending'), '');
         if (returning) {
           await waitFor(async () => /progress:.*task pending/.test(offered?.out() ?? ''));
+          later.mark('release-later');
           await waitFor(async () => {
             const [job] =
               await f.sql`SELECT claim_host, outcome FROM jobs WHERE task = 'dependent'`;
