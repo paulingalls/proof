@@ -64,7 +64,7 @@ const represents: Record<string, string> = {
   memory: 'sandbox-memory',
   plan: 'run-on-platform since contested plan-links sets store-round-trips',
   post: 'run-on-platform job-needs workers work-load post job-logs rerun-red work-fresh offer offer-recovery store-round-trips',
-  postgres: 'postgres doctor replica',
+  postgres: 'postgres doctor replica silent-store silent-worker',
   'process-signal': 'orphan interrupt host-workers',
   'process-table-linux': 'linux linux-unreaped task-memory',
   'process-table': 'task-memory orphan reap',

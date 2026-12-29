@@ -1101,6 +1101,27 @@ cannot be reconstructed also fails with exit 2, after printing current parts. Th
 is authoritative while online; an unreachable store announces fallback once and uses only this
 machine's own proofs.
 
+A Postgres backend with work pending allows **45 seconds without a statement or operation
+answer**. Each answer restarts that silence limit, so a transaction may take longer in total.
+At the limit proof force-closes the connection and reports the existing unreachable-store
+failure. Ordinary proof commands announce local fallback; shared-only commands and workers
+follow their existing failure, retry and release paths. A write whose answer was lost remains
+`sharing uncertain`, even if the server committed it. A retry uses a fresh connection rather
+than queuing behind the abandoned operation. Closing the backend has the same bound when
+work is pending; completed operations leave no timer keeping the process alive.
+
+The longest built-in silence is waiting for a project or schema advisory lock: transactions
+ahead do database work, without task execution or deliberate sleeps. A one-shot 230-candidate
+post transaction against the test Postgres container took **48.6 ms on Bun 1.5.0** (2026-12-28).
+Lock queues and host scheduling have no finite maximum; 45 seconds allows substantial margin
+over that measured hold while keeping renewal recovery inside its lease: renewals tick every
+20 seconds and leases last 90 seconds, requiring a silence limit below 50 seconds to leave a
+retry tick before expiry. An answering store restarts the timer on each completed statement;
+a single lock wait or answer delay below 45 seconds is allowed. This is separate from the
+**2-second connection-establishment timeout** and the worker's **30-second release-retry
+window**, which is checked between calls. Several bounded calls can therefore make a worker's
+shutdown take longer than either window.
+
 `proof status --ref <ref> [--set <name>] [--json]` judges selected tasks using that ref's committed
 `proof.yaml`, included declarations and input bytes, plus this machine's declared dimension values.
 It resolves branches, commit ids, lightweight tags and annotated tags without checking out the
