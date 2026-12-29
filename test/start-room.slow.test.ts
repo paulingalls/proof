@@ -22,7 +22,7 @@ async function fixture(offer: boolean, warm: boolean, lane?: string, extra = {},
 import { Providers } from ${JSON.stringify(new URL('../src/providers.ts', import.meta.url).pathname)};
 // Deciding a real task hashes its inputs, so other passes run between its claim and its start.
 const start = Providers.prototype.start;
-if (${aged}) Providers.prototype.start = async function (...args) { await Bun.sleep(500); return start.apply(this, args); };
+if (${aged}) Providers.prototype.start = async function (...args) { await Bun.sleep(500); const up = await start.apply(this, args); await Bun.sleep(500); return up; };
 const now = performance.now.bind(performance); performance.now = () => now() + (existsSync('${control}/aged') ? 60_000 : 0);`,
   );
   const has = (id: string) => existsSync(join(control, id));
@@ -105,6 +105,7 @@ const now = performance.now.bind(performance); performance.now = () => now() + (
   > => f.sql`SELECT task, claim_token, outcome FROM jobs ORDER BY task`;
   const report = async () => {
     using db = new Database(join(env.PROOF_STATE_DIR, 'core-budget.db'));
+    db.exec('PRAGMA busy_timeout = 5000');
     return `aged=${has('aged')}; order=${has('order') ? readFileSync(join(control, 'order'), 'utf8') : ''}\n${JSON.stringify(await rows())}\n${JSON.stringify(db.query('SELECT * FROM claims').all())}\n${runs.map((r) => r.out() + r.err()).join('\n')}`;
   };
   const wait = async (check: () => Promise<boolean>) => {
@@ -151,8 +152,8 @@ for (const offer of [false, true])
         }
         const executor = mode === 'remote' ? f.start(false, true, { PROOF_CPUS: '1' }) : first;
         if (mode !== 'remote') {
-          const running = siblings.filter(f.has);
-          for (const id of short ? running : running.slice(0, 1)) f.release(id);
+          // Without the hold, more siblings start as these end: a short job waits for them all.
+          for (const id of short ? siblings : siblings.filter(f.has).slice(0, 1)) f.release(id);
         }
         await f.wait(
           async () => f.has('p') || (mode === 'local' && siblings.filter(f.has).length > 2),

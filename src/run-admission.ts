@@ -186,9 +186,16 @@ export async function dispatch({
         // This run's small tasks would otherwise take each core as it frees, and the start would never
         // see enough at once. A task whose provider is up goes ahead: idle, that provider earns nothing.
         const startHeld = pending.find(({ id }) => sharing(id) && budget.heldForStart(id))?.id;
-        // A claimed job hashes its inputs before it asks for its start, and other passes run meanwhile.
+        // A task hashes its inputs before it asks for its start, and again before it asks for its
+        // cores once its providers are up. Other passes run meanwhile.
         const startDue = [...active.values()].some(
-          ({ id, allocation }) => startNeed(id, allocation) > 0,
+          ({ id, allocation, ownsJob, resume }) =>
+            startNeed(id, allocation) > 0 ||
+            (!ownsJob &&
+              !resume &&
+              view()
+                .tasks.get(id)
+                ?.needs?.every((name) => providers.settled(name, allocation.slot))),
         );
         if ((admissions.startsWaiting || startHeld || startDue) && !processes.cancelled)
           for (const { id } of pending) {

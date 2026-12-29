@@ -8,7 +8,8 @@
   short of running cores or memory does not hold siblings. The job stays unclaimed for other
   hosts, and siblings resume once it is taken or starts.
 - In every run, a task admitted before a provider it must start with `start-cores` holds siblings
-  until that start begins. They could take the room while the task's inputs were being hashed.
+  until that start begins, and again once it ends until the task asks for its cores. They could
+  take the room while the task's inputs were being hashed.
 - Tasks held for a start are considered again within 100 ms of the start getting its room. Before,
   they waited for another event, such as a task ending.
 
