@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.80.2
+
+- Retained logs and their artifacts older than two days are deleted on the next failure
+  or incomplete log retained in that project. The newest-ten limit per label still applies.
+
 ## 0.80.1
 
 - `proof stats --json` gives each task `cpu`: for each platform, how many attempts in the window have

@@ -215,7 +215,29 @@ test('each task keeps its newest ten reds and a later green preserves them', () 
     },
     other: { ...task('echo other > diagnostic; false'), ...{ artifacts: ['diagnostic'] } },
   });
+  const stamp = (days: number) =>
+    new Date(Date.now() - days * 86400000).toISOString().replace(/[-:.]/g, '');
+  const seeds = [
+    [`jobs/tasks/seeded/${stamp(3)}-old.log`, false],
+    [`jobs/tasks/seeded/${stamp(1)}-recent.log`, true],
+    [`jobs/providers/stack/${stamp(3)}-old.log`, false],
+    [`elsewhere/tasks/seeded/${stamp(3)}-old.log`, true],
+    ['jobs/tasks/seeded/00-notes.log', true],
+  ] as const;
+  for (const [name] of seeds) {
+    const path = join(f.env.PROOF_STATE_DIR, 'logs', name);
+    mkdirSync(path.slice(0, -4), { recursive: true });
+    writeFileSync(path, 'retained');
+    writeFileSync(join(path.slice(0, -4), 'diagnostic'), 'artifact');
+  }
   const other = logPath(f.run('--tasks', 'other').out, 'other');
+  for (const [name, remains] of seeds) {
+    const path = join(f.env.PROOF_STATE_DIR, 'logs', name);
+    expect(existsSync(path), name).toBe(remains);
+    expect(existsSync(path.slice(0, -4)), name).toBe(remains);
+  }
+  expect(existsSync(join(f.env.PROOF_STATE_DIR, 'logs/jobs/providers/stack'))).toBe(true);
+  expect(commandBytes(readFileSync(other, 'utf8'))).toBe('exit 1');
   const paths: string[] = [];
   for (let n = 1; n <= 11; n++) {
     f.repo.write('scratch/control', `run-${n}\n`);
