@@ -33,7 +33,7 @@ const represents: Record<string, string> = {
   'host-load': 'work-load workers',
   'host-usage': 'workers stats',
   'core-budget':
-    'overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
+    'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
   declarations: 'container-memory declarations generate lanes providers sets unkeyed',
   dimensions: 'dimensions',
   doctor: 'doctor workers work-load',
@@ -76,7 +76,7 @@ const represents: Record<string, string> = {
   python: 'python-imports',
   record: 'contested',
   'run-admission':
-    'overload-order work-fit immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-recovery',
+    'start-room overload-order work-fit immediate-runs admission container-memory core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-recovery',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options':
     'run-on-platform background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
@@ -95,7 +95,7 @@ const represents: Record<string, string> = {
     'replica rerun-red stats why why-postgres store-round-trips postgres doctor job-needs workers',
   store: 'contested replica fresh-run stats store-list offer offer-recovery flakes why',
   'task-prices':
-    'overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs offer offer-fresh',
+    'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs offer offer-fresh',
   'task-memory': 'task-memory',
   'task-options': 'run-on-platform container-memory declarations jobs',
   timing: 'provider-times provider-cores task-cores work-room',
