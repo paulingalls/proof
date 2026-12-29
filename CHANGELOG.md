@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Tails older than seven days are deleted whenever jobs are posted, by `post` or an offered run.
+  Since 0.73.1 only `post` and a worker start did it, so a project that only offers kept tails
+  until its workers restarted.
 - A red task's result line and the end of its log give the command's exit status, such as `exit 139`.
   A command that printed a pass and then crashed while exiting left no trace of why it was red.
 - The error for a damaged declaration list in the shared store names the table, project and identity.
