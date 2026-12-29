@@ -48,6 +48,8 @@ for (const [command, outcome, signal] of [
       } else {
         expect(line).not.toContain('killed by');
         expect(log).not.toContain('killed by');
+        expect(line).toMatch(/; exit \d+; host load /);
+        expect(log).toMatch(/^exit \d+\nhost load /m);
       }
       expect(rows('results')).toMatchObject([
         { outcome: 'green' },

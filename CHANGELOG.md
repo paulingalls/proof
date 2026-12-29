@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A red task's result line and the end of its log give the command's exit status, such as `exit 139`.
+  A command that printed a pass and then crashed while exiting left no trace of why it was red.
 - Stored generated declarations carry a checksum, on the host and in the shared store. A damaged
   entry is refused and named; before, it could be read as different declarations.
 
