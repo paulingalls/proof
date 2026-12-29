@@ -440,10 +440,10 @@ export async function executeRun({
       failed: () => processes.aborted,
     });
     if (jobs > 1) summary.push(...summaries.flat());
+    await providers.drain();
     if (processes.failure) throw processes.failure.error;
     processes.memory.check();
     await store.skip(initial.project, skipped);
-    await providers.stopExcept(new Set());
     const failures = providers.failures();
     if (failures.length) failed = true;
     console.log(
@@ -469,7 +469,7 @@ export async function executeRun({
           : 0;
   } catch (error) {
     try {
-      await providers.stopExcept(new Set());
+      await providers.drain();
       console.log([...summary, ...providers.failures()].join('\n'));
     } catch {}
     throw error;

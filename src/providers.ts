@@ -28,6 +28,7 @@ type Attempt = {
   stopped: boolean;
   record?: string;
   starting: Promise<boolean>;
+  stopping?: Promise<void>;
 };
 
 export class Providers {
@@ -114,7 +115,7 @@ export class Providers {
     };
     this.attempts.set(name, instances);
     instances.set(slot, attempt);
-    attempt.starting = this.startAttempt(this.display(attempt), attempt);
+    attempt.starting = this.startAttempt(this.display(attempt), attempt, previous?.stopping);
     return attempt.starting;
   }
 
@@ -122,10 +123,11 @@ export class Providers {
     return attempt.slot === undefined ? attempt.name : `${attempt.name}[${attempt.slot}]`;
   }
 
-  private async startAttempt(name: string, attempt: Attempt) {
+  private async startAttempt(name: string, attempt: Attempt, stopping?: Promise<void>) {
     let directory: string | undefined;
     let release = () => {};
     try {
+      await stopping;
       release = await this.admit(name, attempt.name, attempt.declaration);
       let path: string;
       try {
@@ -258,27 +260,31 @@ export class Providers {
 
   async stopExcept(remaining: Set<string>) {
     for (const attempt of this.instances()) {
-      const name = this.display(attempt);
       if (attempt.stopped || remaining.has(attempt.name)) continue;
       attempt.stopped = true;
-      if (!attempt.declaration.stop) continue;
-      try {
-        if (
-          (
-            await this.execute(attempt.declaration.stop, true, name, {
-              env: providerProcessEnv(process.pid, attempt.slot),
-              accept: () => undefined,
-            })
-          ).ready
-        )
-          continue;
-      } catch (error) {
-        this.report(`provider '${name}' stop failed: ${error}`);
-        continue;
-      } finally {
-        removeProviderRecord(attempt.record);
-      }
-      this.report(`provider '${name}' stop failed`);
+      attempt.stopping = this.stop(attempt);
+      await attempt.stopping;
     }
+  }
+
+  private async stop(attempt: Attempt) {
+    if (!attempt.declaration.stop) return;
+    const name = this.display(attempt);
+    try {
+      const result = await this.execute(attempt.declaration.stop, true, name, {
+        env: providerProcessEnv(process.pid, attempt.slot),
+        accept: () => undefined,
+      });
+      if (!result.ready) this.report(`provider '${name}' stop failed`);
+    } catch (error) {
+      this.report(`provider '${name}' stop failed: ${error}`);
+    } finally {
+      removeProviderRecord(attempt.record);
+    }
+  }
+
+  async drain() {
+    await this.stopExcept(new Set());
+    await Promise.all(this.instances().map((attempt) => attempt.stopping));
   }
 }
