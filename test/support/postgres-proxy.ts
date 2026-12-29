@@ -111,3 +111,24 @@ export function counted(store: string) {
     },
   };
 }
+
+/** Restates the silence limit in src/postgres.ts. */
+export const limit = 45_000;
+
+/** Ends only this child when it outlives its bound, and fails with what it printed. */
+export async function bounded<T>(
+  run: ReturnType<typeof import('./work').launch>,
+  work: () => Promise<T>,
+  ms: number,
+) {
+  const deadline = setTimeout(() => run.child.kill('SIGKILL'), ms);
+  try {
+    return await work();
+  } catch (error) {
+    throw new Error(`${error}\nstdout: ${run.out()}\nstderr: ${run.err()}`);
+  } finally {
+    clearTimeout(deadline);
+    if (run.child.exitCode === null) run.child.kill('SIGKILL');
+    await run.done;
+  }
+}

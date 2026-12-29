@@ -1,27 +1,11 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { existsSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { Postgres, waitFor } from './support/postgres';
-import { counted } from './support/postgres-proxy';
-import { directory, gated, launch, setup, task } from './support/work';
+import { Postgres } from './support/postgres';
+import { bounded, counted, limit } from './support/postgres-proxy';
+import { launch, setup, task } from './support/work';
 
 const postgres = new Postgres();
 beforeAll(() => postgres.start(), 180_000);
 afterAll(() => postgres.close());
-const limit = 45_000;
-
-async function bounded<T>(run: ReturnType<typeof launch>, work: () => Promise<T>, ms: number) {
-  const deadline = setTimeout(() => run.child.kill('SIGKILL'), ms);
-  try {
-    return await work();
-  } catch (error) {
-    throw new Error(`${error}\nstdout: ${run.out()}\nstderr: ${run.err()}`);
-  } finally {
-    clearTimeout(deadline);
-    if (run.child.exitCode === null) run.child.kill('SIGKILL');
-    await run.done;
-  }
-}
 
 test("a logged-in silent store falls back to this machine's proofs", async () => {
   const f = await setup(postgres, { a: task(), b: task() });
@@ -62,56 +46,6 @@ test("a logged-in silent store falls back to this machine's proofs", async () =>
     proxy.stop();
   }
 }, 75_000);
-
-test('a worker whose store goes silent keeps its claim and ends uncertain, never shared', async () => {
-  const control = directory();
-  const f = await setup(postgres, { a: task(gated(control, 'a')) });
-  expect(f.post().code).toBe(0);
-  const proxy = counted(f.env.PROOF_STORE);
-  const run = launch(f.worker, ['work', '--once'], { ...f.workerEnv, PROOF_STORE: proxy.url });
-  try {
-    await bounded(
-      run,
-      async () => {
-        await waitFor(async () => existsSync(join(control, 'a')));
-        proxy.silence();
-        await waitFor(async () => proxy.swallowed() > 0, 25);
-        const silentAt = Date.now();
-        await waitFor(
-          async () => run.err().includes('renewal unavailable; retaining claims and retrying'),
-          55,
-        );
-        expect(Date.now() - silentAt).toBeLessThan(limit + 10_000);
-        expect(run.err().match(/renewal unavailable/g)).toHaveLength(1);
-        const [failed] = await f.sql`SELECT clock_timestamp()::text AS at`;
-        await waitFor(
-          async () =>
-            (await f.sql`SELECT id FROM jobs WHERE renewed_at > ${failed.at}::timestamptz`)
-              .length === 1,
-          25,
-        );
-        expect(run.err()).not.toContain('another worker took it over');
-        proxy.silence(true);
-        writeFileSync(join(control, 'release-a'), '');
-        await waitFor(async () => run.err().includes('store unreachable'), 65);
-        expect(run.out()).not.toMatch(/; shared(?:;|\n)/);
-        proxy.resume();
-        const result = await run.done;
-        expect(result.code, result.out + result.err).toBe(1);
-        expect(result.out).toContain('sharing uncertain');
-        expect(result.out).not.toMatch(/; shared(?:;|\n)/);
-        expect(result.out).toContain('returned job');
-        expect(await f.sql`SELECT outcome, claim_host FROM jobs`).toEqual([
-          { outcome: null, claim_host: null },
-        ]);
-      },
-      200_000,
-    );
-  } finally {
-    writeFileSync(join(control, 'release-a'), '');
-    proxy.stop();
-  }
-}, 220_000);
 
 test('a slow store under the limit changes nothing and leaves no timer', async () => {
   const f = await setup(postgres);
