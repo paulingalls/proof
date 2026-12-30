@@ -1114,7 +1114,7 @@ ties in declared order. Normal tasks precede background tasks and lanes at capac
 The first such start prints `admission: overloaded host; shortest eligible task first (unknown last): <task>`
 once per run; solo starts do not consume that explanation.
 Every run, including `--jobs 1`, records claims in an atomic core budget shared by runs
-using the same state directory. Normal and background tasks wait until their price fits beside the larger of claimed cores and measured busy cores plus claims younger than ten seconds. Provider `start-cores` uses the same rule. A task pays the highest cores of its last ten greens (one without history, minimum 0.1)
+using the same state directory. Normal and background tasks wait until their price fits beside the larger of claimed cores and measured busy cores plus the unseen fraction of claims younger than ten seconds. Provider `start-cores` uses the same rule. A task pays the highest cores of its last ten greens (one without history, minimum 0.1)
 plus the declared `cores` of every provider it needs. The hold line names the held task
 with this full price. Refused runs take turns by arrival within their priority, giving up their place on each
 admission. Long holds report again about once a minute. Jobs, lanes and solo precedence
