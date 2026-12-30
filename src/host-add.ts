@@ -216,10 +216,7 @@ export async function hostAdd(args: string[]) {
       const addition = `${indent}${JSON.stringify(name)}: ${JSON.stringify(entry)}\n`;
       const candidate = `${source ?? 'workers:\n'}${source && !source.endsWith('\n') ? '\n' : ''}${addition}`;
       try {
-        if (
-          JSON.stringify(workers(candidate, file)) !==
-          JSON.stringify([...entries(source), proposed])
-        )
+        if (!Bun.deepEquals(workers(candidate, file), [...entries(source), proposed]))
           throw new Error('entry did not append');
       } catch {
         throw new Error(
