@@ -67,26 +67,42 @@ export function linuxGroupHasLiveMember(group: number) {
   }
   return false;
 }
+function residentBytes(pid: number) {
+  const status = read(pid, 'status');
+  if (status === undefined) return 0;
+  const rss = status.match(/^VmRSS:\s+(\d+) kB$/m);
+  if (!rss) {
+    // Kernel threads and zombies have no resident address space.
+    if (!/^VmRSS:/m.test(status) && pid !== process.pid) return 0;
+    failure(`/proc/${pid}/status`, 'cannot read resident bytes');
+  }
+  // Swapped pages leave VmRSS but still belong to the task. Kernels without swap omit the line.
+  const swap = status.match(/^VmSwap:\s+(\d+) kB$/m)?.[1] ?? '0';
+  const bytes =
+    (integer(rss[1], `/proc/${pid}/status`) + integer(swap, `/proc/${pid}/status`)) * 1024;
+  if (!Number.isSafeInteger(bytes)) failure(`/proc/${pid}/status`, 'invalid resident bytes');
+  return bytes;
+}
 export function linuxMemoryRows(): MemoryRow[] {
   const rows: MemoryRow[] = [];
   const parent = process.ppid;
   for (const pid of pids()) {
     const row = stat(pid);
     if (row === undefined) continue;
-    const status = read(pid, 'status');
-    if (status === undefined) continue;
-    const rss = status.match(/^VmRSS:\s+(\d+) kB$/m);
-    if (!rss) {
-      // Kernel threads and zombies have no resident address space.
-      if (!/^VmRSS:/m.test(status) && pid !== process.pid) continue;
-      failure(`/proc/${pid}/status`, 'cannot read resident bytes');
-    }
-    // Swapped pages leave VmRSS but still belong to the task. Kernels without swap omit the line.
-    const swap = status.match(/^VmSwap:\s+(\d+) kB$/m)?.[1] ?? '0';
-    const bytes =
-      (integer(rss[1], `/proc/${pid}/status`) + integer(swap, `/proc/${pid}/status`)) * 1024;
-    if (!Number.isSafeInteger(bytes)) failure(`/proc/${pid}/status`, 'invalid resident bytes');
-    rows.push({ pid, parent: row.parent, group: row.group, bytes });
+    if (row.state === 'Z') continue;
+    // Bytes are evaluated only after the sampler selects task members.
+    rows.push(
+      pid === process.pid
+        ? { pid, parent: row.parent, group: row.group, bytes: residentBytes(pid) }
+        : {
+            pid,
+            parent: row.parent,
+            group: row.group,
+            get bytes() {
+              return residentBytes(pid);
+            },
+          },
+    );
   }
   if (!ownRowPlausible(rows, parent))
     failure(`/proc/${process.pid}`, 'cannot read plausible own process');
