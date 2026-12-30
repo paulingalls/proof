@@ -79,7 +79,7 @@ const represents: Record<string, string> = {
   logs: 'red-logs artifacts not-delivered provider-logs',
   maestro: 'maestro',
   memory: 'sandbox-memory',
-  plan: 'since sets store-round-trips plan-links run-overhead post why rerun-red',
+  plan: 'since sets store-round-trips plan-links run-overhead post why rerun-red generate-refusals',
   post: 'run-on-platform job-needs workers previous-release work-load job-logs rerun-red offer offer-recovery store-round-trips',
   postgres: 'postgres doctor replica silent-store silent-worker',
   'process-signal': 'orphan interrupt host-workers',
@@ -90,7 +90,7 @@ const represents: Record<string, string> = {
   providers:
     'container-memory container-workers provider-limits providers provider-records provider-wait provider-logs provider-env provider-times lane-providers build-wait offer offer-stop offer-recovery provider-cores host-core-budget start-room previous-release jobs provider-revision',
   python: 'python-imports',
-  record: 'contested rerun-red',
+  record: 'contested rerun-red generate-refusals',
   'run-admission':
     'start-room overload-order work-fit immediate-runs admission container-memory container-workers core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-stop offer-recovery host-core-budget build-wait previous-release jobs provider-revision',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
