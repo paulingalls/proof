@@ -1313,13 +1313,43 @@ bin starts with `env -S`, which BusyBox (Alpine) lacks.
 
 ### Keeping a host's workers running
 
-Run `proof host` from any directory, using an install no worker checks out. Clone and
-install each project once first; supply keys, tunnels and system packages yourself.
-The command neither fetches nor follows branches. Each worker already checks out the
-posted commit and runs its declared setup.
+Run `proof host` from any directory, using an install no worker checks out. Add a project's
+worker with that install, supplying its repository URL and an absolute clone path:
 
-Create `$XDG_CONFIG_HOME/proof/host.yaml`, or `$HOME/.config/proof/host.yaml` when
-XDG_CONFIG_HOME is unset or empty, beside the store file:
+```sh
+proof host add new "$REPO_URL" "$CLONE_PATH" --tools scripts/worker-tools --fresh --env TOKEN --env EMPTY=
+```
+
+Omit `--fresh` for an ordinary worker and `--tools` when the project needs no tools script.
+`--env TOKEN` takes TOKEN from the command's environment, keeping its value out of the command
+line; an unset variable fails. `--env EMPTY=` supplies an empty string. These values are saved
+in `host.yaml` (mode 600) and used for tools, setup and the worker. Supply keys, tunnels and
+system packages yourself; git uses your existing git and ssh settings.
+
+`host add` clones, runs the named tools script in the clone, runs the project's declared
+`worker.setup` from `proof.yaml`, checks for installed proof, updates the store's project list,
+and appends the host entry last. Declare `worker.setup` to install proof at
+`node_modules/.bin/proof`. Proof's own source checkout uses its source CLI.
+The tools script runs every time it is named, so it must be safe to run again. Retry the same
+command to finish missing steps, including an interrupted clone; `<absolute-path>.proof-add` is
+reserved for its temporary clone. Setup reuses its success record. Existing paths must be checkout
+roots with the exact requested origin URL. A used worker name with a different path, `fresh` or
+`env` fails; edit an existing entry by hand to change its options.
+
+The command adds the declared project name to the store file beside `host.yaml` when that file
+already lists projects, and announces the addition. It leaves missing files and URL-only store
+files untouched, regardless of `PROOF_STORE`. Existing host bytes and comments are preserved.
+Only an indented `workers` block can be appended to: JSON and flow maps stay unchanged, with an
+entry printed to add by hand. Env values are never printed; fill those named values locally.
+A missing host file is created at `$XDG_CONFIG_HOME/proof/host.yaml`, or
+`$HOME/.config/proof/host.yaml` when XDG_CONFIG_HOME is unset or empty.
+
+A running host reads entries only at startup. After adding one, run `proof host --drain`:
+it finishes jobs and exits, so its service manager starts it with the new file. Adding does not
+signal any worker. The running host neither clones nor installs, fetches or follows branches.
+Each worker checks out the posted commit and runs its declared setup.
+
+The host file beside the store file has this shape:
 
 ```yaml
 workers:

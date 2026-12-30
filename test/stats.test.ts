@@ -129,7 +129,18 @@ test('calendar windows and roster scope use exactly the selected history', () =>
   expect(cli('record', 'proven', '--outcome', 'green', '--seconds', '30').code).toBe(0);
   using history = db();
   history.exec("UPDATE results SET finished_at = '2000-01-01T00:00:00.000Z'");
-  const now = new Date(Date.now() + 14 * 3600_000);
+  const instant = new Date('2026-12-30T09:59:59.999Z');
+  const now = new Date(+instant + 14 * 3600_000);
+  repo.write(
+    '.git/stats-clock.ts',
+    `
+    const RealDate = Date;
+    globalThis.Date = class extends RealDate {
+      constructor(...args) { super(...(args.length ? args : [${+instant}])); }
+      static now() { return ${+instant}; }
+    };
+  `,
+  );
   const boundary = (offset: number) =>
     new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset) - 14 * 3600_000,
@@ -167,10 +178,14 @@ test('calendar windows and roster scope use exactly the selected history', () =>
     repo.cli(['stats', ...args], {
       PROOF_STATE_DIR: history.filename.replace(/\/proof.db$/, ''),
       TZ: 'Etc/GMT-14',
+      BUN_OPTIONS: `--preload=${join(repo.path, '.git/stats-clock.ts')}`,
     });
   const expected =
     'a: median 20s; 3 runs in 2d; cores 4.0\nb: median 40s; 1 runs in 2d\nc: median unavailable; 0 runs in 2d\nproven: median 30s; 0 runs in 2d\nhosts: unavailable\nqueue: unavailable\n';
-  expect(stats('--since', '2d', '--set', 'push')).toEqual({ code: 0, out: expected, err: '' });
+  expect(
+    stats('--since', '2d', '--set', 'push'),
+    JSON.stringify({ now: instant, start: boundary(-1), end: boundary(1) }),
+  ).toEqual({ code: 0, out: expected, err: '' });
   expect(stats('--set', 'push', '--since', '2d').out).toBe(expected);
   expect(stats('--since', '2d').out).toContain('excluded: median 9999s; 1 runs in 2d');
   for (const window of ['1d', '2d', '30d']) {

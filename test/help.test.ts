@@ -301,7 +301,15 @@ test('work help describes preparation before generation and retry after failure'
 test('host help lists its forms and names the installed manual section', () => {
   const result = repo.cli(['host', '--help'], {}, outside);
   expect(result.code).toBe(0);
-  for (const text of ['usage: proof host', '--drain [<worker>...]', '--stop', '--start'])
+  for (const text of [
+    'usage: proof host',
+    '--drain [<worker>...]',
+    '--stop',
+    '--start',
+    'host add',
+    '--tools',
+    '--env',
+  ])
     expect(result.out).toContain(text);
   expect(result.out).not.toContain('launchd example');
   expect(result.out).toContain(`sections "Keeping a host's workers running"`);
