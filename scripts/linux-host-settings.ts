@@ -14,6 +14,7 @@ export type Repository = {
 export type MachineWorker = {
   name: string;
   repo: Repository;
+  branch?: string;
   tools?: string;
   fresh: boolean;
   env: Record<string, string>;
@@ -170,6 +171,7 @@ async function command() {
     );
   else if (mode === 'add') {
     const args = ['host', 'add', worker.name, url, `/home/proof/workers/${worker.name}`];
+    if (worker.branch) args.push('--branch', worker.branch);
     if (worker.fresh) args.push('--fresh');
     if (worker.tools) args.push('--tools', worker.tools);
     for (const key of Object.keys(worker.env)) args.push('--env', key);
@@ -220,9 +222,14 @@ export function settings(source: string): Settings {
 function machineWorker(key: string, value: unknown): MachineWorker {
   name(key);
   const entry = mapping(value);
-  fields(entry, ['repo', 'tools', 'fresh', 'env']);
+  fields(entry, ['repo', 'branch', 'tools', 'fresh', 'env']);
   if (entry.tools !== undefined && (typeof entry.tools !== 'string' || entry.tools.includes('\0')))
     throw new Error('invalid tools script');
+  if (
+    entry.branch !== undefined &&
+    (typeof entry.branch !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(entry.branch))
+  )
+    throw new Error('invalid branch');
   const proposed = workers(
     JSON.stringify({
       workers: {
@@ -239,6 +246,7 @@ function machineWorker(key: string, value: unknown): MachineWorker {
   return {
     name: key,
     repo: repository(entry.repo),
+    branch: entry.branch,
     tools: entry.tools as string | undefined,
     fresh: proposed.fresh,
     env: proposed.env,

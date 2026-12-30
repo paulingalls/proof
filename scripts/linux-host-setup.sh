@@ -111,6 +111,7 @@ if [ ! -x /usr/local/bin/bun ] || [ "$(/usr/local/bin/bun --version)" != "$versi
   rm -rf "$directory"
 fi
 [ "$(/usr/local/bin/bun --version)" = "$version" ]
+ln -sfn bun /usr/local/bin/bunx
 runstep firewall
 # SSH may listen on a nonstandard port; keep precisely those TCP ports reachable.
 ports=$(/usr/sbin/sshd -T | awk '$1 == "port" {print $2}')

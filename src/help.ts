@@ -153,7 +153,7 @@ Installed references:
 }
 
 const hostHelp = () => `
-  proof host add <worker> <repo-url> <absolute-path> [--fresh] [--tools <script>] [--env NAME[=VALUE]]...
+  proof host add <worker> <repo-url> <absolute-path> [--branch <name>] [--fresh] [--tools <script>] [--env NAME[=VALUE]]...
                                      clone and prepare a project worker
   proof host                         keep one worker running per host.yaml entry
   proof host --drain [<worker>...]   finish running jobs, then start again

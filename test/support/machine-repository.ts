@@ -198,6 +198,8 @@ else { console.error('unexpected launchctl command'); process.exit(1); }
       '-qam',
       'second project',
     ]);
+    const second = '/home/git/fixture/second.git';
+    machine.exec(['runuser', '-u', 'git', '--', 'git', '-C', second, 'branch', 'work']);
     mkdirSync(join(machine.scratch, 'bin'), { recursive: true });
     const gh = join(machine.scratch, 'bin/gh');
     writeFileSync(

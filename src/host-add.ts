@@ -138,7 +138,7 @@ export function workers(source?: string, file = configPath('host.yaml')): Worker
 }
 
 export const addUsage =
-  'proof host add <worker> <repo-url> <absolute-path> [--fresh] [--tools <script>] [--env NAME[=VALUE]]...';
+  'proof host add <worker> <repo-url> <absolute-path> [--branch <name>] [--fresh] [--tools <script>] [--env NAME[=VALUE]]...';
 
 export async function hostAdd(args: string[]) {
   const [name, url, destination, ...options] = args;
@@ -147,10 +147,12 @@ export async function hostAdd(args: string[]) {
     throw new Error(addUsage);
   const entry = { path, fresh: false, env: Object.create(null) as Record<string, string> };
   let tools: string | undefined;
+  let branch: string | undefined;
   for (let i = 0; i < options.length; i++) {
     const flag = options[i];
     if (flag === '--fresh') entry.fresh = true;
     else if (flag === '--tools' && options[i + 1]) tools = options[++i];
+    else if (flag === '--branch' && options[i + 1]) branch = options[++i];
     else if (flag === '--env' && options[i + 1]) {
       const [key, ...parts] = (options[++i] as string).split('=');
       const value = parts.length ? parts.join('=') : process.env[key as string];
@@ -179,7 +181,14 @@ export async function hostAdd(args: string[]) {
   } else {
     const temporary = `${path}.proof-add`;
     rmSync(temporary, { recursive: true, force: true });
-    const clone = Bun.spawnSync(['git', 'clone', '--', url, temporary]);
+    const clone = Bun.spawnSync([
+      'git',
+      'clone',
+      ...(branch ? [`--branch=${branch}`] : []),
+      '--',
+      url,
+      temporary,
+    ]);
     if (clone.exitCode) throw new Error(`git clone: exit ${clone.exitCode}: ${clone.stderr}`);
     renameSync(temporary, path);
   }

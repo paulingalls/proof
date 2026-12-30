@@ -177,6 +177,20 @@ test('a deleted clone is rebuilt with its tools, and a trailing slash names the 
   expect(f.read(f.file)).toBe(published);
 });
 
+test('a named branch is cloned when the default branch declares no worker', () => {
+  const f = fixture();
+  const main = f.remote.git('branch', '--show-current').trim();
+  f.remote.git('checkout', '-qb', 'develop');
+  f.remote.git('checkout', '-q', main);
+  f.remote.git('rm', '-q', 'proof.yaml', 'setup.ts');
+  f.remote.git('commit', '-qm', 'no worker here');
+  expect(f.add(['--branch', 'absent']).err).toContain('absent');
+  expect(existsSync(f.path)).toBe(false);
+  const result = f.add(['--branch', 'develop']);
+  expect(result.code, result.err).toBe(0);
+  expect(existsSync(join(f.path, 'prepared'))).toBe(true);
+});
+
 test('requires a declaration and an installed proof before publishing', () => {
   for (const missing of ['declaration', 'installed']) {
     const f = fixture();

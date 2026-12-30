@@ -245,6 +245,7 @@ test('retry provisions live workers; real systemd, Docker/firewall and reboot ne
   expect(read('/home/proof/tools-count').split('\n')).toHaveLength(2);
   expect(machine.exec(['sh', '-c', 'cat /home/proof/.ssh/proof-*.pub'])).toBe(publicKey);
   expect(asproof(['id', '-Gn']).split(' ')).toContain('docker');
+  expect(asproof(['readlink', '-f', '/usr/local/bin/bunx'])).toBe('/usr/local/bin/bun');
   for (const name of ['ordinary', 'fresh']) {
     const doctor = asproof([
       'sh',
@@ -315,7 +316,7 @@ test('GitHub registration adds only the new repository and requests a read-only 
     ...workers,
     ...extra,
     third: { repo: 'git@github.com:fixture/second.git' },
-    fourth: { repo: 'ssh://git@github.com/fixture/second.git', fresh: true },
+    fourth: { repo: 'ssh://git@github.com/fixture/second.git', branch: 'work', fresh: true },
   });
   const before = snapshot();
   green(await machine.run());
@@ -333,6 +334,9 @@ test('GitHub registration adds only the new repository and requests a read-only 
   expect(read(hostfile)).toStartWith(before[0] as string);
   expect(snapshot().slice(4)).toEqual(before.slice(4));
   expect(read(hostfile)).toContain('third');
+  expect(asproof(['git', '-C', '/home/proof/workers/fourth', 'config', 'branch.work.remote'])).toBe(
+    'origin',
+  );
   expect(machine.exec(['sh', '-c', 'ls /home/proof/.ssh/proof-repositories | wc -l'])).toBe('3');
   const registrations = readFileSync(join(machine.scratch, 'gh-calls'), 'utf8');
   green(await machine.run());

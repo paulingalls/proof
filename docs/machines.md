@@ -59,7 +59,8 @@ workers:
 `ssh` names the root SSH address or alias. Machine and worker names use lowercase letters,
 digits and single hyphens between segments, at most 57 characters. Unknown fields fail.
 Workers accept `repo`, optional
-`tools`, `fresh` (default false) and string-valued `env`. There is no `path` or `tunnel` field.
+`branch`, `tools`, `fresh` (default false) and string-valued `env`. `branch` is the one a new clone
+starts from, for a repository whose default branch lacks the tools script or `worker.setup`. There is no `path` or `tunnel` field.
 `store` accepts `host:port` for a directly reachable store, or the value `tunnel`.
 Clone paths are `/home/proof/workers/<worker>`; the supervisor's separate proof checkout is
 `/home/proof/proof-host`.
@@ -179,7 +180,7 @@ instead of being overwritten.
 Repeat a failed command to continue. Failed tools reuse their clone and key. A worker whose
 existing path, `fresh` and `env` match is skipped entirely: its tools, setup, clone and entry are
 unchanged. A conflicting `fresh` or `env` is refused by `host add`. So is a changed
-`repo`. A change to `tools` for a matching entry is not applied. Removing a worker from settings does not remove
+`repo`. A change to `tools` or `branch` for a matching entry is not applied. Removing a worker from settings does not remove
 its existing host entry. Repairing a missing existing clone is also outside this command.
 
 While creating a login, the invoking machine keeps a recoverable URL in

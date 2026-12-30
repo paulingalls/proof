@@ -3,8 +3,9 @@
 ## 0.83.0
 
 - `proof host add <worker> <repo-url> <absolute-path>` puts one project's worker on this machine: it
-  clones, runs an optional tools script and the project's `worker.setup`, adds the project to the
-  store's project list and the worker to `host.yaml`. An interrupted add continues when repeated.
+  clones (`--branch` picks the branch), runs an optional tools script and the project's `worker.setup`,
+  adds the project to the store's project list and the worker to `host.yaml`. An interrupted add
+  continues when repeated.
   A running host reads the new entry after `proof host --drain`.
 - `scripts/linux-host.ts add <name>` turns a clean Ubuntu 24.04 machine, reached over SSH as root, into a
   host with its workers: Docker, Bun, an SSH-only firewall that also covers ports containers publish, a
