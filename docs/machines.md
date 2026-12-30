@@ -32,7 +32,8 @@ over SSH stdin into `/home/proof/.config/proof/store`, owned by proof, mode 0600
 project-list suffix is preserved. The login uses the owner's database and the settings' endpoint.
 
 An existing machine store file must already name `proof_<name>` at that endpoint; any other
-login is refused, without migration. Before remote provisioning, add checks the owner connection,
+login is refused, without migration. A store login made by hand is never taken over or dropped:
+if `proof_<name>` is one, both add and remove refuse, so choose another machine name. Before remote provisioning, add checks the owner connection,
 `proof_client`, tunnel eligibility, Ubuntu 24.04 and the existing store identity. The first-contact
 host-key pin may be saved during preflight. Passwords never belong in settings or command arguments.
 
@@ -56,7 +57,8 @@ workers:
 ```
 
 `ssh` names the root SSH address or alias. Machine and worker names use lowercase letters,
-digits and single hyphens between segments, at most 57 characters. Unknown fields fail. Workers accept `repo`, optional
+digits and single hyphens between segments, at most 57 characters. Unknown fields fail.
+Workers accept `repo`, optional
 `tools`, `fresh` (default false) and string-valued `env`. There is no `path` or `tunnel` field.
 `store` accepts `host:port` for a directly reachable store, or the value `tunnel`.
 Clone paths are `/home/proof/workers/<worker>`; the supervisor's separate proof checkout is

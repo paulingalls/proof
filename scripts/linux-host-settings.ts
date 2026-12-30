@@ -207,7 +207,7 @@ export function settings(source: string): Settings {
         Number(root.store.split(':')[1]) < 1 ||
         Number(root.store.split(':')[1]) > 65535))
   )
-    throw new Error('store must be host:port');
+    throw new Error('store must be tunnel or host:port');
   const entries = Object.entries(mapping(root.workers)).map(([key, value]) => {
     try {
       return machineWorker(key, value);

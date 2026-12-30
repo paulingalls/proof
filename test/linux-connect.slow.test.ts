@@ -8,17 +8,12 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Machine } from './support/machine';
 import { MachineRepository } from './support/machine-repository';
 import { Postgres, waitFor } from './support/postgres';
 
-const scratch =
-  process.platform === 'darwin'
-    ? '/Users/paulingalls/.xp/data/b5d3c609059b/scratch/linux-connect'
-    : join(process.cwd(), 'scratch/linux-connect');
-mkdirSync(scratch, { recursive: true });
-process.env.TMPDIR = scratch;
 const fixture = new MachineRepository();
 const machine = fixture.machine;
 const mac = test.skipIf(process.platform !== 'darwin');
@@ -29,14 +24,14 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(() => fixture.close());
 test('machine names cannot be truncated into a shared Postgres login', async () => {
-  const offline = new Machine(mkdtempSync(join(scratch, 'name-')));
+  const offline = new Machine(mkdtempSync(join(tmpdir(), 'linux-connect-name-')));
   const result = await offline.run([], 'add', 'a'.repeat(58));
   expect(result.err).toContain('63-byte proof_<name> store role');
 });
 mac(
   'remove without an answering machine preserves access; gone revokes it and repeats cleanly',
   async () => {
-    const offline = new Machine(mkdtempSync(join(scratch, 'gone-')));
+    const offline = new Machine(mkdtempSync(join(tmpdir(), 'linux-connect-gone-')));
     offline.settings({ github: { repo: 'git@github.com:fixture/second.git' } });
     fixture.github();
     fixture.tunnels();
@@ -64,6 +59,10 @@ mac(
     );
     const sql = fixture.pg.connect(fixture.pg.url);
     await sql.unsafe('CREATE ROLE proof_test LOGIN');
+    const handmade = await offline.run(['--gone'], 'remove');
+    expect(handmade.err).toContain('proof_test was not made by this command');
+    expect(readFileSync(keys, 'utf8')).toContain('proof test');
+    await sql.unsafe("COMMENT ON ROLE proof_test IS 'made by scripts/linux-host'");
     const refused = await offline.run([], 'remove');
     expect(refused.err).toContain('--gone');
     expect(readFileSync(keys, 'utf8')).toContain('proof test');
@@ -206,7 +205,7 @@ mac(
   },
 );
 test('missing owner refuses before contacting the machine and names the store setup', async () => {
-  const machine = new Machine(mkdtempSync(join(scratch, 'owner-')));
+  const machine = new Machine(mkdtempSync(join(tmpdir(), 'linux-connect-owner-')));
   machine.settings({});
   writeFileSync(
     join(machine.scratch, '.ssh/config'),
@@ -222,7 +221,7 @@ mac('a store without proof_client refuses before SSH or role creation', async ()
   const pg = new Postgres();
   try {
     await pg.start();
-    const offline = new Machine(mkdtempSync(join(scratch, 'client-')));
+    const offline = new Machine(mkdtempSync(join(tmpdir(), 'linux-connect-client-')));
     offline.settings({});
     writeFileSync(join(offline.scratch, 'config/proof/store-owner'), pg.url);
     const result = await offline.run();
@@ -238,7 +237,7 @@ mac('a store without proof_client refuses before SSH or role creation', async ()
 });
 
 test('tunnel refuses an ineligible host before SSH and names the direct setting', async () => {
-  const offline = new Machine(mkdtempSync(join(scratch, 'tunnel-refusal-')));
+  const offline = new Machine(mkdtempSync(join(tmpdir(), 'linux-connect-tunnel-refusal-')));
   offline.settings({}, 'tunnel');
   if (process.platform === 'darwin') {
     const url = new URL(fixture.pg.url);

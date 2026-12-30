@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pkg from '../package.json';
-import { installed, login, owner, revoke } from './linux-host-login';
+import { exists, installed, login, owner, revoke } from './linux-host-login';
 import { name, settings, storeEndpoint } from './linux-host-settings';
 import { eligible, Tunnel } from './linux-host-tunnel';
 
@@ -101,7 +101,7 @@ async function main() {
       const title = `proof ${machine}`;
       const repository = path.replace(/^\//, '').replace(/\.git$/, '');
       if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repository))
-        throw new Error('github registration: invalid repository');
+        throw new Error('github: invalid repository');
       const endpoint = `repos/${repository}/keys`;
       let diagnostic = '';
       async function gh(args: string[], input?: string, resource = endpoint) {
@@ -155,11 +155,12 @@ async function main() {
           flag: 'wx',
         });
         throw new Error(
-          `github registration: ${repository} failed; check local gh authentication and repository administration rights; log: ${log}`,
+          `github ${publicKey ? 'registration' : 'removal'}: ${repository} failed; check local gh authentication and repository administration rights; log: ${log}`,
         );
       }
     }
     if (verb === 'remove') {
+      await exists(store.sql, machine);
       let changed = false;
       if (!options.includes('--gone')) {
         await remote('true');

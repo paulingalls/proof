@@ -23,6 +23,19 @@ export async function owner(base: string) {
   return { sql, url };
 }
 
+const mark = 'made by scripts/linux-host';
+/** Hosts set up by hand use proof_<name> logins too; taking one over would cut off a live host. */
+export async function exists(sql: SQL, machine: string) {
+  const role = `proof_${machine}`;
+  const [found] =
+    await sql`SELECT shobj_description(oid, 'pg_authid') AS note FROM pg_roles WHERE rolname = ${role}`;
+  if (found && found.note !== mark)
+    throw new Error(
+      `login: the store login ${role} was not made by this command; choose another machine name`,
+    );
+  return Boolean(found);
+}
+
 export async function login(
   sql: SQL,
   url: URL,
@@ -31,12 +44,12 @@ export async function login(
   state: string,
   installed: boolean,
 ) {
+  const found = await exists(sql, machine);
   if (installed) return '';
   const role = `proof_${machine}`;
   const file = join(state, 'login');
-  const found = await sql`SELECT 1 FROM pg_roles WHERE rolname = ${role}`;
   if (!existsSync(file)) {
-    if (found.length)
+    if (found)
       throw new Error('login: role exists without a recoverable credential; run remove first');
     const credential = new URL(url.href);
     credential.username = role;
@@ -59,10 +72,11 @@ export async function login(
     !/^[a-f0-9]{64}$/.test(credential.password)
   )
     throw new Error(`login: invalid recovery credential in ${file}`);
-  if (!found.length) {
+  if (!found) {
     try {
       await sql.begin(async (tx) => {
         await tx.unsafe(`CREATE ROLE "${role}" LOGIN PASSWORD '${credential.password}'`);
+        await tx.unsafe(`COMMENT ON ROLE "${role}" IS '${mark}'`);
         await tx.unsafe(`GRANT proof_client TO "${role}"`);
       });
     } catch {
@@ -78,8 +92,7 @@ export function installed(state: string) {
 
 export async function revoke(sql: SQL, machine: string) {
   const role = `proof_${machine}`;
-  const found = await sql`SELECT 1 FROM pg_roles WHERE rolname = ${role}`;
-  if (!found.length) return false;
+  if (!(await exists(sql, machine))) return false;
   try {
     await sql.unsafe(`DROP ROLE "${role}"`);
   } catch {
