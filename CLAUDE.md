@@ -32,6 +32,10 @@ Never run `bun test`, with or without `scripts/guarded`. A bare run is refused b
 - When a disk, memory or time limit is hit, find what fills or slows it. Do not raise the limit.
 - Widen a failing test's report before explaining its red: an explanation fitted to a thin log has
   been wrong here.
+- The shared store's tables belong to an owner role; hosts log in as roles that cannot change them.
+  A branch or release that changes the store's setup statements (`initialize*`) is applied with
+  `scripts/apply-schema` from that tree: before the branch first opens the store, and before a tag
+  is announced. `docs/store.md` has the setup.
 - One step per command. Each land merges, tags, tells the projects and reports before the next
   begins; a merge that has not been independently reviewed gets a review afterwards.
 - Merge without asking once the merge set is proven and no review finding is open. At each tag,

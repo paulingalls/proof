@@ -300,6 +300,50 @@ The SQLite filename is `proof.db` under `PROOF_STATE_DIR`, otherwise
 `$XDG_STATE_HOME/proof`, otherwise `$HOME/.local/state/proof`. Doctor prints that
 path even with no remote configured.
 
+## Two roles: an owner and everyday logins
+
+Give the store's tables to one owner role and let every host log in as a role that can only
+read and write rows. Then no proof command, branch or worktree can drop or alter a table; before
+this was set up here, a fault injected into a branch's setup code dropped a shared table for
+every project.
+
+As the owner, once:
+
+```sql
+CREATE ROLE proof_client NOLOGIN;
+GRANT USAGE ON SCHEMA public TO proof_client;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO proof_client;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO proof_client;
+ALTER DEFAULT PRIVILEGES FOR ROLE proof IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO proof_client;
+ALTER DEFAULT PRIVILEGES FOR ROLE proof IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO proof_client;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+```
+
+Then one login per host, so no password is shared between machines:
+
+```sql
+CREATE ROLE proof_<host> LOGIN PASSWORD '<random>';
+GRANT proof_client TO proof_<host>;
+```
+
+Put that login's URL on the first line of the host's `~/.config/proof/store`. Keep the owner's
+URL in `~/.config/proof/store-owner` (mode 0600) only on the machines that release.
+
+A proof version whose setup statements the store has not seen is refused for an everyday login:
+`permission denied for schema public`. The owner applies them once, from that version's tree:
+
+```sh
+scripts/apply-schema
+```
+
+It runs `proof doctor` as the owner, which creates what is missing and records that version's
+statements as applied. Do this before a branch that changes the statements first opens the store,
+and at each release that changes them before the tag is announced. A version older than 0.73.1
+applies its statements on every open and is always refused; upgrade it. The row-level rights are
+not narrowed: an everyday login can still delete rows.
+
 ## Back up and move hosts
 
 Use the pinned container's tools, with the ownership checks above. Keep backups
