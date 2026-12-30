@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pkg from '../package.json';
 import { name, settings } from './linux-host-settings';
@@ -41,12 +41,45 @@ endpoint=\${login#*://}; endpoint=\${endpoint##*@}; endpoint=\${endpoint%%/*}; e
     throw new Error('login: missing or mismatched /home/proof/.config/proof/store');
   }
   const payload = readFileSync(new URL('./linux-host-setup.sh', import.meta.url), 'utf8');
-  for (let attempt = 0; attempt < 2; attempt++) {
+  async function github(path: string, publicKey: string) {
+    const repository = path.replace(/^\//, '').replace(/\.git$/, '');
+    if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repository)) throw new Error('github registration: invalid repository');
+    const endpoint = `repos/${repository}/keys`;
+    let diagnostic = '';
+    async function gh(args: string[], input?: string) {
+      const child = Bun.spawn(['gh', 'api', endpoint, ...args], { stdin: input === undefined ? 'ignore' : new Blob([input]), stdout: 'pipe', stderr: 'pipe' });
+      const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      diagnostic += err;
+      if (code !== 0) throw new Error(`github registration: ${repository} failed; check local gh authentication and repository administration rights`);
+      return out;
+    }
+    try {
+      const keys = JSON.parse(await gh(['--paginate', '--slurp'])) as { key: string }[][];
+      const identity = publicKey.split(' ').slice(0, 2).join(' ');
+      if (!keys.flat().some((key) => key.key.split(' ').slice(0, 2).join(' ') === identity)) {
+        await gh(['--method', 'POST', '--input', '-'], JSON.stringify({ title: `proof ${machine}`, key: publicKey, read_only: true }));
+      }
+    } catch {
+      const directory = join(process.env.XDG_STATE_HOME || join(process.env.HOME || '', '.local/state'), 'proof/linux-host');
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      const log = join(directory, `gh-${crypto.randomUUID()}.log`);
+      writeFileSync(log, diagnostic || 'GitHub request or response failed', { mode: 0o600, flag: 'wx' });
+      throw new Error(`github registration: ${repository} failed; check local gh authentication and repository administration rights; log: ${log}`);
+    }
+  }
+  for (let attempt = 0; attempt <= config.workers.length; attempt++) {
     const result = await remote(`bash -c ${quote(payload)} -- ${quote(version)} ${quote(ref)}`, source);
     for (const line of result.out.trim().split('\n').filter(Boolean)) console.log(line);
+    if (result.code === 75) {
+      const request = JSON.parse(result.out.split('\n').find((line) => line.startsWith('key: '))?.slice(5) ?? '{}');
+      if (request.host !== 'github.com') throw new Error('repository access: register the printed public key for that repository, then run again');
+      await github(request.path, request.publicKey);
+      continue;
+    }
     if (result.code !== 0) throw new Error('setup: remote step failed');
     return;
   }
+  throw new Error('repository access: still unreadable after deploy-key registration');
 }
 try { await main(); } catch (error) {
   console.error(`linux-host: ${(error as Error).message}`);

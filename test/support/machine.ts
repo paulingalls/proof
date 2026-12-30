@@ -16,6 +16,10 @@ if (process.argv[2] === 'supervise') {
       const text = line.slice(12); const at = text.indexOf('='); return [text.slice(0, at), text.slice(at + 1)];
     }));
     const log = openSync('/var/log/fixture-service.log', 'a', 0o600);
+    const prepare = Bun.spawn(['/usr/sbin/runuser', '-u', get('User'), '--', ...get('ExecStartPre').split(' ')], {
+      env: { ...process.env, ...environment }, stdout: log, stderr: log,
+    });
+    if (await prepare.exited) throw new Error('unit ExecStartPre failed');
     const child = Bun.spawn(['/usr/sbin/runuser', '-u', get('User'), '--', ...get('ExecStart').split(' ')], {
       env: { ...process.env, ...environment }, cwd: get('WorkingDirectory'), stdout: log, stderr: log,
     });

@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pkg from '../../package.json';
@@ -43,7 +43,13 @@ export class MachineRepository {
         tasks: { check: { run: 'true', inputs: ['input'] } },
       }),
       input: 'one',
+      'scripts/tools':
+        '#!/bin/sh\nset -eu\nid -u > /home/proof/tools-uid\nsudo -n sh -c "id -u > /var/lib/proof-tools-root"\necho tools >> /home/proof/tools-count\ntouch /home/proof/tools-started\nwhile [ -f /home/proof/tools-pause ]; do sleep 0.1; done\nif [ -f /home/proof/tools-fail ]; then printf "%s\\n" "$TOKEN"; exit 17; fi\n',
     });
+    chmodSync(join(source.path, 'scripts/tools'), 0o755);
+    source.git('add', 'scripts/tools');
+    source.git('commit', '-qm', 'tools executable');
+    this.head = source.git('rev-parse', 'HEAD');
     source.git('tag', `v${pkg.version}`);
     machine.exec(['mkdir', '-p', '/srv/candidate.git']);
     const copy = Bun.spawnSync([
@@ -64,7 +70,7 @@ export class MachineRepository {
     machine.exec(['chown', '-R', 'git:git', '/home/git/.ssh']);
     machine.put(
       '/home/proof/.ssh/config',
-      'Host *\n  IdentityFile /home/proof/.ssh/bootstrap\n  HostKeyAlias fixture\n  StrictHostKeyChecking yes\n',
+      'Host localhost\n  IdentityFile /home/proof/.ssh/bootstrap\nHost *\n  HostKeyAlias fixture\n  StrictHostKeyChecking yes\n',
     );
     machine.put(
       '/home/proof/.ssh/known_hosts',
@@ -77,6 +83,111 @@ export class MachineRepository {
       'url.git@localhost:/srv/candidate.git.insteadOf',
       'https://github.com/paulingalls/proof.git',
     ]);
+  }
+  authorize(key: string) {
+    this.machine.exec(['sh', '-c', 'cat >> /home/git/.ssh/authorized_keys'], `\n${key}\n`);
+  }
+  github() {
+    const { machine } = this;
+    machine.exec([
+      'sh',
+      '-c',
+      'echo "127.0.0.1 github.com" >> /etc/hosts; mkdir -p /home/git/fixture; cp -a /srv/candidate.git /home/git/fixture/second.git; chown -R git:git /home/git/fixture',
+    ]);
+    machine.exec([
+      'runuser',
+      '-u',
+      'git',
+      '--',
+      'git',
+      '-C',
+      '/home/git/fixture/second.git',
+      'config',
+      'user.name',
+      'Fixture',
+    ]);
+    machine.exec([
+      'runuser',
+      '-u',
+      'git',
+      '--',
+      'git',
+      '-C',
+      '/home/git/fixture/second.git',
+      'config',
+      'user.email',
+      'fixture@example.invalid',
+    ]);
+    machine.put(
+      '/home/git/fixture/second.git/proof.yaml',
+      JSON.stringify({
+        version: 1,
+        project: 'machine-two',
+        tasks: { check: { run: 'true', inputs: ['input'] } },
+      }),
+    );
+    machine.exec(['chown', 'git:git', '/home/git/fixture/second.git/proof.yaml']);
+    machine.exec([
+      'runuser',
+      '-u',
+      'git',
+      '--',
+      'git',
+      '-C',
+      '/home/git/fixture/second.git',
+      'commit',
+      '-qam',
+      'second project',
+    ]);
+    mkdirSync(join(machine.scratch, 'bin'));
+    const gh = join(machine.scratch, 'bin/gh');
+    writeFileSync(
+      gh,
+      `#!${process.execPath}\nimport {appendFileSync} from 'node:fs';
+const args=process.argv.slice(2); const input=args.includes('--input') ? await Bun.stdin.json() : undefined;
+appendFileSync(${JSON.stringify(join(machine.scratch, 'gh-calls'))}, JSON.stringify({args,input})+'\\n');
+if(input) { const child=Bun.spawn(['docker','--config',${JSON.stringify(process.env.DOCKER_CONFIG || join(process.env.HOME || '', '.docker'))},'exec','-i',${JSON.stringify(machine.id)},'sh','-c','cat >> /home/git/.ssh/authorized_keys'],{stdin:new Blob(['\\n'+input.key+'\\n'])}); process.exit(await child.exited); }
+console.log('[]');\n`,
+    );
+    chmodSync(gh, 0o755);
+    machine.env.PATH = `${machine.scratch}/bin:${process.env.PATH}`;
+  }
+  next() {
+    const next = this.source.commit({ input: 'next' });
+    this.machine.exec(['mkdir', '-p', '/srv/updated']);
+    const result = Bun.spawnSync([
+      'docker',
+      'cp',
+      `${this.source.path}/.`,
+      `${this.machine.id}:/srv/updated`,
+    ]);
+    if (result.exitCode) throw new Error('candidate update copy failed');
+    this.machine.exec(['chown', '-R', 'git:git', '/srv/updated']);
+    this.machine.exec([
+      'runuser',
+      '-u',
+      'git',
+      '--',
+      'git',
+      '-C',
+      '/srv/candidate.git',
+      'fetch',
+      '/srv/updated',
+      next,
+    ]);
+    this.machine.exec([
+      'runuser',
+      '-u',
+      'git',
+      '--',
+      'git',
+      '-C',
+      '/srv/candidate.git',
+      'update-ref',
+      'refs/heads/candidate',
+      next,
+    ]);
+    return next;
   }
   async close() {
     this.machine.close();

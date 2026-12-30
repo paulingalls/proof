@@ -8,8 +8,9 @@ stable=/home/proof/proof-host
 url=https://github.com/paulingalls/proof.git
 step=lock
 # host add replaces host.yaml by rename; concurrent additions can lose an entry.
-exec 9>/run/proof-linux-host.lock
-chmod 644 /run/proof-linux-host.lock
+install -d -m 755 /var/lib/proof-linux-host
+exec 9>/var/lib/proof-linux-host/lock
+chmod 644 /var/lib/proof-linux-host/lock
 flock -x 9
 mkdir -p /var/log/proof-linux-host
 log=$(mktemp /var/log/proof-linux-host/run.XXXXXX)
@@ -109,7 +110,7 @@ User=proof
 Environment=HOME=/home/proof
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 WorkingDirectory=/home/proof
-ExecStartPre=/usr/bin/flock -s /run/proof-linux-host.lock /bin/true
+ExecStartPre=/usr/bin/flock -s /var/lib/proof-linux-host/lock /bin/true
 ExecStart=/usr/local/bin/bun --no-env-file /home/proof/proof-host/src/cli.ts host
 Restart=always
 RestartSec=1
