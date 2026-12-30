@@ -18,6 +18,7 @@ input=$(mktemp /run/proof-linux-host.XXXXXX)
 exec 3>&1
 trap 'rm -f "$input"' EXIT
 trap 'status=$?; printf "step: %s failed (exit %s); log: %s\n" "$step" "$status" "$log" >&3; exit "$status"' ERR
+IFS= read -r login
 cat > "$input"
 exec >>"$log" 2>&1
 runstep() {
@@ -27,6 +28,30 @@ runstep() {
 asproof() { runuser -u proof -- "$@" 3>&- 9>&-; }
 cli() { asproof /usr/local/bin/bun --no-env-file "$stable/src/cli.ts" "$@"; }
 settings() { /usr/local/bin/bun --no-env-file "$stable/scripts/linux-host-settings.ts" "$@" < "$input"; }
+if [ "$version" = remove ]; then
+  runstep removal
+  changed=false
+  if systemctl is-active --quiet proof-host; then
+    cli host --stop
+    changed=true
+  fi
+  if [ -f /etc/systemd/system/proof-host.service ]; then
+    if systemctl is-enabled --quiet proof-host; then changed=true; fi
+    systemctl disable --now proof-host
+    if systemctl is-active --quiet proof-host; then false; fi
+  fi
+  store=/home/proof/.config/proof/store
+  if [ -f "$store" ]; then rm "$store"; changed=true; fi
+  keys=/root/.ssh/authorized_keys
+  if [ -f "$keys" ] && grep -qE " proof-tunnel $ref$" "$keys"; then
+    awk -v comment="proof-tunnel $ref" 'substr($0, length($0)-length(comment)) != " " comment' "$keys" > "$keys.new"
+    chmod 600 "$keys.new"
+    mv "$keys.new" "$keys"
+    changed=true
+  fi
+  if $changed; then printf 'removed: remote\n' >&3; fi
+  exit 0
+fi
 drain() {
   if systemctl is-active --quiet proof-host; then cli host --drain; fi
 }
@@ -57,6 +82,15 @@ getent group proof-tools >/dev/null || groupadd --system proof-tools
 [ "$(id -gn proof)" != proof-tools ]
 install -d -o proof -g proof -m 700 /home/proof/.config/proof /home/proof/.ssh
 chown -R proof:proof /home/proof/.config /home/proof/.ssh
+if [ -n "$login" ]; then
+  store=/home/proof/.config/proof/store
+  printf '%s\n' "$login" > "$store.new"
+  if [ -f "$store" ]; then tail -n +2 "$store" >> "$store.new"; fi
+  chown proof:proof "$store.new"
+  chmod 600 "$store.new"
+  mv "$store.new" "$store"
+  printf 'login: installed\n' >&3
+fi
 chmod 600 /home/proof/.config/proof/store
 install -d -o proof -g proof /home/proof/workers
 printf '%%proof-tools ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/proof-tools
@@ -181,6 +215,6 @@ done < <(settings names)
 if $changed; then drain; fi
 runstep readiness
 flock -u 9
-systemctl enable --now proof-host
+if [ -f /home/proof/.config/proof/host.yaml ]; then systemctl enable --now proof-host; fi
 settings ready
 printf 'step: ready\n' >&3

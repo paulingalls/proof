@@ -1,4 +1,4 @@
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pkg from '../../package.json';
@@ -22,13 +22,14 @@ export class MachineRepository {
     await initialize(backend);
     await backend.close();
     const sql = pg.connect(pg.url);
-    await sql.unsafe(
-      "CREATE ROLE machine LOGIN PASSWORD 'synthetic-login-marker'; GRANT USAGE ON SCHEMA public TO machine; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO machine; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO machine",
-    );
+    const doc = readFileSync(new URL('../../docs/store.md', import.meta.url), 'utf8');
+    const grants = /<!-- proof-client -->\s*```sql\n([\s\S]*?)```/.exec(doc)?.[1];
+    if (!grants) throw new Error('missing proof-client SQL block');
+    await sql.unsafe('CREATE ROLE proof');
+    await sql.unsafe(grants);
+    writeFileSync(join(machine.scratch, 'config/proof/store-owner'), pg.url, { mode: 0o600 });
     const address = pg.exec([], ['hostname', '-i']).toString().trim();
     this.address = address;
-    const login = `postgres://machine:synthetic-login-marker@${address}:5432/postgres`;
-    machine.put('/home/proof/.config/proof/store', login);
     cpSync(new URL('../../src', import.meta.url), join(source.path, 'src'), { recursive: true });
     cpSync(new URL('../../package.json', import.meta.url), join(source.path, 'package.json'));
     mkdirSync(join(source.path, 'scripts'));
@@ -86,6 +87,37 @@ export class MachineRepository {
   }
   authorize(key: string) {
     this.machine.exec(['sh', '-c', 'cat >> /home/git/.ssh/authorized_keys'], `\n${key}\n`);
+  }
+  tunnels() {
+    const { machine } = this;
+    mkdirSync(join(machine.scratch, 'bin'), { recursive: true });
+    const path = join(machine.scratch, 'bin/launchctl');
+    writeFileSync(
+      path,
+      `#!${process.execPath}
+import {appendFileSync, readFileSync, writeFileSync, existsSync, rmSync, openSync} from 'node:fs';
+const [verb, domain, plist] = process.argv.slice(2);
+const base = ${JSON.stringify(machine.scratch)};
+appendFileSync(base + '/launchctl-calls', JSON.stringify(process.argv.slice(2)) + '\\n');
+if(verb === 'print') {
+  const name = domain.split('/').at(-1), file = base + '/' + name + '.pid';
+  if(existsSync(file)) { try { process.kill(Number(readFileSync(file, 'utf8')), 0); process.exit(0); } catch {} }
+  console.error('Could not find service'); process.exit(113);
+}
+const xml = readFileSync(plist, 'utf8');
+const strings = text => [...text.matchAll(/<string>(.*?)<\\/string>/gs)].map(m => m[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&'));
+const label = strings(xml)[0], pidfile = base + '/' + label + '.pid';
+if(verb === 'bootstrap') {
+  const args = strings(/<array>(.*?)<\\/array>/s.exec(xml)[1]);
+  const log = openSync(base + '/tunnel.log', 'a', 0o600);
+  const child = Bun.spawn(args, {stdin:'ignore', stdout:log, stderr:log, detached:true}); child.unref();
+  writeFileSync(pidfile, String(child.pid));
+} else if(verb === 'bootout') { process.kill(Number(readFileSync(pidfile, 'utf8')), 'SIGTERM'); rmSync(pidfile); }
+else { console.error('unexpected launchctl command'); process.exit(1); }
+`,
+    );
+    chmodSync(path, 0o755);
+    machine.env.PATH = `${machine.scratch}/bin:${process.env.PATH}`;
   }
   second() {
     const { machine } = this;
@@ -168,21 +200,25 @@ export class MachineRepository {
       '-qam',
       'second project',
     ]);
-    mkdirSync(join(machine.scratch, 'bin'));
+    mkdirSync(join(machine.scratch, 'bin'), { recursive: true });
     const gh = join(machine.scratch, 'bin/gh');
     writeFileSync(
       gh,
-      `#!${process.execPath}\nimport {appendFileSync} from 'node:fs';
+      `#!${process.execPath}\nimport {appendFileSync,existsSync,readFileSync,writeFileSync} from 'node:fs';
 const args=process.argv.slice(2); const input=args.includes('--input') ? await Bun.stdin.json() : undefined;
 appendFileSync(${JSON.stringify(join(machine.scratch, 'gh-calls'))}, JSON.stringify({args,input})+'\\n');
-if(input) { const child=Bun.spawn(['docker','--config',${JSON.stringify(process.env.DOCKER_CONFIG || join(process.env.HOME || '', '.docker'))},'exec','-i',${JSON.stringify(machine.id)},'sh','-c','cat >> /home/git/.ssh/authorized_keys'],{stdin:new Blob(['\\n'+input.key+'\\n'])}); process.exit(await child.exited); }
-console.log('[]');\n`,
+const file=${JSON.stringify(join(machine.scratch, 'gh-keys'))};
+const state=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{};
+const endpoint=args[1];
+if(args.includes('DELETE')) { const base=endpoint.slice(0,endpoint.lastIndexOf('/')); const id=Number(endpoint.split('/').at(-1)); state[base]=(state[base]||[]).filter(key=>key.id!==id); writeFileSync(file,JSON.stringify(state)); process.exit(0); }
+if(input) { (state[endpoint]??=[]).push({id:1+Math.max(0,...Object.values(state).flat().map(key=>key.id)),...input}); writeFileSync(file,JSON.stringify(state)); const child=Bun.spawn(['docker','--config',${JSON.stringify(process.env.DOCKER_CONFIG || join(process.env.HOME || '', '.docker'))},'exec','-i',${JSON.stringify(machine.id)},'sh','-c','cat >> /home/git/.ssh/authorized_keys'],{stdin:new Blob(['\\n'+input.key+'\\n'])}); process.exit(await child.exited); }
+const keys=state[endpoint]||[]; console.log(JSON.stringify([keys.slice(0,1),keys.slice(1)]));\n`,
     );
     chmodSync(gh, 0o755);
     machine.env.PATH = `${machine.scratch}/bin:${process.env.PATH}`;
   }
-  next() {
-    const next = this.source.commit({ input: 'next' });
+  next(files: Record<string, string> = { input: 'next' }) {
+    const next = this.source.commit(files);
     this.machine.exec(['mkdir', '-p', '/srv/updated']);
     const result = Bun.spawnSync([
       'docker',

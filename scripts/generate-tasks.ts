@@ -6,12 +6,17 @@ if (!out) throw new Error('PROOF_DECLARATIONS is unset: run through proof');
 
 // Files a test reads without importing them.
 const clock = 'test/support/fast-clock.ts';
+const machineInputs = [
+  'scripts/linux-host-tunnel.ts',
+  'scripts/linux-host-login.ts',
+  'scripts/linux-host',
+  'scripts/linux-host-setup.sh',
+  'scripts/linux-host-settings.ts',
+  'docs/store.md',
+];
 const reads: Record<string, string[]> = {
-  'linux-host': [
-    'scripts/linux-host',
-    'scripts/linux-host-setup.sh',
-    'scripts/linux-host-settings.ts',
-  ],
+  'linux-connect': machineInputs,
+  'linux-host': machineInputs,
   'provider-limits': [clock],
   'provider-records': [clock],
   timeout: [clock],
@@ -47,7 +52,7 @@ const represents: Record<string, string> = {
   cli: 'sets jobs',
   'container-memory':
     'worker-beats workers work-load work-fit work-intent background-runs container-memory container-workers work-room job-needs offer-recovery',
-  config: 'postgres host-workers store-list host-add linux-host',
+  config: 'postgres host-workers store-list host-add linux-host linux-connect',
   'host-load': 'work-load worker-beats workers previous-release',
   'host-usage': 'worker-beats workers previous-release stats',
   'core-budget':
@@ -57,7 +62,7 @@ const represents: Record<string, string> = {
   declarations:
     'provider-limits provider-cores container-memory container-workers declarations generate lanes providers sets unkeyed jobs provider-revision',
   dimensions: 'dimensions',
-  doctor: 'linux-host',
+  doctor: 'linux-host linux-connect',
   flags: 'stats sets',
   flakes: '',
   generate: 'generate generate-refusals generated-input',
@@ -69,9 +74,9 @@ const represents: Record<string, string> = {
   'held-claims':
     'silent-worker offer offer-recovery work work-room work-recovery work-setup work-fresh worker-beats workers previous-release job-logs',
   offer: 'run-on-platform offer offer-recovery offer-fresh',
-  host: 'previous-release linux-host',
-  'host-add': 'host-add host-workers host-drain previous-release linux-host',
-  'host-control': 'host-drain linux-host',
+  host: 'previous-release linux-host linux-connect',
+  'host-add': 'host-add host-workers host-drain previous-release linux-host linux-connect',
+  'host-control': 'host-drain linux-host linux-connect',
   imports: 'imports import-types workspaces closure-manifests',
   'job-logs': 'job-logs offer offer-recovery',
   'job-choice': 'worker-beats workers work-load work-fit work-intent background-runs',
@@ -155,7 +160,7 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
     )
       sources.add(`src/${command}.ts`);
   }
-  const split = name === 'work-fit' || name === 'work-intent';
+  const split = ['work-fit', 'work-intent', 'linux-connect'].includes(name);
   const mac = split || macCases.test(text) || bothPlatforms.includes(name);
   const declaration = {
     run: `scripts/guarded --timeout 600 --max-gb 8 -- bun test --timeout=60000 ${file}`,

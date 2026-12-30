@@ -4,10 +4,12 @@ import pkg from '../../package.json';
 
 const label = 'dev.proof.machine';
 const service = `#!/usr/local/bin/bun
-import { readFileSync, writeFileSync, openSync, appendFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, openSync, appendFileSync, existsSync, rmSync } from 'node:fs';
 const pidfile = '/run/fixture-service.pid';
 function running() { try { process.kill(Number(readFileSync(pidfile, 'utf8')), 0); return true; } catch { return false; } }
 if (process.argv[2] === 'supervise') {
+  let stopping = false, child;
+  process.on('SIGTERM', () => { stopping = true; child?.kill('SIGTERM'); });
   writeFileSync(pidfile, String(process.pid));
   for (;;) {
     const unit = readFileSync('/etc/systemd/system/proof-host.service', 'utf8');
@@ -16,20 +18,29 @@ if (process.argv[2] === 'supervise') {
       const text = line.slice(12); const at = text.indexOf('='); return [text.slice(0, at), text.slice(at + 1)];
     }));
     const log = openSync('/var/log/fixture-service.log', 'a', 0o600);
-    const prepare = Bun.spawn(['/usr/sbin/runuser', '-u', get('User'), '--', ...get('ExecStartPre').split(' ')], {
+    child = Bun.spawn(['/usr/sbin/runuser', '-u', get('User'), '--', ...get('ExecStartPre').split(' ')], {
       env: { ...process.env, ...environment }, stdout: log, stderr: log,
     });
-    if (await prepare.exited) throw new Error('unit ExecStartPre failed');
-    const child = Bun.spawn(['/usr/sbin/runuser', '-u', get('User'), '--', ...get('ExecStart').split(' ')], {
+    if (await child.exited) { if(stopping) break; throw new Error('unit ExecStartPre failed'); }
+    child = Bun.spawn(['/usr/sbin/runuser', '-u', get('User'), '--', ...get('ExecStart').split(' ')], {
       env: { ...process.env, ...environment }, cwd: get('WorkingDirectory'), stdout: log, stderr: log,
     });
     appendFileSync('/run/fixture-service.events', child.pid + '\\n');
     await child.exited;
-    if (get('Restart') !== 'always') break;
+    if (stopping || get('Restart') !== 'always') break;
     await Bun.sleep(50);
   }
+  rmSync(pidfile, {force:true});
 } else if (process.argv.includes('proof-host')) {
   if (process.argv.includes('is-active')) process.exit(running() ? 0 : 3);
+  if (process.argv.includes('is-enabled')) process.exit(existsSync('/run/fixture-service.disabled') ? 1 : 0);
+  if (process.argv.includes('disable')) writeFileSync('/run/fixture-service.disabled', 'disabled');
+  if (process.argv.includes('stop') || process.argv.includes('disable')) {
+    if(running()) process.kill(Number(readFileSync(pidfile, 'utf8')), 'SIGTERM');
+    while(running()) await Bun.sleep(10);
+    process.exit(0);
+  }
+  if (process.argv.includes('enable')) rmSync('/run/fixture-service.disabled', {force:true});
   if (!running() && (process.argv.includes('--now') || process.argv.includes('start'))) {
     const log = openSync('/var/log/fixture-service.log', 'a', 0o600);
     Bun.spawn([process.execPath, import.meta.path, 'supervise'], { detached: true, stdio: ['ignore', log, log] }).unref();
@@ -85,7 +96,14 @@ export class Machine {
   constructor(readonly scratch: string) {
     mkdirSync(join(scratch, '.ssh'), { recursive: true });
     mkdirSync(join(scratch, 'config/proof/machines'), { recursive: true });
-    this.env = { ...process.env, HOME: scratch, XDG_CONFIG_HOME: join(scratch, 'config') };
+    this.env = {
+      ...process.env,
+      HOME: scratch,
+      XDG_CONFIG_HOME: join(scratch, 'config'),
+      XDG_STATE_HOME: join(scratch, 'state'),
+      PROOF_STORE: undefined,
+      PROOF_STATE_DIR: undefined,
+    };
   }
   /** Downloads packages once per recipe and machine, so it runs outside a test's deadline. */
   static async prepare() {
@@ -216,20 +234,20 @@ export class Machine {
       content,
     );
   }
-  settings(workers: unknown, store = 'store.invalid:5432') {
+  settings(workers: unknown, store = 'store.invalid:5432', machine = 'test', ssh = 'machine') {
     writeFileSync(
-      join(this.scratch, 'config/proof/machines/test.yaml'),
-      JSON.stringify({ ssh: 'machine', store, workers }),
+      join(this.scratch, 'config/proof/machines', `${machine}.yaml`),
+      JSON.stringify({ ssh, store, workers }),
     );
   }
-  async run(args: string[] = []) {
+  async run(args: string[] = [], verb = 'add', machine = 'test') {
     const child = Bun.spawn(
       [
         process.execPath,
         '--no-env-file',
         new URL('../../scripts/linux-host', import.meta.url).pathname,
-        'add',
-        'test',
+        verb,
+        machine,
         ...args,
       ],
       {

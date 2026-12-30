@@ -20,9 +20,11 @@ export type MachineWorker = {
 };
 export type Settings = { ssh: string; store: string; workers: MachineWorker[] };
 export const stable = '/home/proof/proof-host';
+export const storeEndpoint = (store: string) => (store === 'tunnel' ? '127.0.0.1:15432' : store);
 export function name(value: string) {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value))
     throw new Error('expected lowercase letters, digits and hyphens');
+  if (value.length > 57) throw new Error('machine name must fit a 63-byte proof_<name> store role');
   return value;
 }
 function mapping(value: unknown): Record<string, unknown> {
@@ -138,7 +140,7 @@ async function command() {
         console.error(result.stderr.toString());
         ready &&=
           result.exitCode === 0 &&
-          out.includes(`://${config.store}`) &&
+          out.includes(`://${storeEndpoint(config.store)}`) &&
           out.includes('Reachability: reachable') &&
           out
             .split('\n')
@@ -200,11 +202,12 @@ export function settings(source: string): Settings {
     throw new Error('invalid ssh address or alias');
   if (
     typeof root.store !== 'string' ||
-    !/^[a-zA-Z0-9.-]+:[0-9]+$/.test(root.store) ||
-    Number(root.store.split(':')[1]) < 1 ||
-    Number(root.store.split(':')[1]) > 65535
+    (root.store !== 'tunnel' &&
+      (!/^[a-zA-Z0-9.-]+:[0-9]+$/.test(root.store) ||
+        Number(root.store.split(':')[1]) < 1 ||
+        Number(root.store.split(':')[1]) > 65535))
   )
-    throw new Error('store must be host:port');
+    throw new Error('store must be tunnel or host:port');
   const entries = Object.entries(mapping(root.workers)).map(([key, value]) => {
     try {
       return machineWorker(key, value);
