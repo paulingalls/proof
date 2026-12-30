@@ -1948,7 +1948,9 @@ Omit `--fresh` for an ordinary worker and `--tools` when the project needs no to
 line; an unset variable fails. `--env EMPTY=` supplies an empty string. These values are saved
 in `host.yaml` (mode 600) and used for tools, setup and the worker. On Ubuntu 24.04,
 [linux-host](machines.md) supplies keys and system packages. Otherwise supply them yourself;
-git uses your existing git and ssh settings. Supply store connectivity yourself, including any tunnel.
+git uses your existing git and ssh settings. `linux-host` also supplies the store login and optional
+tunnel; for a by-hand `host add`, supply store connectivity yourself. To finish jobs and revoke a
+machine's access, use `scripts/linux-host remove <name> [--gone]`; see [machine removal](machines.md#removing-a-machine).
 
 `host add` clones, runs the named tools script in the clone, runs the project's declared
 `worker.setup` from `proof.yaml`, checks for installed proof, updates the store's project list,

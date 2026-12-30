@@ -335,6 +335,10 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     `host all all samenet scram-sha-256`. Tailscale and the loopback publish enforce tailnet membership
     (Docker Desktop hides client addresses); Postgres always enforces the password.
   - **Connection string:** from the environment or user config, never in the repo.
+  - **Amendment, lead proof-mini, 2026-12-30:** a worker machine outside the tailnet may reach
+    the store through an SSH reverse tunnel that `scripts/linux-host` sets up (Paul agreed to
+    that sprint the same day). Postgres is still published only on `127.0.0.1`, and still
+    checks a password: one restricted login per machine.
   - **Moving hosts** is `pg_dump`/restore, or starting empty: it's a cache, so loss costs time, never
     correctness.
 - **R13. Metadata only:** task, key, outcome, host, commit, seconds, timestamps,

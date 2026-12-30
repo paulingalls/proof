@@ -1318,7 +1318,10 @@ bin starts with `env -S`, which BusyBox (Alpine) lacks.
 over root SSH from `~/.config/proof/machines/<name>.yaml` (or `$XDG_CONFIG_HOME/proof/machines/`).
 It installs system tools, the tested Bun, repository deploy keys and a boot-enabled `proof-host`
 service, then uses `host add` for new workers. Matching existing workers are left alone.
-The machine must already have its store login and reach the store directly. See
+With the owner's URL in `~/.config/proof/store-owner`, it creates a restricted store login
+for the machine. `store: tunnel` installs a separate reverse SSH tunnel on a Mac whose store
+listens on loopback. `scripts/linux-host remove <name> [--gone]` finishes running jobs and
+revokes the machine's access; it leaves the machine and its clones. See
 [machine setup](docs/machines.md) for the settings, prerequisites and installed-package path.
 
 ### Keeping a host's workers running
@@ -1335,7 +1338,8 @@ Omit `--fresh` for an ordinary worker and `--tools` when the project needs no to
 line; an unset variable fails. `--env EMPTY=` supplies an empty string. These values are saved
 in `host.yaml` (mode 600) and used for tools, setup and the worker. On Ubuntu 24.04,
 [linux-host](docs/machines.md) supplies keys and system packages. Otherwise supply them yourself;
-git uses your existing git and ssh settings. Supply store connectivity yourself, including any tunnel.
+git uses your existing git and ssh settings. `linux-host` also supplies the store login and optional
+tunnel; for a by-hand `host add`, supply store connectivity yourself.
 
 `host add` clones, runs the named tools script in the clone, runs the project's declared
 `worker.setup` from `proof.yaml`, checks for installed proof, updates the store's project list,

@@ -21,7 +21,10 @@ const proof = '/home/proof/proof-host';
 const hostfile = '/home/proof/.config/proof/host.yaml';
 const events = '/run/fixture-service.events';
 let publicKey = '';
-beforeAll(() => Machine.prepare(), 180_000);
+beforeAll(async () => {
+  await Machine.prepare();
+  await fixture.start();
+}, 180_000);
 afterAll(() => fixture.close());
 const read = (path: string) => machine.exec(['cat', path]);
 const asproof = (args: string[]) => machine.exec(['runuser', '-u', 'proof', '--', ...args]);
@@ -61,6 +64,7 @@ async function until(check: () => boolean) {
 test('an unreachable machine fails at connect before provisioning', async () => {
   const offline = new Machine(mkdtempSync(join(tmpdir(), 'linux-host-')));
   offline.settings({});
+  writeFileSync(join(offline.scratch, 'config/proof/store-owner'), fixture.pg.url);
   writeFileSync(
     join(offline.scratch, '.ssh/config'),
     'Host machine\n  HostName 127.0.0.1\n  Port 1\n',
@@ -82,16 +86,16 @@ test.each(['https', 'ssh'])('%s credentials are rejected before SSH', async (sch
   expect(result.out + result.err).not.toContain('url-marker');
 });
 
-test('unsupported OS and absent or mismatched login refuse before provisioning', async () => {
+test('unsupported OS and mismatched login refuse before provisioning', async () => {
   const other = new Machine(mkdtempSync(join(tmpdir(), 'linux-host-')));
   try {
     await other.start();
     other.settings({});
+    writeFileSync(join(other.scratch, 'config/proof/store-owner'), fixture.pg.url);
     const original = other.exec(['cat', '/etc/os-release']);
     other.put('/etc/os-release', 'ID=debian\nVERSION_ID=12\n');
     expect((await other.run()).err).toContain('os: machine must be Ubuntu 24.04');
     other.put('/etc/os-release', original);
-    expect((await other.run()).err).toContain('/home/proof/.config/proof/store');
     other.put(
       '/home/proof/.config/proof/store',
       'postgres://user:synthetic-login-marker@wrong:5432/database\n',
@@ -106,7 +110,6 @@ test('unsupported OS and absent or mismatched login refuse before provisioning',
 });
 
 test('an SSH repository stops with its machine-made public key and resumes with that identity', async () => {
-  await fixture.start();
   configure();
   const denied = await machine.run();
   expect(denied.code).not.toBe(0);
@@ -143,6 +146,7 @@ test('failed tools have scoped sudo, protect output and argv, and publish no wor
     ]) {
       expect(argv).not.toContain(secret);
       expect(argv).not.toContain('synthetic-login-marker');
+      expect(argv).not.toContain(new URL(read('/home/proof/.config/proof/store')).password);
       expect(argv).not.toContain('BEGIN OPENSSH PRIVATE KEY');
     }
   } finally {
@@ -293,4 +297,28 @@ test('an explicit proof ref installs that commit and omitting it returns to the 
   expect(asproof(['git', '-C', proof, 'rev-parse', 'HEAD'])).toBe(candidate);
   green(await machine.run());
   expect(asproof(['git', '-C', proof, 'rev-parse', 'HEAD'])).toBe(fixture.head);
+});
+
+test('remove deletes GitHub keys by exact title across pages, keeps unrelated keys, and repeats', async () => {
+  configure({ ...workers, third: { repo: 'git@github.com:fixture/second.git' } });
+  const keys = join(machine.scratch, 'gh-keys');
+  writeFileSync(
+    keys,
+    JSON.stringify({
+      'repos/fixture/second/keys': [
+        { id: 9, title: 'proof another-machine', key: 'unrelated' },
+        { id: 7, title: 'proof test', key: 'owned' },
+        { id: 4, title: 'proof test', key: 'also owned' },
+      ],
+    }),
+  );
+  const removed = await machine.run([], 'remove');
+  green(removed);
+  expect(removed.out).toContain('github: checked fixture/second');
+  expect(JSON.parse(readFileSync(keys, 'utf8'))['repos/fixture/second/keys']).toEqual([
+    { id: 9, title: 'proof another-machine', key: 'unrelated' },
+  ]);
+  const repeated = await machine.run([], 'remove');
+  green(repeated);
+  expect(repeated.out).toContain('nothing to do');
 });

@@ -11,25 +11,30 @@ bun --no-env-file node_modules/@pi-innovations/proof/scripts/linux-host add test
 
 The script finds its shell payload beside itself, regardless of your current directory. The git
 dependency path above was checked with a pushed candidate commit; invoking it without arguments
-prints `usage: scripts/linux-host add <name> [--proof-ref <ref>]` and exits nonzero.
+prints the add/remove usage and exits nonzero.
 
 ## Before running it
 
-Use an existing SSH address or alias with trusted host keys and noninteractive root key access.
+Use an existing SSH address or alias with noninteractive root key access.
 The script uses your SSH configuration, disables agent forwarding and password prompts, and
-retains host-key verification. It does not create a cloud machine or buy any resources.
+accepts and saves the host key on first contact. Later contacts refuse a changed key. The pin
+is `$XDG_STATE_HOME/proof/machines/<name>/known_hosts`, falling back to
+`~/.local/state/proof/machines/<name>/known_hosts`. Verify a changed key through a trusted channel
+before replacing that file. Authentication failures are reported separately from unreachable
+machines. The command does not create a cloud machine or buy any resources.
 
 Have the store owner apply the schema first, following [the two-role setup](store.md#two-roles-an-owner-and-everyday-logins).
-Put the machine's login URL on the first line of `/home/proof/.config/proof/store`, mode 600,
-through your existing secret-provisioning process. The directory may exist before the `proof`
-account does. Preserve any project list after that first line. Use an everyday login that cannot
-change the store's tables, rather than its owner login.
+Put the owner's URL in the invoking machine's `~/.config/proof/store-owner` (or under
+`$XDG_CONFIG_HOME`), mode 0600. Every add needs it, including a repeat. The store must already
+have `proof_client` with the guide's grants; this script never changes tables or applies schema.
+It creates `proof_<name>` with a random password and grants only `proof_client`. The URL goes
+over SSH stdin into `/home/proof/.config/proof/store`, owned by proof, mode 0600. An existing
+project-list suffix is preserved. The login uses the owner's database and the settings' endpoint.
 
-The machine must reach the store directly. This command does not install a store login or a
-tunnel. The settings take the store endpoint only; the login URL never belongs in settings or
-command arguments. Before changing anything remotely, the script checks Ubuntu 24.04 and that
-the preplaced login's endpoint matches the settings. An unreachable machine, unsupported OS,
-missing login or mismatched endpoint fails at that preflight step.
+An existing machine store file must already name `proof_<name>` at that endpoint; any other
+login is refused, without migration. Before remote provisioning, add checks the owner connection,
+`proof_client`, tunnel eligibility, Ubuntu 24.04 and the existing store identity. The first-contact
+host-key pin may be saved during preflight. Passwords never belong in settings or command arguments.
 
 ## Settings
 
@@ -51,10 +56,19 @@ workers:
 ```
 
 `ssh` names the root SSH address or alias. Machine and worker names use lowercase letters,
-digits and single hyphens between segments. Unknown fields fail. Workers accept `repo`, optional
+digits and single hyphens between segments, at most 57 characters. Unknown fields fail. Workers accept `repo`, optional
 `tools`, `fresh` (default false) and string-valued `env`. There is no `path` or `tunnel` field.
+`store` accepts `host:port` for a directly reachable store, or the value `tunnel`.
 Clone paths are `/home/proof/workers/<worker>`; the supervisor's separate proof checkout is
 `/home/proof/proof-host`.
+
+`store: tunnel` requires this command to run on a Mac with the owner's store reachable at
+`127.0.0.1`. Otherwise use `store: host:port`. It installs
+`~/Library/LaunchAgents/dev.proof.tunnel.<name>.plist`, with a separate SSH identity in the machine's
+state directory. The service forwards the machine's `127.0.0.1:15432` to the owner's loopback
+Postgres port, with password authentication unchanged. The key permits that reverse listener,
+refuses shell commands, and cannot forward an SSH agent. The handwritten `dev.proof.tunnel`
+service is left alone. Multiple named machines use separate services, keys and host-key pins.
 
 The project must supply installed proof through its normal `worker.setup`, as described under
 [host add](commands.md#keeping-a-hosts-workers-running). Proof's own checkout runs its source CLI.
@@ -114,6 +128,14 @@ unchanged. A conflicting `fresh` or `env` is refused by `host add`. So is a chan
 `repo`. A change to `tools` for a matching entry is not applied. Removing a worker from settings does not remove
 its existing host entry. Repairing a missing existing clone is also outside this command.
 
+While creating a login, the invoking machine keeps a recoverable URL in
+`$XDG_STATE_HOME/proof/machines/<name>/login` (the same fallback as the pin), mode 0600 in a
+0700 directory. An interruption after role creation reuses that credential on retry; it never
+rotates a working login's password. The recovery file is deleted after installation is confirmed.
+If the role exists but neither machine nor recovery file has its password, add refuses and names
+remove. Keep this state directory until add completes. With no host file yet, an empty worker
+mapping provisions the machine without starting a host service.
+
 Adding workers or moving the supervisor checkout drains an active host so its service can start
 it again with the new configuration. An unchanged rerun leaves its processes running, and
 starts any of these workers that was stopped or waiting to restart after a failure. The
@@ -126,11 +148,40 @@ runuser -u proof -- /usr/local/bin/bun --no-env-file /home/proof/proof-host/src/
 
 Drain waits for current work. The service starts a new host after it exits.
 
+## Removing a machine
+
+Run removal before deleting its workers or repositories from the settings:
+
+```sh
+bun --no-env-file scripts/linux-host remove test
+# Only when the machine has been lost; this never contacts it:
+bun --no-env-file scripts/linux-host remove test --gone
+```
+
+Normal removal first uses `host --stop` to finish running jobs and prevent worker restarts while
+the host stays up. It then disables and stops `proof-host`, deletes the machine's store file
+and the tunnel's authorized-key line, removes GitHub deploy keys titled exactly `proof <name>`
+in each configured SSH GitHub repository, removes the generated tunnel service and local key,
+and drops the machine's store login. It needs the invoking machine's store-owner and gh access.
+Keys on other Git hosts must be revoked by hand.
+
+The machine, proof user, clones, proof checkout, machine-side deploy keys and local settings remain.
+Normal removal retains the host-key pin. Repeating removal succeeds and says there is nothing to
+do when its resources are absent. A failed step stops the sequence; repeat it after fixing the
+reported cause. An unreachable machine changes no access and names `--gone`. Changed host keys
+and authentication failures have their own diagnostics and never suggest `--gone`.
+
+`--gone` cleans GitHub keys, the generated tunnel, the store login and all local machine state,
+including the pin and any pending credential. It cannot stop jobs or clean files on the machine.
+
 ## Evidence boundary
 
 The acceptance suite runs real SSH, git, host add, doctor and workers in Ubuntu 24.04 containers,
 including retries, independent deploy identities, scoped sudo, secret-safe transport, unchanged
 workers, additions, drain/restart and ref selection. Its service manager executes the generated
-unit's own commands. Service management, firewall and sysctl operations have fixture stand-ins.
+unit's own commands. Store grants come from the SQL block in the store guide. Tunnel tests use
+a recording launchctl stand-in that executes the plist's real SSH command; they check doctor
+through two tunnels, shell refusal, independent cleanup, interrupted login creation and jobs
+finishing during removal. Service management, firewall and sysctl operations have fixture stand-ins.
 Real systemd, Docker execution, inbound firewall policy, IPv6 on newly created links and reboot
 are verified on the sprint's droplet at close, separately from this card's container acceptance.

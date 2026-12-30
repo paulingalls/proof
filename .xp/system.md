@@ -20,7 +20,8 @@ stats|lint|doctor`, `plan --json`). Acceptance spawns the CLI as a
 subprocess against a synthetic git repo built in a temp directory and asserts on
 exit code, stdout and stderr. Store-backed acceptance uses `test/support/postgres.ts`,
 which starts and removes its own labelled container; those tests are `*.slow.test.ts`.
-Machine setup: `scripts/linux-host add <name> [--proof-ref <ref>]`. Its subprocess acceptance
+Machine setup: `scripts/linux-host add <name> [--proof-ref <ref>]` and
+`scripts/linux-host remove <name> [--gone]`. Its subprocess acceptance
 drives root SSH against a labelled Ubuntu 24.04 container, using the installed host CLI.
 
 **Distribution**: consumers depend on
