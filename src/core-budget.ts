@@ -84,6 +84,7 @@ export class CoreBudget {
         this.db.exec(`CREATE TABLE IF NOT EXISTS claims (
           run TEXT NOT NULL, task TEXT NOT NULL, owner INTEGER NOT NULL,
           pgid INTEGER, price REAL NOT NULL, memory REAL NOT NULL DEFAULT 0,
+          claimed_at INTEGER NOT NULL DEFAULT 0,
           PRIMARY KEY (run, task)
         );
         CREATE TABLE IF NOT EXISTS waiters (
@@ -96,18 +97,6 @@ export class CoreBudget {
         );
         CREATE TABLE IF NOT EXISTS solos (run TEXT PRIMARY KEY, owner INTEGER NOT NULL)`),
       );
-      this.write('adding claim columns', () => {
-        for (const [name, type] of [
-          ['memory', 'REAL'],
-          ['claimed_at', 'INTEGER'],
-        ] as const) {
-          const known = this.db
-            .query("SELECT 1 FROM pragma_table_info('claims') WHERE name = ?")
-            .get(name);
-          if (!known)
-            this.db.exec(`ALTER TABLE claims ADD COLUMN ${name} ${type} NOT NULL DEFAULT 0`);
-        }
-      });
     } catch (error) {
       this.db.close();
       throw error;
