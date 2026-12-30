@@ -140,7 +140,7 @@ test('recorded env values never reach store bytes or CLI output', () => {
 
 test('nonempty env uses the pinned no-env version-4 key', () => {
   const { repo, state } = fixture(['file:NAME']);
-  expect(success(repo.cli(record, { ...state, MODE: 'a' }))).toContain('proof published');
+  expect(success(repo.cli(record, { ...state, 'file:NAME': 'a' }))).toContain('proof published');
   const db = new Database(join(state.PROOF_STATE_DIR, 'proof.db'));
   try {
     const releasedHash = '8a638ff8a65e59fb52ec72596e701aa262def4383b69816aab9e11003aa985f9';

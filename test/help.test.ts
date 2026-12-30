@@ -160,7 +160,7 @@ for (const cwd of [repo.path, outside]) {
     expect(canonical.out).toBe(repo.cli([]).out);
     expect(canonical.out).not.toContain('PROOF_MAX_LOAD');
     for (const name of Object.keys(usages))
-      expect(canonical.out.match(new RegExp(`^  ${name} +.+$`, 'gm'))).toHaveLength(1);
+      expect(canonical.out.match(new RegExp(`^  ${name} +\\S.+$`, 'gm'))).toHaveLength(1);
     for (const [section, fields] of Object.entries(declared)) {
       const body = canonical.out.split(`${section}:\n`)[1]?.split('\n\n')[0] ?? '';
       for (const field of fields) expect(body).toMatch(new RegExp(`\\b${field}:`));

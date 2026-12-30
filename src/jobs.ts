@@ -64,8 +64,6 @@ export type Worker = {
 type StoredJob = Omit<Job, 'kind' | 'target'>;
 type StoredWorker = Omit<Worker, 'kind'>;
 
-/** The first release whose workers ask for a job sent to one platform; older ones never list it. */
-
 function encode(value: string, kind: JobKind, target?: string) {
   if (target) return `on:${target}:${value}`;
   return kind === 'fresh' ? `fresh:${value}` : value;
