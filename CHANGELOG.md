@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.80.7
+
+- Internal cleanup, 30 `src` lines fewer. A core budget ledger made by a proof older than 0.78 is no
+  longer upgraded: the run fails by file, and deleting `core-budget.db` while no run is active fixes it.
+
 ## 0.80.6
 
 - A task whose provider is still stopping waits without holding cores, a job slot or a lane slot, and

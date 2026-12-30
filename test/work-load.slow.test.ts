@@ -89,11 +89,6 @@ test('young claims cover a four-process burst before CPU measurement catches up'
   for (const id of ids)
     await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
       VALUES ('work', ${id}, 'history', 'green', 1, 3, 'host', 'old', 0, ${new Date().toISOString()})`;
-  // A previous binary's ledger, without the time column.
-  const db = new Database(join(f.env.PROOF_STATE_DIR, 'core-budget.db'));
-  db.exec(`CREATE TABLE claims (run TEXT NOT NULL, task TEXT NOT NULL, owner INTEGER NOT NULL,
-    pgid INTEGER, price REAL NOT NULL, memory REAL NOT NULL DEFAULT 0, PRIMARY KEY (run, task))`);
-  db.close();
   // 9.6 cores busy: at exactly 16 of 16, rounding refuses a run now and then.
   host.set(0, 0, 0.4);
   const runs = ids.map((id) => launch(f.poster, ['run', '--tasks', id], { ...f.env, ...host.env }));

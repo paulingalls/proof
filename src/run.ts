@@ -105,6 +105,14 @@ export async function executeRun({
     if (!budget) throw new Error('core budget is not open');
     budget.bind(id, pid);
   });
+  const interruptedCode = () =>
+    processes.interrupted === 'SIGINT'
+      ? 130
+      : processes.interrupted === 'SIGHUP'
+        ? 129
+        : processes.interrupted
+          ? 143
+          : undefined;
   const pool = new BlobPool();
   const providers = new Providers(
     async (command, stopping, name, limit, environment) => {
@@ -254,15 +262,10 @@ export async function executeRun({
       const results = await offering.wait();
       for (const result of results.values()) counts[result.outcome]++;
       console.log(`summary: ${tally()}`);
-      return processes.interrupted === 'SIGINT'
-        ? 130
-        : processes.interrupted === 'SIGHUP'
-          ? 129
-          : processes.interrupted
-            ? 143
-            : [...results.values()].some((result) => result.outcome !== 'green')
-              ? 1
-              : 0;
+      return (
+        interruptedCode() ??
+        ([...results.values()].some((result) => result.outcome !== 'green') ? 1 : 0)
+      );
     }
     if (!budget) throw new Error('core budget is not open');
     const today = localDay(new Date());
@@ -321,12 +324,14 @@ export async function executeRun({
         settle,
       );
     }
-    async function complete(id: string, result: TaskResult) {
-      if (result.gaps?.length) gaps.set(id, result.gaps);
-      counts[result.outcome]++;
-      if (result.outcome !== 'incomplete') done++;
-      if (result.notRecorded) notRecorded++;
-      if (!result.quiet) console.log(`progress: ${done}/${total} done; ${tally()}; task ${id}`);
+    async function complete(id: string, result?: TaskResult) {
+      if (result) {
+        if (result.gaps?.length) gaps.set(id, result.gaps);
+        counts[result.outcome]++;
+        if (result.outcome !== 'incomplete') done++;
+        if (result.notRecorded) notRecorded++;
+        if (!result.quiet) console.log(`progress: ${done}/${total} done; ${tally()}; task ${id}`);
+      }
       unfinished.delete(id);
       runningNeeds.delete(id);
       await stopProviders();
@@ -386,12 +391,8 @@ export async function executeRun({
         if (result) {
           await completed?.(id, result);
           await offering?.completed(id, result);
-          await complete(id, result);
-        } else {
-          unfinished.delete(id);
-          runningNeeds.delete(id);
-          await stopProviders();
         }
+        await complete(id, result);
       } catch (error) {
         processes.abort(error);
       }
@@ -453,17 +454,7 @@ export async function executeRun({
           .map((id) => `declaration gap ${id}: ${gaps.get(id)?.join(', ')}`),
       ].join('\n'),
     );
-    return processes.interrupted
-      ? processes.interrupted === 'SIGHUP'
-        ? 129
-        : processes.interrupted === 'SIGINT'
-          ? 130
-          : 143
-      : logFailed
-        ? 2
-        : failed
-          ? 1
-          : 0;
+    return interruptedCode() ?? (logFailed ? 2 : failed ? 1 : 0);
   } catch (error) {
     processes.abort(error);
     try {
