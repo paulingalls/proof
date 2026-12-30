@@ -1946,8 +1946,9 @@ proof host add new "$REPO_URL" "$CLONE_PATH" --tools scripts/worker-tools --fres
 Omit `--fresh` for an ordinary worker and `--tools` when the project needs no tools script.
 `--env TOKEN` takes TOKEN from the command's environment, keeping its value out of the command
 line; an unset variable fails. `--env EMPTY=` supplies an empty string. These values are saved
-in `host.yaml` (mode 600) and used for tools, setup and the worker. Supply keys, tunnels and
-system packages yourself; git uses your existing git and ssh settings.
+in `host.yaml` (mode 600) and used for tools, setup and the worker. On Ubuntu 24.04,
+[linux-host](machines.md) supplies keys and system packages. Otherwise supply them yourself;
+git uses your existing git and ssh settings. Supply store connectivity yourself, including any tunnel.
 
 `host add` clones, runs the named tools script in the clone, runs the project's declared
 `worker.setup` from `proof.yaml`, checks for installed proof, updates the store's project list,

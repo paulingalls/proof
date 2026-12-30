@@ -3,7 +3,7 @@
 # shared store for every project. Here it gets an empty store, ledgers and temp folder of its own.
 # Not isolated: Docker, and the processes a mutant may signal. Its tasks are invisible to the
 # host's core ledger, so run one task at a time.
-dir=$(mktemp -d)
+dir=$(mktemp -d "${TMPDIR:-/tmp}/proof-mutant.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 143' TERM INT HUP
 mkdir "$dir/tmp"
