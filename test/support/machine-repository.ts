@@ -43,7 +43,7 @@ export class MachineRepository {
       }),
       input: 'one',
       'scripts/tools':
-        '#!/bin/sh\nset -eu\nid -u > /home/proof/tools-uid\nsudo -n sh -c "id -u > /var/lib/proof-tools-root"\necho tools >> /home/proof/tools-count\ntouch /home/proof/tools-started\nwhile [ -f /home/proof/tools-pause ]; do sleep 0.1; done\nif [ -f /home/proof/dirty-workers ]; then touch untracked-blocker; fi\nif [ -f /home/proof/tools-fail ]; then printf "%s\\n" "$TOKEN"; exit 17; fi\n',
+        '#!/bin/sh\nset -eu\nid -u > /home/proof/tools-uid\numask > /home/proof/tools-umask\nsudo -n sh -c "id -u > /var/lib/proof-tools-root"\necho tools >> /home/proof/tools-count\ntouch /home/proof/tools-started\nwhile [ -f /home/proof/tools-pause ]; do sleep 0.1; done\nif [ -f /home/proof/dirty-workers ]; then touch untracked-blocker; fi\nif [ -f /home/proof/tools-fail ]; then printf "%s\\n" "$TOKEN"; exit 17; fi\n',
     });
     chmodSync(join(source.path, 'scripts/tools'), 0o755);
     source.git('add', 'scripts/tools');

@@ -254,6 +254,9 @@ test('retry provisions live workers; real systemd, Docker/firewall and reboot ne
   expect(machine.exec(['sh', '-c', 'cat /home/proof/.ssh/proof-*.pub'])).toBe(publicKey);
   expect(asproof(['id', '-Gn']).split(' ')).toContain('docker');
   expect(asproof(['readlink', '-f', '/usr/local/bin/bunx'])).toBe('/usr/local/bin/bun');
+  for (const file of [`${proof}/package.json`, '/home/proof/workers/ordinary/input'])
+    expect(machine.exec(['stat', '-c', '%a', file])).toBe('644');
+  expect(read('/home/proof/tools-umask')).toBe('0022');
   for (const name of ['ordinary', 'fresh']) {
     const doctor = asproof([
       'sh',
