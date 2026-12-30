@@ -54,45 +54,111 @@ test('unreadable own environment aborts after task without green', async () => {
 });
 
 test('proc exit races, protected environments and command delimiters allow execution', async () => {
-  const f = fixture({ a: task(`echo yes > scratch/started; ${wait('sampled')}`) });
+  const f = fixture({ a: task(`echo $$ > scratch/leader; ${wait('sampled')}`) });
+  const root = JSON.stringify(`${f.repo.path}/scratch/`);
   const { child, output } = preloaded(
     f,
     `
     import { mock } from 'bun:test';
     const real = { ...(await import('node:fs')) };
+    const root = ${root};
+    real.writeFileSync(root + 'own', String(process.pid));
+    const gone = () => { throw Object.assign(new Error('exited'), { code: 'ENOENT' }); };
     mock.module('node:fs', () => ({ ...real,
       readdirSync(path, ...args) {
         const entries = real.readdirSync(path, ...args);
-        return path === '/proc' ? [...entries, '2147483644', '2147483645', '2147483646', '2147483647'] : entries;
+        return path === '/proc' ? [...entries, ...Array.from({length: 11}, (_, i) => String(2147483637 + i))] : entries;
       },
       readFileSync(path, ...args) {
-        if (path === '/proc/2147483644/stat') return '2147483644 (exiting) X 0 -1';
-        if (path === '/proc/2147483645/stat') return '2147483645 (zombie) Z 0 -1';
-        if (/^\\/proc\\/214748364[45]\\/status$/.test(path))
-          throw new Error('exiting process reached memory accounting');
-        if (/^\\/proc\\/\\d+\\/status$/.test(path))
-          real.writeFileSync(${JSON.stringify(`${f.repo.path}/scratch/sampled`)}, 'yes');
-        if (path === '/proc/2147483646/environ')
-          throw Object.assign(new Error('protected'), { code: 'EACCES' });
-        if (path.startsWith('/proc/2147483647/'))
-          throw Object.assign(new Error('exited'), { code: 'ENOENT' });
-        if (path === '/proc/2147483646/stat') return '2147483646 (kernel) Z 0 1';
-        if (path === '/proc/2147483646/status') return 'Name: kernel\\n';
+        const match = /^\\/proc\\/(\\d+)\\/(.*)$/.exec(path);
+        const pid = Number(match?.[1]), file = match?.[2];
+        if (file === 'smaps_rollup') real.appendFileSync(root + 'reads', pid + '\\n');
+        if (pid >= 2147483637) {
+          if (file === 'environ') {
+            if (pid === 2147483646) throw Object.assign(new Error('protected'), { code: 'EACCES' });
+            return gone();
+          }
+          if (!real.existsSync(root + 'leader') || pid === 2147483647) return gone();
+          const leader = Number(real.readFileSync(root + 'leader', 'utf8'));
+          if (file === 'stat') return pid + ' (a command ) with ( spaces) ' +
+            (pid === 2147483642 || pid === 2147483645 || pid === 2147483646 ? 'Z' : 'S') +
+            ' ' + (pid === 2147483643 ? 0 : leader) + ' ' +
+            (pid === 2147483644 || pid === 2147483645 ? -1 : pid === 2147483643 ? 1 : leader);
+          if (pid === 2147483641) return gone();
+          if (pid >= 2147483642) throw new Error('unselected process reached memory accounting: ' + path);
+          const n = pid - 2147483637;
+          if (file === 'smaps_rollup') {
+            if (n < 2) throw Object.assign(new Error('rollup unavailable'), {code: n ? 'ENOENT' : 'EACCES'});
+            if (n === 2) return 'Pss: invalid kB\\nSwapPss: 0 kB\\n';
+            real.writeFileSync(root + 'sampled', 'yes');
+            return 'Pss: 1048576 kB\\nSwapPss: 262144 kB\\n';
+          }
+          if (file === 'status') {
+            if (n === 3) real.writeFileSync(root + 'sampled', 'yes');
+            return 'VmRSS: ' + (n === 3 ? 4194304 : 131072 * 2 ** n) + ' kB\\nVmSwap: ' + (32768 * 2 ** n) + ' kB\\n';
+          }
+        }
         const value = real.readFileSync(path, ...args);
-        if (/^\\/proc\\/\\d+\\/stat$/.test(path))
-          return value.replace(/\\(.*\\)/, '(a command ) with ( spaces)');
-        return value;
+        return file === 'stat' ? value.replace(/\\(.*\\)/, '(a command ) with ( spaces)') : value;
       },
     }));
   `,
   );
-  const code = await child.exited;
-  const [out, err] = await output;
-  expect(code, err + out).toBe(0);
-  expect(err).toBe('');
-  expect(f.has('started')).toBe(true);
-  expect(out).toContain('green a; proof published; peak');
-  expect(f.rows()).toMatchObject([{ outcome: 'green' }]);
+  try {
+    await until(() => child.exitCode !== null);
+    const [out, err] = await output;
+    expect(await child.exited, err + out).toBe(0);
+    expect(err).toBe('');
+    expect(out).toContain('green a; proof published; peak');
+    const results = f.rows() as unknown as { outcome: string; peak_gb: number }[];
+    expect(results).toMatchObject([{ outcome: 'green' }]);
+    const peak = Number(results[0]?.peak_gb) * 1024;
+    expect(peak, JSON.stringify({ results, out, err })).toBeGreaterThanOrEqual(2400);
+    expect(peak, JSON.stringify({ results, out, err })).toBeLessThan(2480);
+    const reads = f.has('reads') ? f.read('reads').trim().split('\n').map(Number) : [];
+    expect(reads).toContain(2147483640);
+    for (const pid of [
+      2147483642,
+      2147483643,
+      2147483644,
+      2147483645,
+      2147483646,
+      Number(f.read('own')),
+    ])
+      expect(reads).not.toContain(pid);
+  } finally {
+    f.mark('sampled');
+    await stop(child);
+  }
+});
+
+test('unreadable own status aborts sampling and drains without green', async () => {
+  const f = fixture({ a: task(`echo $$ > scratch/leader; ${wait('release')}`) });
+  const { child, output } = preloaded(
+    f,
+    `
+    import { mock } from 'bun:test';
+    const real = { ...(await import('node:fs')) };
+    mock.module('node:fs', () => ({ ...real, readFileSync(path, ...args) {
+      if (path === '/proc/' + process.pid + '/status')
+        throw Object.assign(new Error('own status denied'), { code: 'EACCES' });
+      return real.readFileSync(path, ...args);
+    } }));
+  `,
+  );
+  try {
+    await until(() => child.exitCode !== null);
+    const [out, err] = await output;
+    expect(await child.exited, err + out).toBe(2);
+    expect(err).toContain('task-memory sampler: native process table');
+    expect(err).toContain('own status denied');
+    expect(out).not.toContain('green a;');
+    expect(f.rows('proofs')).toHaveLength(0);
+    expect(alive(Number(f.read('leader')))).toBe(false);
+  } finally {
+    f.mark('release');
+    await stop(child);
+  }
 });
 
 test('malformed process stat aborts with its cause in the incomplete line and kept log', async () => {
