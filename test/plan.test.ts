@@ -168,16 +168,29 @@ test('records publish only when their selected inputs are clean', () => {
 
 test('JSON emits the same decisions as plain plan with exactly the public fields', () => {
   const repo = fixture();
+  const doc = JSON.parse(repo.git('show', 'HEAD:proof.yaml'));
+  doc.tasks.lint.platforms = ['linux', 'darwin'];
+  repo.commit({ 'proof.yaml': JSON.stringify(doc) });
   const env = state();
+  const unproven = JSON.parse(repo.cli(['plan', '--json'], env).out);
+  expect(unproven[0].state).toBe('RUN');
+  expect(unproven[0].platforms).toEqual(['linux', 'darwin']);
+  expect(unproven[1]).not.toHaveProperty('platforms');
   expect(record(repo, env).code).toBe(0);
   const plain = repo.cli(['plan'], env);
   const json = repo.cli(['plan', '--json'], env);
   expect(json.code).toBe(0);
   expect(json.err).toBe('');
   const rows = JSON.parse(json.out);
+  expect(rows[0].state).toBe('PROVEN');
+  expect(rows[0].platforms).toEqual(['linux', 'darwin']);
   expect(rows.map((row: { task: string }) => row.task)).toEqual(['lint', 'docs-check']);
   for (const row of rows) {
-    expect(Object.keys(row).sort()).toEqual(['key', 'reason', 'state', 'task']);
+    expect(Object.keys(row).sort()).toEqual(
+      row.task === 'lint'
+        ? ['key', 'platforms', 'reason', 'state', 'task']
+        : ['key', 'reason', 'state', 'task'],
+    );
     expect(row.key).toMatch(/^[a-f0-9]{64}$/);
   }
   expect(
