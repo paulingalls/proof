@@ -670,8 +670,8 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     existing store project list, and appends the host entry. The running host still does not
     clone, install, fetch or follow branches. Adding prints the drain/restart instruction without
     stopping workers itself.
-  - **Amendment, lead proof-mini, 2026-12-30:** `host add --branch <name>` picks the branch a new
-    clone starts from, for a project whose default branch has no worker setup yet.
+  - **Amendment, lead proof-mini, 2026-12-30:** `host add --branch <name>` picks the branch a
+    worker is set up from, for a project whose default branch has no worker setup yet.
   - **Amendment, lead proof-mini, 2026-12-27:** `run --offer` is opt-in. It posts only
     selected keyed RUN tasks declaring `platforms` and contributes local cores through ordinary
     admission; exact originating-run claims ignore platform restrictions, worker discovery does not.

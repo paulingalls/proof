@@ -1348,7 +1348,7 @@ proof host add new "$REPO_URL" "$CLONE_PATH" --tools scripts/worker-tools --fres
 
 Omit `--fresh` for an ordinary worker and `--tools` when the project needs no tools script.
 `--branch <name>` clones that branch when the default one lacks the tools script or `worker.setup`;
-it is used only for a new clone, since jobs check out their own commits.
+it applies until the worker is added; after that, jobs check out their own commits.
 `--env TOKEN` takes TOKEN from the command's environment, keeping its value out of the command
 line; an unset variable fails. `--env EMPTY=` supplies an empty string. These values are saved
 in `host.yaml` (mode 600) and used for tools, setup and the worker. On Ubuntu 24.04,

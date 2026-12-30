@@ -186,6 +186,7 @@ test('a named branch is cloned when the default branch declares no worker', () =
   f.remote.git('commit', '-qm', 'no worker here');
   expect(f.add(['--branch', 'absent']).err).toContain('absent');
   expect(existsSync(f.path)).toBe(false);
+  expect(f.add().err).toContain('proof.yaml');
   const result = f.add(['--branch', 'develop']);
   expect(result.code, result.err).toBe(0);
   expect(existsSync(join(f.path, 'prepared'))).toBe(true);

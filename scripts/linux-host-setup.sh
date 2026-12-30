@@ -218,4 +218,6 @@ runstep readiness
 flock -u 9
 if [ -f /home/proof/.config/proof/host.yaml ]; then systemctl enable --now proof-host; fi
 settings ready
+# Expected for what only a Mac has; anything else is a tool the machine lacks.
+grep '^Dimension .*: unavailable' "$log" | sort -u >&3 || true
 printf 'step: ready\n' >&3

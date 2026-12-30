@@ -94,6 +94,14 @@ test.each(['https', 'ssh'])('%s credentials are rejected before SSH', async (sch
   expect(result.out + result.err).not.toContain('url-marker');
 });
 
+test('two workers that would share one store row are refused before SSH', async () => {
+  const offline = new Machine(mkdtempSync(join(tmpdir(), 'linux-host-')));
+  const repo = 'git@github.com:fixture/second.git';
+  offline.settings({ one: { repo }, two: { repo: `ssh://${repo.replace(':', '/')}` } });
+  const result = await offline.run();
+  expect(result.err).toContain("worker 'two': same repository and kind as 'one'");
+});
+
 test('remote key requests cannot spend GitHub authority outside configured registrations', async () => {
   const remote = new Machine(mkdtempSync(join(tmpdir(), 'linux-host-')));
   remote.settings(
@@ -300,7 +308,9 @@ test('a second repository on the same SSH host gets its own identity and alias',
   );
   expect(request.publicKey).not.toBe(publicKey);
   fixture.authorize(request.publicKey);
-  green(await machine.run());
+  const added = await machine.run();
+  green(added);
+  expect(added.out).toContain('Dimension simulator: unavailable');
   expect(read(hostfile)).toStartWith(before[0] as string);
   expect(snapshot().slice(4)).toEqual(before.slice(4));
   configure({ ...workers, ordinary: { ...workers.ordinary, repo: extra.samehost.repo } });

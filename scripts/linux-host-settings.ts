@@ -222,6 +222,14 @@ export function settings(source: string): Settings {
       throw new Error(`worker '${key}': ${(error as Error).message}`);
     }
   });
+  // The store keeps one row per project, host and kind, so one of two such workers would hide the
+  // other's absence.
+  for (const [index, entry] of entries.entries()) {
+    const twin = entries
+      .slice(0, index)
+      .find((other) => other.repo.id === entry.repo.id && other.fresh === entry.fresh);
+    if (twin) throw new Error(`worker '${entry.name}': same repository and kind as '${twin.name}'`);
+  }
   return { ssh: root.ssh, store: root.store, workers: entries };
 }
 function machineWorker(key: string, value: unknown): MachineWorker {

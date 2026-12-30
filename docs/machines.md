@@ -59,8 +59,9 @@ workers:
 `ssh` names the root SSH address or alias. Machine and worker names use lowercase letters,
 digits and single hyphens between segments, at most 57 characters. Unknown fields fail.
 Workers accept `repo`, optional
-`branch`, `tools`, `fresh` (default false) and string-valued `env`. `branch` is the one a new clone
-starts from, for a repository whose default branch lacks the tools script or `worker.setup`. There is no `path` or `tunnel` field.
+`branch`, `tools`, `fresh` (default false) and string-valued `env`. `branch` is the one a worker
+is set up from, for a repository whose default branch lacks the tools script or `worker.setup`.
+One repository can have one ordinary and one fresh worker on a machine. There is no `path` or `tunnel` field.
 `store` accepts `host:port` for a directly reachable store, or the value `tunnel`.
 Clone paths are `/home/proof/workers/<worker>`; the supervisor's separate proof checkout is
 `/home/proof/proof-host`.
@@ -177,22 +178,29 @@ The ref must contain the machine scripts. A later command without `--proof-ref` 
 supervisor checkout to this package version's tag. A foreign origin or local changes there fail
 instead of being overwritten.
 
-Repeat a failed command to continue. Failed tools reuse their clone and key. A worker whose
+The last lines list project dimensions the machine cannot answer. That is expected for what only
+a Mac has, such as a simulator; anything else is a missing tool. Repeat a failed command to continue. Failed tools reuse their clone and key. A worker whose
 existing path, `fresh` and `env` match is skipped entirely: its tools, setup, clone and entry are
 unchanged. A conflicting `fresh` or `env` is refused by `host add`. So is a changed
 `repo`. A change to `tools` or `branch` for a matching entry is not applied. Removing a worker from settings does not remove
 its existing host entry. Repairing a missing existing clone is also outside this command.
 
-When a project's tools script changes, run it again on the machine as root. Repeat the worker's
-own `fresh` and `env`, or `host add` refuses:
+When a project's tools script changes, run it again on the machine as root. Stop the worker first,
+since its jobs use the same clone, and check out the commit with the new script. Repeat the
+worker's own `fresh` and `env`, or `host add` refuses:
 
 ```sh
 clone=/home/proof/workers/ordinary
+proof="runuser -u proof -- env HOME=/home/proof"
+cli="bun --no-env-file /home/proof/proof-host/src/cli.ts"
 cd /home/proof
+$proof $cli host --stop ordinary
+$proof git -C $clone fetch origin main
+$proof git -C $clone checkout --detach FETCH_HEAD
 runuser -u proof -g proof -G docker -G proof-tools -- env HOME=/home/proof \
-  bun --no-env-file /home/proof/proof-host/src/cli.ts host add ordinary \
-  "$(runuser -u proof -- git -C $clone config remote.origin.url)" $clone \
+  $cli host add ordinary "$($proof git -C $clone config remote.origin.url)" $clone \
   --tools scripts/worker-tools --env LANG=C.UTF-8
+$proof $cli host --start ordinary
 ```
 
 While creating a login, the invoking machine keeps a recoverable URL in

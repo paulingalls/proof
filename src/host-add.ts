@@ -178,6 +178,14 @@ export async function hostAdd(args: string[]) {
     const origin = Bun.spawnSync(['git', '-C', path, 'config', '--get', 'remote.origin.url']);
     if (origin.exitCode || origin.stdout.toString().trim() !== url)
       throw new Error(`${path}: origin '${origin.stdout.toString().trim()}' differs from '${url}'`);
+    if (branch && !previous)
+      for (const step of [
+        ['fetch', '-q', 'origin', `refs/heads/${branch}`],
+        ['checkout', '-q', '--detach', 'FETCH_HEAD'],
+      ]) {
+        const git = Bun.spawnSync(['git', '-C', path, ...step]);
+        if (git.exitCode) throw new Error(`${path}: branch '${branch}': ${git.stderr}`);
+      }
   } else {
     const temporary = `${path}.proof-add`;
     rmSync(temporary, { recursive: true, force: true });
