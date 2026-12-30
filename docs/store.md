@@ -319,6 +319,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE proof IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE proof IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO proof_client;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+-- Proof never deletes from these, and only the owner records applied statements.
+REVOKE DELETE ON results, jobs, contradictions, dimension_values, log_readers, skips FROM proof_client;
+REVOKE INSERT, UPDATE, DELETE ON schema_stamps, schema_version FROM proof_client;
 ```
 
 Then one login per host, so no password is shared between machines:
@@ -341,8 +344,10 @@ scripts/apply-schema
 It runs `proof doctor` as the owner, which creates what is missing and records that version's
 statements as applied. Do this before a branch that changes the statements first opens the store,
 and at each release that changes them before the tag is announced. A version older than 0.73.1
-applies its statements on every open and is always refused; upgrade it. The row-level rights are
-not narrowed: an everyday login can still delete rows.
+applies its statements on every open and is always refused; upgrade it. The recorded mark is a
+hash of the statements as that Bun prints them, so a host on a different Bun version may be refused
+for a version already applied: run `scripts/apply-schema` once under that Bun too. An everyday
+login can still delete proofs, workers, host minutes and shared declarations, which proof prunes.
 
 ## Back up and move hosts
 
