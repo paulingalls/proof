@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -133,6 +133,7 @@ try {
     if (!/^(y|yes)$/i.test(answer.trim())) throw new Error('creation declined');
   }
   if (!droplet) {
+    rmSync(pin, { force: true });
     billed = machine;
     const created = await cloud<Droplet>([
       'droplet',
@@ -151,7 +152,6 @@ try {
     droplet = unique(created, machine);
     if (!droplet) throw new Error('create did not return the requested droplet');
     billed = String(droplet.id);
-    rmSync(pin, { force: true });
   }
   const firewall = unique(await cloud<Firewall>(['firewall', 'list']), `proof-${machine}`);
   await cloud<Firewall>([

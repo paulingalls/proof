@@ -283,7 +283,7 @@ test('a failed allocated host reports billing and deletion, then retries', async
     state.fail = failure;
     f.save(state);
     const red = await f.run();
-    if (failure !== 'create') expect(existsSync(f.pin)).toBe(false);
+    expect(existsSync(f.pin)).toBe(false);
     expect(red.code).not.toBe(0);
     expect(red.out).toContain(failure);
     expect(red.out).toContain('test');

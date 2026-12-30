@@ -107,9 +107,10 @@ port 22 from IPv4 and IPv6, with outbound TCP, UDP and ICMP allowed. Other attac
 are left alone. The example waits for SSH to answer before calling `linux-host add`, which
 owns authentication, host-key pinning and guest setup.
 
-Only successful new allocation clears this machine's old `known_hosts` pin. Reuse preserves it,
-including after an interrupted allocation: a changed-key refusal still needs trusted verification
-before replacing the pin. Other machine state and credentials remain untouched.
+Only a new allocation clears this machine's old `known_hosts` pin, just before the create request,
+so a retry after an interrupted allocation finds no stale pin. Reuse preserves it: a changed-key
+refusal still needs trusted verification before replacing the pin. Other machine state and
+credentials remain untouched.
 
 Failures after allocation name the resource that is still being billed and give its deletion
 command. The example never deletes a droplet. Remove proof access before deleting the machine:
