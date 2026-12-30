@@ -7,6 +7,11 @@ if (!out) throw new Error('PROOF_DECLARATIONS is unset: run through proof');
 // Files a test reads without importing them.
 const clock = 'test/support/fast-clock.ts';
 const reads: Record<string, string[]> = {
+  'linux-host': [
+    'scripts/linux-host',
+    'scripts/linux-host-setup.sh',
+    'scripts/linux-host-settings.ts',
+  ],
   'provider-limits': [clock],
   'provider-records': [clock],
   timeout: [clock],
@@ -42,7 +47,7 @@ const represents: Record<string, string> = {
   cli: 'sets jobs',
   'container-memory':
     'worker-beats workers work-load work-fit work-intent background-runs container-memory container-workers work-room job-needs offer-recovery',
-  config: 'postgres host-workers store-list host-add',
+  config: 'postgres host-workers store-list host-add linux-host',
   'host-load': 'work-load worker-beats workers previous-release',
   'host-usage': 'worker-beats workers previous-release stats',
   'core-budget':
@@ -52,7 +57,7 @@ const represents: Record<string, string> = {
   declarations:
     'provider-limits provider-cores container-memory container-workers declarations generate lanes providers sets unkeyed jobs provider-revision',
   dimensions: 'dimensions',
-  doctor: '',
+  doctor: 'linux-host',
   flags: 'stats sets',
   flakes: '',
   generate: 'generate generate-refusals generated-input',
@@ -64,9 +69,9 @@ const represents: Record<string, string> = {
   'held-claims':
     'silent-worker offer offer-recovery work work-room work-recovery work-setup work-fresh worker-beats workers previous-release job-logs',
   offer: 'run-on-platform offer offer-recovery offer-fresh',
-  host: 'previous-release',
-  'host-add': 'host-add host-workers host-drain previous-release',
-  'host-control': 'host-drain',
+  host: 'previous-release linux-host',
+  'host-add': 'host-add host-workers host-drain previous-release linux-host',
+  'host-control': 'host-drain linux-host',
   imports: 'imports import-types workspaces closure-manifests',
   'job-logs': 'job-logs offer offer-recovery',
   'job-choice': 'worker-beats workers work-load work-fit work-intent background-runs',

@@ -1,0 +1,54 @@
+#!/usr/bin/env bun
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import pkg from '../package.json';
+import { name, settings } from './linux-host-settings';
+
+const usage = 'usage: scripts/linux-host add <name> [--proof-ref <ref>]';
+const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+async function main() {
+  const [verb, machine, ...options] = process.argv.slice(2);
+  if (verb !== 'add' || !machine || !(options.length === 0 || (options.length === 2 && options[0] === '--proof-ref'))) throw new Error(usage);
+  name(machine);
+  const ref = options[1] ?? `v${pkg.version}`;
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(ref)) throw new Error('invalid proof ref');
+  const version = /^>=([0-9]+\.[0-9]+\.[0-9]+)$/.exec(pkg.engines.bun)?.[1];
+  if (!version) throw new Error('engines.bun must be exactly >=X.Y.Z');
+  const base = process.env.XDG_CONFIG_HOME || join(process.env.HOME || '', '.config');
+  const file = join(base, 'proof/machines', `${machine}.yaml`);
+  let config;
+  try { config = settings(readFileSync(file, 'utf8')); } catch { throw new Error(`settings: invalid or missing ${file}`); }
+  const sshConfig = join(process.env.HOME || '', '.ssh/config');
+  const ssh = ['ssh', ...(existsSync(sshConfig) ? ['-F', sshConfig] : []), '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ForwardAgent=no', '-l', 'root', config.ssh];
+  async function remote(command: string, input?: string) {
+    const child = Bun.spawn([...ssh, command], { stdin: input === undefined ? 'ignore' : new Blob([input]), stdout: 'pipe', stderr: 'pipe' });
+    const [code, out] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    return { code, out };
+  }
+  const preflight = await remote(`set -eu
+[ -r /etc/os-release ] || { echo os; exit 1; }
+. /etc/os-release
+[ "$ID" = ubuntu ] && [ "$VERSION_ID" = 24.04 ] || { echo os; exit 1; }
+[ -r /home/proof/.config/proof/store ] || { echo login; exit 1; }
+IFS= read -r login < /home/proof/.config/proof/store
+case "$login" in postgres://*|postgresql://*) ;; *) echo login; exit 1;; esac
+endpoint=\${login#*://}; endpoint=\${endpoint##*@}; endpoint=\${endpoint%%/*}; endpoint=\${endpoint%%\\?*}
+[ "$endpoint" = ${quote(config.store)} ] || { echo login; exit 1; }`);
+  if (preflight.code !== 0) {
+    if (preflight.code === 255) throw new Error('connect: machine did not answer or SSH authentication failed');
+    if (preflight.out.trim() === 'os') throw new Error('os: machine must be Ubuntu 24.04');
+    throw new Error('login: missing or mismatched /home/proof/.config/proof/store');
+  }
+  const payload = readFileSync(new URL('./linux-host-setup.sh', import.meta.url), 'utf8');
+  const source = JSON.stringify({ ...config, version, ref });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await remote(`bash -c ${quote(payload)} -- ${quote(version)} ${quote(ref)}`, source);
+    for (const line of result.out.trim().split('\n').filter(Boolean)) console.log(line);
+    if (result.code !== 0) throw new Error('setup: remote step failed');
+    return;
+  }
+}
+try { await main(); } catch (error) {
+  console.error(`linux-host: ${(error as Error).message}`);
+  process.exitCode = 1;
+}
