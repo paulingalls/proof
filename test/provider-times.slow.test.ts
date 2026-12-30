@@ -77,7 +77,8 @@ for (const [start, stopCommand, phase] of [
 
 test('a start line tells its own cores from the host’s', () => {
   const f = fixture({ t: task('true', ['p']) }, { p: { start: 'sleep 2' } });
-  const other = Bun.spawn(['sh', '-c', 'while :; do :; done']);
+  // A killed test runs no `finally`: the loop ends with its parent, or it holds a core for good.
+  const other = Bun.spawn(['sh', '-c', 'while kill -0 $PPID 2>/dev/null; do :; done']);
   try {
     const result = f.run();
     expect(result.code).toBe(0);
