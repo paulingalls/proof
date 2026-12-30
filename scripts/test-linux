@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
 import { realpathSync } from 'node:fs';
+import pkg from '../package.json';
 
 // The Postgres fixture owns its lifecycle separately; this runner also reaps dead host owners.
 const runnerLabel = 'dev.proof.test-linux';
 const ownerLabel = 'dev.proof.owner-pid';
-const version = '1.5.0';
+const version = /^>=([0-9]+\.[0-9]+\.[0-9]+)$/.exec(pkg.engines.bun)?.[1];
+if (!version) throw new Error('engines.bun must be exactly >=X.Y.Z');
 const image = `proof-test-linux:${version}`;
 const name = `proof-linux-${process.pid}-${crypto.randomUUID()}`;
 // Without an init, PID 1 never reaps reparented task children: the ordinary Linux worker.
