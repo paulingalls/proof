@@ -87,11 +87,11 @@ const represents: Record<string, string> = {
   'provider-inputs': 'providers build-wait',
   'provider-records': 'provider-records',
   providers:
-    'container-memory container-workers provider-limits providers provider-records provider-wait provider-logs provider-env provider-times lane-providers build-wait offer offer-recovery provider-cores host-core-budget start-room previous-release jobs provider-revision',
+    'container-memory container-workers provider-limits providers provider-records provider-wait provider-logs provider-env provider-times lane-providers build-wait offer offer-stop offer-recovery provider-cores host-core-budget start-room previous-release jobs provider-revision',
   python: 'python-imports',
   record: '',
   'run-admission':
-    'start-room overload-order work-fit immediate-runs admission container-memory container-workers core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-recovery host-core-budget build-wait previous-release jobs provider-revision',
+    'start-room overload-order work-fit immediate-runs admission container-memory container-workers core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-stop offer-recovery host-core-budget build-wait previous-release jobs provider-revision',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options':
     'run-on-platform background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
