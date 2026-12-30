@@ -68,14 +68,11 @@ export function linuxGroupHasLiveMember(group: number) {
   return false;
 }
 function residentBytes(pid: number) {
-  const status = read(pid, 'status');
-  if (status === undefined) return 0;
+  const status = read(pid, 'status') ?? '';
   const rss = status.match(/^VmRSS:\s+(\d+) kB$/m);
-  if (!rss) {
-    // Kernel threads and zombies have no resident address space.
-    if (!/^VmRSS:/m.test(status) && pid !== process.pid) return 0;
-    failure(`/proc/${pid}/status`, 'cannot read resident bytes');
-  }
+  // Kernel threads and zombies have no resident address space.
+  if (!rss && !/^VmRSS:/m.test(status) && pid !== process.pid) return 0;
+  if (!rss) failure(`/proc/${pid}/status`, 'cannot read resident bytes');
   // Swapped pages leave VmRSS but still belong to the task. Kernels without swap omit the line.
   const swap = status.match(/^VmSwap:\s+(\d+) kB$/m)?.[1] ?? '0';
   const bytes =
@@ -100,21 +97,16 @@ export function linuxMemoryRows(): MemoryRow[] {
   const parent = process.ppid;
   for (const pid of pids()) {
     const row = stat(pid);
-    if (row === undefined) continue;
-    if (row.state === 'Z') continue;
+    if (!row || row.state === 'Z') continue;
     // Bytes are evaluated only after the sampler selects task members.
-    rows.push(
-      pid === process.pid
-        ? { pid, parent: row.parent, group: row.group, bytes: residentBytes(pid) }
-        : {
-            pid,
-            parent: row.parent,
-            group: row.group,
-            get bytes() {
-              return proportionalBytes(pid);
-            },
-          },
-    );
+    const member = {
+      pid,
+      ...row,
+      get bytes() {
+        return proportionalBytes(pid);
+      },
+    };
+    rows.push(pid === process.pid ? { pid, ...row, bytes: residentBytes(pid) } : member);
   }
   if (!ownRowPlausible(rows, parent))
     failure(`/proc/${process.pid}`, 'cannot read plausible own process');
