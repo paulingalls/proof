@@ -76,9 +76,11 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
       writeFileSync(tick, String(++ticks));
       await waitFor(
         async () =>
+          child.exitCode !== null ||
           (await f.sql`SELECT seen_at::text AS at FROM workers WHERE project = 'work'`)[0]?.at !==
-          before.at,
+            before.at,
       );
+      expect(child.exitCode, running.err()).toBeNull();
     };
     const verdicts: { phase: string; idle: unknown[]; waiting: unknown[]; readings: unknown }[] =
       [];
@@ -212,7 +214,7 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
       await beat();
       observed.push({ reason, rows: await f.sql`SELECT hold_reasons FROM host_minutes` });
     }
-    expect(unexplained).toEqual({ unexplained: true });
+    expect(unexplained, JSON.stringify(observed)).toEqual({ unexplained: true });
     expect(observed).toEqual(
       ['reserved', 'busy', 'memory', 'containers', 'line', 'solo', 'reserved+memory'].map(
         (reason) => ({
