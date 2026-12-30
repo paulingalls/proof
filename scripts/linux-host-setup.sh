@@ -25,7 +25,9 @@ runstep() {
   step=$1
   printf 'step: %s\n' "$step" >&3
 }
-asproof() { runuser -u proof -- "$@" 3>&- 9>&-; }
+# Containers read files mounted from the clones as other users, so only root's files stay private.
+open=(bash -c 'umask 022; exec "$@"' --)
+asproof() { runuser -u proof -- "${open[@]}" "$@" 3>&- 9>&-; }
 cli() { asproof /usr/local/bin/bun --no-env-file "$stable/src/cli.ts" "$@"; }
 settings() { /usr/local/bin/bun --no-env-file "$stable/scripts/linux-host-settings.ts" "$@" < "$input"; }
 if [ "$version" = remove ]; then
@@ -210,7 +212,7 @@ while IFS= read -r worker; do
   fi
   if settings matches "$worker"; then continue; fi
   runstep "worker $worker tools/setup"
-  runuser -u proof -g proof -G docker -G proof-tools -- /usr/local/bin/bun --no-env-file "$stable/scripts/linux-host-settings.ts" add "$worker" < "$input" 3>&- 9>&-
+  runuser -u proof -g proof -G docker -G proof-tools -- "${open[@]}" /usr/local/bin/bun --no-env-file "$stable/scripts/linux-host-settings.ts" add "$worker" < "$input" 3>&- 9>&-
   changed=true
 done < <(settings names)
 if $changed; then drain; fi

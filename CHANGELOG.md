@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.83.1
+
+- `scripts/linux-host.ts add` made clones and tools that only the `proof` user could read, so a container
+  running as another user failed on files mounted from them ("Permission denied"). New ones are readable.
+  On a machine set up by 0.83.0, run once as `proof`:
+  `chmod -R go+rX ~/workers ~/proof-host ~/tools`, and rebuild images made from those files.
+
 ## 0.83.0
 
 - `proof host add <worker> <repo-url> <absolute-path>` puts one project's worker on this machine: it
