@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,14 +53,19 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
       const next = Number(readFileSync(${JSON.stringify(tick)}, 'utf8'));
       if (next > beat) { beat = next; fn(); }
     } : fn, ms === 20000 ? 500 : ms, ...args);
-    mock.module('node:os', () => ({ ...real, cpus: () => {
+    mock.module('node:os', () => ({ ...real, availableParallelism: () => 2, cpus: () => {
       const at = performance.now();
       user += (at - last) * (existsSync(${JSON.stringify(burning)}) ? Number(readFileSync(${JSON.stringify(burning)}, 'utf8')) : 0); last = at;
       if (!isMainThread) appendFileSync(${JSON.stringify(readings)}, JSON.stringify({at, busy: user * 4 / 1000}) + '\\n');
       return Array.from({length: 4}, () => ({times: {user, nice: 0, sys: 0, irq: 0, idle: at - start - user}}));
     }}));`,
   );
-  const running = launch(f.worker, ['work'], { ...f.workerEnv, PROOF_CPUS: '2' }, preload);
+  const running = launch(
+    f.worker,
+    ['work'],
+    { ...f.workerEnv, PROOF_CPUS: undefined, PROOF_MEMORY_GB: '4', PROOF_CONTAINER_GB: '4' },
+    preload,
+  );
   const { child, done } = running;
   try {
     await waitFor(async () => existsSync(join(control, 'planning')));
@@ -77,7 +83,8 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     const verdicts: { phase: string; idle: unknown[]; waiting: unknown[]; readings: unknown }[] =
       [];
     const verdict = async (phase: string) => {
-      const rows = await f.sql`SELECT busy, waiting, idle_while_waiting FROM host_minutes`;
+      const rows =
+        await f.sql`SELECT busy, waiting, idle_while_waiting, hold_reasons FROM host_minutes`;
       verdicts.push({
         phase,
         idle: rows.map((row: { idle_while_waiting: boolean | null }) => row.idle_while_waiting),
@@ -103,6 +110,7 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     await verdict('first observation');
     await beat();
     await verdict('whole quiet interval');
+    const unexplained = (await f.sql`SELECT hold_reasons FROM host_minutes`)[0].hold_reasons;
     writeFileSync(burning, '0.9');
     await beat();
     await verdict('later busy beat');
@@ -114,7 +122,7 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     const secondWorker = launch(
       other,
       ['work', '--fresh'],
-      { ...f.workerEnv, PROOF_CPUS: '2' },
+      { ...f.workerEnv, PROOF_CPUS: undefined, PROOF_MEMORY_GB: '4', PROOF_CONTAINER_GB: '4' },
       preload,
     );
     const beaten = () =>
@@ -141,6 +149,7 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     await beat();
     await beat();
     await verdict('busy waiting after quiet sample');
+    expect((await f.sql`SELECT hold_reasons FROM host_minutes`)[0].hold_reasons).toBeNull();
     await f.sql`UPDATE jobs SET platforms = '["another-platform"]'`;
     writeFileSync(burning, '0');
     await beat();
@@ -150,6 +159,7 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     await f.sql`UPDATE jobs SET claim_host = 'elsewhere', claim_token = 'held', claimed_at = clock_timestamp()`;
     await beat();
     await verdict('claimed after observation');
+    expect((await f.sql`SELECT hold_reasons FROM host_minutes`)[0].hold_reasons).toBeNull();
     expect(
       verdicts.map(({ phase, idle, waiting }) => ({ phase, idle, waiting })),
       JSON.stringify(verdicts),
@@ -163,7 +173,61 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     expect(JSON.parse(report.out).hosts).toMatchObject([
       { coveredMinutes: 1, idleWhileWaitingMinutes: 1 },
     ]);
-    await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL`;
+    await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL, price = 1, peak_gb = 1`;
+    writeFileSync(burning, '0.4');
+    await beat();
+    using ledger = new Database(join(f.workerEnv.PROOF_STATE_DIR, 'core-budget.db'));
+    using containers = new Database(join(f.workerEnv.PROOF_STATE_DIR, 'container-memory.db'));
+    containers.exec(
+      'CREATE TABLE reservations (run TEXT, owner INTEGER, gb REAL, held INTEGER, sequence INTEGER)',
+    );
+    containers
+      .query('INSERT INTO reservations VALUES (?, ?, 2, 1, 1)')
+      .run('container', process.pid);
+    const observed: { reason: string; rows: unknown }[] = [];
+    for (const [reason, cores, memory] of [
+      ['reserved', 2, 0],
+      ['busy', 1, 0],
+      ['memory', 0, 4],
+      ['containers', 0, 0],
+      ['line', 0, 0],
+      ['solo', 0, 0],
+      ['reserved+memory', 2, 4],
+    ] as const) {
+      ledger.exec('DELETE FROM claims; DELETE FROM waiters; DELETE FROM solos');
+      ledger
+        .query(
+          'INSERT INTO claims (run, task, owner, price, memory, claimed_at) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run('holder', 'task', process.pid, cores, memory, Date.now());
+      if (reason === 'line')
+        ledger
+          .query('INSERT INTO waiters (run, owner, requested) VALUES (?, ?, ?)')
+          .run('ahead', process.pid, Date.now());
+      if (reason === 'solo')
+        ledger.query('INSERT INTO solos VALUES (?, ?)').run('solo', process.pid);
+      await f.sql`UPDATE jobs SET container_gb = ${reason === 'containers' ? 4 : null}`;
+      await beat(); // Read the changed eligible job dimensions.
+      await f.sql`UPDATE host_minutes SET hold_reasons = NULL`;
+      await beat();
+      observed.push({ reason, rows: await f.sql`SELECT hold_reasons FROM host_minutes` });
+    }
+    expect(unexplained).toEqual({ unexplained: true });
+    expect(observed).toEqual(
+      ['reserved', 'busy', 'memory', 'containers', 'line', 'solo', 'reserved+memory'].map(
+        (reason) => ({
+          reason,
+          rows: [{ hold_reasons: Object.fromEntries(reason.split('+').map((key) => [key, true])) }],
+        }),
+      ),
+    );
+    ledger.exec('DELETE FROM claims; DELETE FROM waiters; DELETE FROM solos');
+    await beat();
+    expect((await f.sql`SELECT hold_reasons FROM host_minutes`)[0].hold_reasons).toEqual({
+      reserved: true,
+      memory: true,
+      unexplained: true,
+    });
     rmSync(tick);
     await f.sql`DROP TRIGGER pin_minute ON host_minutes`;
     await f.sql`UPDATE jobs SET platforms = '["another-platform"]'`;
@@ -197,7 +261,10 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     expect(child.exitCode).toBeNull();
     await f.sql`DROP TRIGGER unavailable ON host_minutes`;
     await waitFor(async () => (await f.sql`SELECT 1 FROM host_minutes`).length > 0);
-    expect((await f.sql`SELECT busy FROM host_minutes`)[0].busy).toBe(0);
+    expect((await f.sql`SELECT busy, idle_while_waiting FROM host_minutes`)[0]).toEqual({
+      busy: 0,
+      idle_while_waiting: null,
+    });
     await f.sql`DELETE FROM host_minutes`;
     await waitFor(
       async () => (await f.sql`SELECT 1 FROM host_minutes WHERE NOT waiting`).length > 0,

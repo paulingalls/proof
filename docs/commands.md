@@ -1288,7 +1288,23 @@ Declined jobs still count; memory, core fit and checkout health are excluded. Th
 and the first after a failed write, cannot qualify without a preceding queue snapshot.
 A job claimed and returned between two beats can count as idle: the snapshots miss that hold.
 The minute merges these beat verdicts by OR, independently of its first CPU reading and its
-instantaneous waiting flag. This does not explain why a job waited or change admission.
+instantaneous waiting flag. The first beat, or the first after a failed write, supplies a null
+verdict; merging null preserves an existing true or false verdict.
+
+For each idle beat, the heartbeat judges the jobs eligible at both beats against the host ledger
+at the later beat. It records `reserved` (claimed cores plus the job's price exceed capacity),
+`busy` (measured CPU plus young claims exceed it when reserved cores do not), `memory`,
+`containers`, `line` (a live waiter ahead), `solo`, or `unexplained` (the job would fit).
+These observations describe the ledger, rather than a recorded refusal, and do not change admission.
+A beat with less than 40% CPU free records no reasons. Waiters owned by the worker process are
+excluded from `line`; background waiters count for background jobs, without modelling promotion.
+Start room is not judged. Solo minutes do not name the project.
+
+Reasons merge by OR across beats and workers in a host-minute. Counts overlap: a minute can count
+under several reasons. Stats sorts them by minutes descending, then by reason name. For example,
+`alpha: reasons reserved 2 minutes; memory 1 minutes; counts overlap; minutes without reasons are left out`.
+Rows without reasons are left out, including older history; a host with none says `reasons unavailable`.
+Existing stores add a nullable `hold_reasons` column automatically and older workers keep beating.
 
 Each host line reports average busy cores and average host CPU count across covered minutes,
 then idle-while-waiting minutes divided by judged minutes and its percentage. The waiting
@@ -1301,7 +1317,9 @@ the nullable verdict column automatically, and those workers can keep beating th
 Coverage is covered minutes divided by minutes from the selected local calendar start to
 command start, including the current partial store-clock minute. Missing minutes are excluded
 from averages and idle counts. JSON `hosts` entries contain
-`{host, busyCores, cpus, idleWhileWaitingMinutes, waitingMinutes, judgedMinutes, judgedWaitingMinutes, coveredMinutes, coverage}`;
+`{host, busyCores, cpus, idleWhileWaitingMinutes, waitingMinutes, judgedMinutes, judgedWaitingMinutes, coveredMinutes, coverage, reasons, reasonMinutes}`;
+`reasons` is an array such as `[{"reason":"reserved","minutes":2},{"reason":"memory","minutes":1}]`;
+`reasonMinutes` counts host-minutes with any reason, rather than their overlapping sum.
 `coverage` is an unrounded percentage. Empty history, no shared store or offline storage gives
 `hosts: []` and text `hosts: unavailable`; absent readings are never counted as idle.
 

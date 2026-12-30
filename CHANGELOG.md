@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.82.0
+
+- `proof stats` and `stats --json` report idle-while-waiting minutes per host for `reserved`,
+  `busy`, `memory`, `containers`, `line`, `unexplained` and `solo`. Reasons are judged from the
+  ledger at the later beat for jobs eligible at both beats, and only when that interval had at
+  least 40% CPU free. Counts overlap; older rows without reasons are left out. Solo projects and
+  start room are not reported. JSON adds `reasons` and `reasonMinutes`.
+- A worker's first beat, and its first after a failed write, now writes a null idle verdict.
+  Merging null preserves an existing verdict. `judgedMinutes` and `judgedWaitingMinutes` exclude
+  these unjudged readings. The nullable additive column keeps older workers compatible.
+
 ## 0.81.0
 
 - **A `proof.yaml` setting `logs:` now fails as an unknown field; `stats --json` no longer
