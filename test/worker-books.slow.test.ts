@@ -8,22 +8,30 @@ const postgres = new Postgres();
 beforeAll(() => postgres.start(), 180_000);
 afterAll(() => postgres.close());
 
-test('a worker that cannot close its ledger exits and frees the next solo turn', async () => {
+test('a worker that cannot close its ledger exits, so its solo turn cannot outlive the run', async () => {
   const f = await setup(postgres, { a: task('true', { lane: 'solo' }) });
   const preload = join(directory(), 'lock-close.ts');
   writeFileSync(
     preload,
     `import { Database } from 'bun:sqlite';
-    let lock;
+    let lock, held = false;
     function closing(db) {
-      if (lock || !db.filename.endsWith('core-budget.db') || !new Error().stack.includes('at close (')) return;
-      lock = new Database(db.filename);
-      lock.exec('BEGIN IMMEDIATE');
+      if (!db.filename.endsWith('core-budget.db')) return;
+      if (new Error().stack.includes('at close (')) {
+        if (lock) return;
+        lock = new Database(db.filename);
+        begin.call(lock, 'BEGIN IMMEDIATE');
+        held = true;
+      } else if (held) {
+        // Anything after the close finds the ledger free, so only the close can end the worker.
+        held = false;
+        begin.call(lock, 'ROLLBACK');
+      }
     }
-    const exec = Database.prototype.exec;
+    const begin = Database.prototype.exec;
     Database.prototype.exec = function(sql, ...args) {
       if (sql === 'BEGIN IMMEDIATE') closing(this);
-      return exec.call(this, sql.replace('busy_timeout = 5000', 'busy_timeout = 200'), ...args);
+      return begin.call(this, sql.replace('busy_timeout = 5000', 'busy_timeout = 200'), ...args);
     };
     const query = Database.prototype.query;
     Database.prototype.query = function(sql, ...args) {
