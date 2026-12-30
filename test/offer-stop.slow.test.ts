@@ -33,7 +33,7 @@ for (const trigger of ['local', 'remote', 'return']) {
       {
         providers: {
           p: {
-            start: `if [ -f '${control}/stopping' ] && [ ! -f '${control}/stopped' ]; then echo premature-start; exit 1; fi; echo start >> '${control}/provider'`,
+            start: `if [ "$HOLD_STOP" = yes ] && [ -f '${control}/stopping' ] && [ ! -f '${control}/stopped' ]; then echo premature-start; exit 1; fi; echo start >> '${control}/provider'`,
             stop: `if [ "$HOLD_STOP" = yes ]; then ${gated(control, 'stopping')}; touch '${control}/stopped'; fi`,
           },
         },

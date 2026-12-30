@@ -120,19 +120,21 @@ export async function runTask(
     )
       return proven(decided.reason, true, decided.key);
     let inspection = inspectTaskLinks(task, view.tree, view.dirty);
-    let decision = await decide(
-      id,
-      task,
-      view.tree,
-      view.dirty,
-      view.declaration,
-      view.project,
-      store,
-      inspection,
-      forceReason,
-      since,
-      rerunReason,
-    );
+    const decideTask = (task: Parameters<typeof decide>[1]) =>
+      decide(
+        id,
+        task,
+        view.tree,
+        view.dirty,
+        view.declaration,
+        view.project,
+        store,
+        inspection,
+        forceReason,
+        since,
+        rerunReason,
+      );
+    let decision = await decideTask(task);
     const declined = () =>
       expectedKey !== undefined && (!('key' in decision) || decision.key !== expectedKey);
     const decline = (): TaskResult => {
@@ -172,19 +174,7 @@ export async function runTask(
       if (!task) throw new Error(`undeclared task '${id}'`);
       retain(task.needs ?? []);
       inspection = inspectTaskLinks(task, view.tree, view.dirty);
-      decision = await decide(
-        id,
-        task,
-        view.tree,
-        view.dirty,
-        view.declaration,
-        view.project,
-        store,
-        inspection,
-        forceReason,
-        since,
-        rerunReason,
-      );
+      decision = await decideTask(task);
       if (declined()) return decline();
       printRevision();
     }

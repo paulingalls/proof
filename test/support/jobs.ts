@@ -100,12 +100,15 @@ export function family(pid: number) {
 }
 
 export async function stop(child: ReturnType<Repo['spawnCli']>) {
-  if (child.exitCode !== null) return;
+  // The second interrupt can land once a finishing run has dropped its handler: then the signal ends
+  // it, and Bun leaves `exitCode` null.
+  const ended = () => child.exitCode !== null || child.signalCode !== null;
+  if (ended()) return;
   child.kill('SIGINT');
   await Bun.sleep(50);
-  if (child.exitCode === null) child.kill('SIGINT');
+  if (!ended()) child.kill('SIGINT');
   try {
-    await until(() => child.exitCode !== null);
+    await until(ended);
   } catch (error) {
     // A run that outlives two interrupts is waiting on something; say what was still alive.
     throw new Error(`${(error as Error).message}; ${family(child.pid)}`);
