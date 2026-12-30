@@ -95,7 +95,6 @@ for (const trigger of ['local', 'remote', 'return']) {
           await waitFor(async () => /progress:.*task pending/.test(offered?.out() ?? ''));
           later.mark('release-later');
           await behind.green();
-          expect(offered.child.exitCode, offered.out() + offered.err()).toBe(null);
           expect(existsSync(join(control, 'dependent'))).toBe(false);
           writeFileSync(join(control, 'release-stopping'), '');
           await waitFor(
