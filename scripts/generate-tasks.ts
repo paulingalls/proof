@@ -32,7 +32,8 @@ const bothPlatforms = ['jobs', 'linux-unreaped', 'orphan', 'task-cores', 'task-m
 // The slow tests that rerun when a source file changes: those that check what it does. Every
 // slow test runs the CLI, which loads all of src, so keying them on what they load reran all of
 // them for any edit. test-fast, lint and typecheck still rerun for every file, and the fresh run
-// executes everything. Keep only relationships the command calls below cannot show here.
+// executes everything. Calls to run, plan and record are often setup or observation; name their
+// representatives here, along with relationships the other command calls below cannot show.
 const represents: Record<string, string> = {
   admission:
     'overload-order admission task-cores work-room job-needs provider-wait provider-cores host-core-budget build-wait start-room previous-release jobs provider-revision',
@@ -78,7 +79,7 @@ const represents: Record<string, string> = {
   logs: 'red-logs artifacts not-delivered provider-logs',
   maestro: 'maestro',
   memory: 'sandbox-memory',
-  plan: 'since sets store-round-trips',
+  plan: 'since sets store-round-trips plan-links run-overhead post why rerun-red generate-refusals',
   post: 'run-on-platform job-needs workers previous-release work-load job-logs rerun-red offer offer-recovery store-round-trips',
   postgres: 'postgres doctor replica silent-store silent-worker',
   'process-signal': 'orphan interrupt host-workers',
@@ -89,7 +90,7 @@ const represents: Record<string, string> = {
   providers:
     'container-memory container-workers provider-limits providers provider-records provider-wait provider-logs provider-env provider-times lane-providers build-wait offer offer-stop offer-recovery provider-cores host-core-budget start-room previous-release jobs provider-revision',
   python: 'python-imports',
-  record: '',
+  record: 'contested rerun-red generate-refusals',
   'run-admission':
     'start-room overload-order work-fit immediate-runs admission container-memory container-workers core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-stop offer-recovery host-core-budget build-wait previous-release jobs provider-revision',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
@@ -140,8 +141,11 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
   const sources = new Set(keyed.get(name) ?? []);
   for (const call of text.matchAll(/\b(?:cli|spawnCli)\s*\(\s*\[\s*['"]([^'"]+)['"]/g)) {
     const command = call[1];
-    // Every slow test runs run; deriving it would rerun them all for any edit to src/run.ts.
-    if (command !== 'run' && (await Bun.file(`src/${command}.ts`).exists()))
+    if (
+      command &&
+      !['run', 'plan', 'record'].includes(command) &&
+      (await Bun.file(`src/${command}.ts`).exists())
+    )
       sources.add(`src/${command}.ts`);
   }
   const split = name === 'work-fit';
