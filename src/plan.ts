@@ -138,6 +138,7 @@ export async function decide(
         ? newestRedLog(project, task, decision.key)
         : ''),
     ...(decision.state === 'RUN' && decl.needs?.length ? { providers: decl.needs } : {}),
+    ...(decl.platforms ? { platforms: decl.platforms } : {}),
   };
   async function decideProof() {
     if (declaration)
