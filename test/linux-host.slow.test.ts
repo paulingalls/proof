@@ -31,6 +31,7 @@ let publicKey = '';
 beforeAll(async () => {
   await Machine.prepare();
   await fixture.start();
+  fixture.github();
 }, 180_000);
 afterAll(() => fixture.close());
 const read = (path: string) => machine.exec(['cat', path]);
@@ -60,9 +61,9 @@ function noSudo() {
     ]),
   ).toBe('refused');
 }
-async function until(check: () => boolean) {
+async function until(check: () => boolean | Promise<boolean>) {
   const end = Date.now() + 8000;
-  while (!check()) {
+  while (!(await check())) {
     if (Date.now() > end) throw new Error('machine observation deadline');
     await Bun.sleep(100);
   }
@@ -295,7 +296,6 @@ test('a second repository on the same SSH host gets its own identity and alias',
 });
 
 test('GitHub registration adds only the new repository and requests a read-only deploy key', async () => {
-  fixture.github();
   configure({
     ...workers,
     ...extra,
@@ -341,6 +341,33 @@ test('an explicit proof ref installs that commit and omitting it returns to the 
   expect(asproof(['git', '-C', proof, 'rev-parse', 'HEAD'])).toBe(candidate);
   green(await machine.run());
   expect(asproof(['git', '-C', proof, 'rev-parse', 'HEAD'])).toBe(fixture.head);
+});
+
+test('add after remove restores GitHub access and completes a posted fetch', async () => {
+  configure({ third: { repo: 'git@github.com:fixture/second.git' } });
+  green(await machine.run());
+  const before = read(hostfile);
+  const key = read('/home/git/.ssh/authorized_keys');
+  green(await machine.run([], 'remove'));
+  expect(read('/home/git/.ssh/authorized_keys')).not.toBe(key);
+  green(await machine.run());
+  expect(read(hostfile)).toBe(before);
+  expect(read('/home/git/.ssh/authorized_keys')).toContain(key.trim().split('\n').at(-1) ?? '');
+  const post = asproof([
+    'sh',
+    '-c',
+    `cd /home/proof/workers/third && bun --no-env-file ${proof}/src/cli.ts post --on linux --tasks check`,
+  ]);
+  expect(post).toContain('posted');
+  const sql = fixture.pg.connect(fixture.pg.url);
+  let outcome: string | null = null;
+  await until(async () => {
+    outcome = (await sql`SELECT outcome FROM jobs WHERE project = 'machine-three'`)[0]?.outcome;
+    return outcome != null;
+  });
+  expect((await sql`SELECT outcome FROM jobs WHERE project = 'machine-three'`)[0]?.outcome).toBe(
+    'green',
+  );
 });
 
 test('remove deletes GitHub keys by exact title across pages, keeps unrelated keys, and repeats', async () => {

@@ -177,7 +177,6 @@ rm -f "$unit"
 runstep workers
 changed=false
 while IFS= read -r worker; do
-  if settings matches "$worker"; then continue; fi
   runstep "worker $worker access"
   mapfile -t spec < <(settings spec "$worker")
   repo=${spec[0]}
@@ -208,6 +207,7 @@ while IFS= read -r worker; do
     printf 'step: worker %s clone failed; give its ssh form\n' "$worker" >&3
     exit 1
   fi
+  if settings matches "$worker"; then continue; fi
   runstep "worker $worker tools/setup"
   runuser -u proof -g proof -G docker -G proof-tools -- /usr/local/bin/bun --no-env-file "$stable/scripts/linux-host-settings.ts" add "$worker" < "$input" 3>&- 9>&-
   changed=true

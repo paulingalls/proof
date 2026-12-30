@@ -182,7 +182,7 @@ else { console.error('unexpected launchctl command'); process.exit(1); }
       JSON.stringify({
         version: 1,
         project: 'machine-three',
-        tasks: { check: { run: 'true', inputs: ['input'] } },
+        tasks: { check: { run: 'true', inputs: ['input'], platforms: ['linux'] } },
       }),
     );
     machine.exec(['chown', 'git:git', '/home/git/fixture/second.git/proof.yaml']);
@@ -208,7 +208,17 @@ appendFileSync(${JSON.stringify(join(machine.scratch, 'gh-calls'))}, JSON.string
 const file=${JSON.stringify(join(machine.scratch, 'gh-keys'))};
 const state=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{};
 const endpoint=args[1];
-if(args.includes('DELETE')) { const base=endpoint.slice(0,endpoint.lastIndexOf('/')); const id=Number(endpoint.split('/').at(-1)); state[base]=(state[base]||[]).filter(key=>key.id!==id); writeFileSync(file,JSON.stringify(state)); process.exit(0); }
+if(args.includes('DELETE')) {
+  const base=endpoint.slice(0,endpoint.lastIndexOf('/')), id=Number(endpoint.split('/').at(-1));
+  const removed=(state[base]||[]).find(key=>key.id===id);
+  state[base]=(state[base]||[]).filter(key=>key.id!==id); writeFileSync(file,JSON.stringify(state));
+  if(removed) {
+    const script="import {readFileSync,writeFileSync} from 'node:fs'; const key=await Bun.stdin.text(); const file='/home/git/.ssh/authorized_keys'; const identity=line=>line.trim().split(/ +/).slice(0,2).join(' '); writeFileSync(file,readFileSync(file,'utf8').split('\\\\n').filter(line=>identity(line)!==identity(key)).join('\\\\n'));";
+    const child=Bun.spawn(['docker','--config',${JSON.stringify(process.env.DOCKER_CONFIG || join(process.env.HOME || '', '.docker'))},'exec','-i',${JSON.stringify(machine.id)},'bun','-e',script],{stdin:new Blob([removed.key])});
+    process.exit(await child.exited);
+  }
+  process.exit(0);
+}
 if(input) { (state[endpoint]??=[]).push({id:1+Math.max(0,...Object.values(state).flat().map(key=>key.id)),...input}); writeFileSync(file,JSON.stringify(state)); const child=Bun.spawn(['docker','--config',${JSON.stringify(process.env.DOCKER_CONFIG || join(process.env.HOME || '', '.docker'))},'exec','-i',${JSON.stringify(machine.id)},'sh','-c','cat >> /home/git/.ssh/authorized_keys'],{stdin:new Blob(['\\n'+input.key+'\\n'])}); process.exit(await child.exited); }
 const keys=state[endpoint]||[]; console.log(JSON.stringify([keys.slice(0,1),keys.slice(1)]));\n`,
     );
