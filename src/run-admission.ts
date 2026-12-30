@@ -23,6 +23,7 @@ export interface ClaimSource {
     reconsider: boolean,
   ) => Promise<{ open: string[]; yielded: boolean } | { unavailable: string }>;
   priority?: (id: string) => RunPriority;
+  onlyHere?: (id: string) => boolean;
   draining?: () => boolean;
   posted?: (id: string) => boolean;
   claim(
@@ -217,10 +218,17 @@ export async function dispatch({
         const occupied = [...active.values()].filter(
           (entry) => entry.startClaim !== false || entry.lane !== 'solo',
         );
-        const choose = (candidates: Candidate[]) =>
-          admission(candidates, occupied, jobs, lanes, prices, longest, excluded, overloaded);
-        const preferred = choose(normal);
-        const entry = preferred < 0 ? eligible[choose(eligible)] : normal[preferred];
+        const choose = (candidates: Candidate[]) => {
+          const pick = (entries: Candidate[]) =>
+            entries[
+              admission(entries, occupied, jobs, lanes, prices, longest, excluded, overloaded)
+            ];
+          return (
+            pick(candidates.filter(({ id, lane }) => lane === 'solo' || source?.onlyHere?.(id))) ??
+            pick(candidates)
+          );
+        };
+        const entry = choose(normal) ?? choose(eligible);
         if (!entry) {
           // Only once nothing that fits is left, so a stack is not stopped before its last ready task.
           if (short && ![...active.values()].some(({ id }) => containers.declares(id)))
