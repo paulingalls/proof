@@ -6,7 +6,7 @@ if (!out) throw new Error('PROOF_DECLARATIONS is unset: run through proof');
 
 // Files a test reads without importing them.
 const clock = 'test/support/fast-clock.ts';
-const machineInputs = ['scripts/**', 'docs/store.md'];
+const machineInputs = ['scripts/linux-host*', 'docs/store.md'];
 const reads: Record<string, string[]> = {
   'linux-connect': machineInputs,
   'linux-host': machineInputs,
