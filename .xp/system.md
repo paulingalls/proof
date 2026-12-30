@@ -16,7 +16,7 @@ or fixing a card, push the branch after each commit and run slow tasks with `--o
 unpushed commit can only run on the host that made it.
 
 **Surfaces & acceptance**: CLI only (`proof plan|run|post|work|host|why|status|record|flakes|
-stats|check|lint|doctor`, `plan --json`). Acceptance spawns the CLI as a
+stats|lint|doctor`, `plan --json`). Acceptance spawns the CLI as a
 subprocess against a synthetic git repo built in a temp directory and asserts on
 exit code, stdout and stderr. Store-backed acceptance uses `test/support/postgres.ts`,
 which starts and removes its own labelled container; those tests are `*.slow.test.ts`.

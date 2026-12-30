@@ -27,9 +27,8 @@ proof run [--fresh | --staged | --since <ref> | --on <platform>] [--rerun-red <r
 proof record <task> --outcome green|red|incomplete [--seconds N]
 proof flakes [--since Nd]    tasks ranked by ordinary contradictions
 proof lint                   check declarations against the staged tree
-proof check <cases.yaml>     run a requirement suite
 proof doctor                 store health and all declared dimension values
-proof stats [--since Nd] [--set <name>] [--json]  timings, host usage, sampled queues and time saved
+proof stats [--since Nd] [--set <name>] [--json]  timings, host usage and sampled queues
 ```
 
 `run` exits 0 when every task is proven or green, 1 when a task is red/incomplete/refused or a provider
@@ -1185,12 +1184,12 @@ a task selects, a file hidden by `assume-unchanged` or
 suffix restates the declaration rather than reporting an inspection.
 
 `proof stats [--since Nd] [--set <name>] [--json]` reports the current declaration roster in
-its declared order. `--set` scopes task counts and savings totals to that set;
+its declared order. `--set` scopes task rows to that set;
 an unknown set exits 2 as in `plan`. Removed or renamed tasks leave all figures.
 Each task's median uses its last ten timed green results by finish time (all when fewer),
 across keys and hosts, including dirty results, independently of `--since`.
 An even sample averages its middle two values; untimed
-and non-green results do not price skips. Run counts include green, red and incomplete results,
+and non-green results do not enter the median. Run counts include green, red and incomplete results,
 timed or untimed, in the current window; the `manual` rows that the removed `invalidate`
 command left in a store are excluded.
 
@@ -1201,25 +1200,13 @@ It includes zero CPU; rows without an eligible sample omit the text suffix. For 
 `nap: median 4.32s; 1 runs in 30d; cores 0.0` on a contended host.
 `proof stats --json` reported unrounded `cores: 0.008114789114065712` for that run.
 
-Task rows with positive waiting in the selected window append
-`; held <total>s in <k> of <n> runs`: total held seconds, positive measurements, and
-measured runs. NULL measurements do not count in n. A never-held task has no suffix.
-When any selected task has a measurement, one total line, `held <total>s in <k> of <n> runs`,
-appears before `generate` and `saved`, including a zero total.
-Held time uses the refusal-to-admission definition above, excluding provider startup;
-it excludes jobs and lanes before the first refusal and provider starts, and includes
-time after refusal while a cheaper task holds the same run's job slot. Overlapping
-waits sum as task time, not elapsed time. Waiting changes no execution seconds, prices,
-cores, keys or savings.
-
 `--since` defaults to `30d` and accepts positive whole days with representable calendar
 boundaries. The current window includes today and the preceding N−1 local calendar days;
-the previous window is the N days before it. Both use the reading machine's timezone,
-with inclusive start and exclusive end midnights. Skips retain the recording machine's
-local date. Invalid, missing, repeated or unknown flags exit 2 with usage.
+it uses the reading machine's timezone, with inclusive start and exclusive end midnights.
+Invalid, missing, repeated or unknown flags exit 2 with usage.
 
-When the project declares `generate`, a local generation line appears immediately before
-`saved` (the Measure stays last). For two cache hits and one 1.25-second run:
+When the project declares `generate`, a local generation line appears before host usage.
+For two cache hits and one 1.25-second run:
 
 ```text
 generate: 2 hits, 1 runs, median 1.25s in 30d (local to this machine)
@@ -1259,24 +1246,18 @@ The last command prints:
 text: median 20s; 1 runs in 2d
 hosts: unavailable
 queue: unavailable
-saved 1m of 1.33m in 2d (75%); previous 2d: unavailable
 ```
 
-`--json` emits one JSON document, without the text trailer; diagnostics stay on stderr.
+`--json` emits one JSON document; diagnostics stay on stderr.
 It works with or without `--set`, in any flag order. The shape is:
 
 ```text
-{days, tasks: [{task, median, cores, runs, held, cpu}], hosts: [...], queue,
- saved: {current, previous}}
+{days, tasks: [{task, median, cores, runs, cpu}], hosts: [...], queue}
 ```
 
-Each saved window has `{seconds, totalSeconds, percent, unpricedSkips}`. Durations and medians
-are unrounded seconds; percentages are unrounded numbers on a 0–100 scale. Unavailable medians
-and percentages are `null`. Task `cores` is an unrounded
-number or `null` when unavailable. Zero remains numeric zero. Task `held` is
-`{seconds, held, measured}` with an unrounded seconds sum, positive-measurement count,
-and non-NULL measurement count in the window, or `null` when none was measured.
-It has no top-level counterpart.
+Durations and medians are unrounded seconds; host and queue percentages are unrounded numbers
+on a 0–100 scale. Unavailable medians and percentages are `null`. Task `cores` is an unrounded
+number or `null` when unavailable. Zero remains numeric zero.
 
 Task `cpu` groups measured attempts in the current window by platform. Each platform has
 `{runs, seconds}`: the count of attempts with a CPU reading and their unrounded total CPU
@@ -1290,14 +1271,6 @@ simulator and emulator workloads outside that process tree, and provider starts,
 CPU appears only in JSON; text output is unchanged.
 
 Dimension values are stored: commands must not print secrets, even from ambient env.
-
-The last line measures recorded savings: each skip, including past skips, costs the current
-last-ten median in both windows. Stored skip counts stay unchanged. Its total adds actual
-timed result seconds of every outcome. Numbers
-round to two decimal places with trailing zeroes stripped; percentages use unrounded
-totals. A zero total prints `unavailable`. Unpriced skips append
-`; unpriced skips: <count> current, <count> previous`; they never silently cost zero.
-A zero-second green is a priced sample.
 
 Host utilization and queue figures cover every project sharing the store, independently of
 `--set`. For example, `proof stats --set commit --since 2d --json` on this repository returned
@@ -1342,24 +1315,8 @@ it does not rewrite a minute already sampled. Rows expire after 30 days on ordin
 including offered runs, so longer windows can have lower coverage. Workers before 0.79.0 keep working
 but supply no readings. A failed beat leaves a gap; recovery does not backfill it.
 
-Only `run` records skips, at its final PROVEN decisions; `plan` and `stats` record none.
 Stats reads history from the shared store when online, or this machine's replica with
 the usual loud fallback, never adding both backends together. It runs no tasks or providers.
-
-`proof check` compares the exact RUN set between committed refs without executing the declared
-commands. After the Quickstart's `src/text.ts` edit and commit, save this as `cases.yaml`:
-
-```yaml
-- name: text source edit
-  from: HEAD~1
-  to: HEAD
-  expect: [text]
-```
-
-Run `bunx proof check cases.yaml`. It prints `PASS text source edit` and exits 0. A mismatched set prints `FAIL` with `missing:` and `extra:` task ids and exits 1.
-A task undecidable at `from`, `to` or both counts as selected and prints one `RUN <task>: <reason>`
-diagnostic, using the `to` reason when present, otherwise the `from` reason. List it in `expect`;
-omitting it fails the case under `extra:`. A task declared only at `from` is not selected.
 
 `proof flakes [--since Nd]` reports the committed project's contradiction history,
 including removed tasks. It prints `ordinary task super` followed by rows ranked by
@@ -1445,10 +1402,10 @@ extra mapping members and unmatched globs are declaration errors naming the task
 `PROOF_DECLARATIONS` is reserved in task `env` and provider exports. For the generator it retains
 its empty output-directory role; for requesting tasks it holds only their selected output files.
 
-All declaration readers use generation: `plan`, `run`, `why`, `lint`, `check`, `doctor`, `stats`,
+All declaration readers use generation: `plan`, `run`, `why`, `lint`, `doctor`, `stats`,
 `record`, `flakes`, and `status --ref`. These commands can execute repository code.
-`lint` and `run --staged` use the index's bytes even when unstaged edits differ. `status --ref` and
-`check` run the chosen ref's generator on its bytes in a temporary sandbox without checking it out.
+`lint` and `run --staged` use the index's bytes even when unstaged edits differ. `status --ref`
+runs the chosen ref's generator on its bytes in a temporary sandbox without checking it out.
 No ignored declaration output is read from the checkout.
 
 A dirty generator input is generated from working bytes and compared with committed output. Identical
@@ -1476,9 +1433,9 @@ the posting checkout has installed, and a worker no longer declines by generatin
 List the lockfile in `generate.inputs`, and install from it before `post` or `run --offer`: a stale
 install beside a new lockfile still generates from the old packages.
 
-See the [runnable README example](../README.md). Run `proof check` whenever the generator changes.
-proof cannot detect a generator bug that omits an input; shell and Dockerfile tracing stay in the
-repository's generator.
+See the [runnable README example](../README.md). Test generator changes against expected task
+selections. Proof cannot detect a generator bug that omits an input; shell and Dockerfile tracing
+stay in the repository's generator.
 
 
 ## JavaScript and TypeScript import inputs
@@ -1659,11 +1616,7 @@ secret and nonce, with its secret wrapped by RSA-3072 OAEP/SHA-256. Only ciphert
 Postgres. Every posting of jobs, by `post` or an offered run, deletes tail payloads older than seven days by
 database time and leaves the jobs. Local worker log retention is unchanged.
 
-The optional task field `logs: local` disables tail sending and does not enter the key,
-like `platforms`; selecting declaration bytes still keys those bytes. It is taken from the
-executed commit. The waiter instead names the worker host and retained path, stored as
-plaintext metadata with the opt-out reason. Legacy jobs without a key, no retained capture,
-expired tails and three lapsed leases with no worker result all print explicit no-log
+Legacy jobs without a key, no retained capture, expired tails and three lapsed leases with no worker result all print explicit no-log
 reasons. Encryption does not sanitize output: a tail may carry sensitive test output to
 anyone with access to a registered host's private key or displayed output, and anyone who can
 write to the store can register a key for later failures.
