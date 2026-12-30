@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,7 @@ const proof = '/home/proof/proof-host';
 const hostfile = '/home/proof/.config/proof/host.yaml';
 const events = '/run/fixture-service.events';
 let publicKey = '';
+beforeAll(() => Machine.prepare(), 180_000);
 afterAll(() => fixture.close());
 const read = (path: string) => machine.exec(['cat', path]);
 const asproof = (args: string[]) => machine.exec(['runuser', '-u', 'proof', '--', ...args]);
@@ -77,7 +78,7 @@ test.each(['https', 'ssh'])('%s credentials are rejected before SSH', async (sch
     'Host machine\n  HostName 127.0.0.1\n  Port 1\n',
   );
   const result = await offline.run();
-  expect(result.err).toContain('settings');
+  expect(result.err).toContain("worker 'bad': credential-bearing repository refused");
   expect(result.out + result.err).not.toContain('url-marker');
 });
 

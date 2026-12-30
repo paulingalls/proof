@@ -31,8 +31,8 @@ function mapping(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 function fields(value: Record<string, unknown>, allowed: string[]) {
-  if (Object.keys(value).some((key) => !allowed.includes(key)))
-    throw new Error('unknown settings field');
+  const unknown = Object.keys(value).find((key) => !allowed.includes(key));
+  if (unknown !== undefined) throw new Error(`unknown field '${unknown}'`);
 }
 function repository(value: unknown): Repository {
   if (typeof value !== 'string' || [...value].some((c) => /\s/.test(c) || c.charCodeAt(0) < 32))
@@ -41,12 +41,16 @@ function repository(value: unknown): Repository {
   let user: string | undefined;
   let port: string | undefined;
   let path: string | undefined;
+  // URL's own error repeats the text it was given, which can hold a password.
+  const parsed = URL.parse(value);
   if (value.startsWith('https://')) {
-    const url = new URL(value);
+    const url = parsed;
+    if (!url) throw new Error('invalid repository');
     if (url.username || url.password || url.search || url.hash)
       throw new Error('credential-bearing repository refused');
   } else if (value.startsWith('ssh://')) {
-    const url = new URL(value);
+    const url = parsed;
+    if (!url) throw new Error('invalid repository');
     if (url.password || url.search || url.hash)
       throw new Error('credential-bearing repository refused');
     host = url.hostname.toLowerCase();
@@ -88,6 +92,25 @@ async function command() {
   }
   const worker = config.workers.find((entry) => entry.name === selected);
   if (mode === 'ready') {
+    // A worker that failed before this run can be waiting 30 seconds to restart; this wakes it.
+    // It fails only while a host is still starting, and that host has no worker waiting.
+    const start = ['host', '--start', ...config.workers.map((entry) => entry.name)];
+    Bun.spawnSync(
+      [
+        'runuser',
+        '-u',
+        'proof',
+        '--',
+        process.execPath,
+        '--no-env-file',
+        `${stable}/src/cli.ts`,
+        ...start,
+      ],
+      {
+        env: { PATH: process.env.PATH, HOME: '/home/proof' },
+        stdio: ['ignore', 'inherit', 'inherit'],
+      },
+    );
     const deadline = Date.now() + 15000;
     for (;;) {
       let ready = true;
@@ -163,8 +186,14 @@ if (import.meta.main) {
   }
 }
 export function settings(source: string): Settings {
+  let document: unknown;
+  try {
+    document = Bun.YAML.parse(source);
+  } catch {
+    throw new Error('invalid YAML');
+  }
   refuseDuplicateKeys(source);
-  const root = mapping(Bun.YAML.parse(source));
+  const root = mapping(document);
   fields(root, ['ssh', 'store', 'workers']);
   if (typeof root.ssh !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(root.ssh))
     throw new Error('invalid ssh address or alias');
@@ -176,35 +205,40 @@ export function settings(source: string): Settings {
   )
     throw new Error('store must be host:port');
   const entries = Object.entries(mapping(root.workers)).map(([key, value]) => {
-    name(key);
-    const entry = mapping(value);
-    fields(entry, ['repo', 'tools', 'fresh', 'env']);
-    if (
-      entry.tools !== undefined &&
-      (typeof entry.tools !== 'string' || entry.tools.includes('\0'))
-    )
-      throw new Error('invalid tools script');
-    const proposed = workers(
-      JSON.stringify({
-        workers: {
-          [key]: {
-            path: `/home/proof/workers/${key}`,
-            fresh: entry.fresh,
-            env: entry.env,
-          },
-        },
-      }),
-    )[0];
-    if (!proposed) throw new Error('missing worker');
-    return {
-      name: key,
-      repo: repository(entry.repo),
-      tools: entry.tools as string | undefined,
-      fresh: proposed.fresh,
-      env: proposed.env,
-    };
+    try {
+      return machineWorker(key, value);
+    } catch (error) {
+      throw new Error(`worker '${key}': ${(error as Error).message}`);
+    }
   });
   return { ssh: root.ssh, store: root.store, workers: entries };
+}
+function machineWorker(key: string, value: unknown): MachineWorker {
+  name(key);
+  const entry = mapping(value);
+  fields(entry, ['repo', 'tools', 'fresh', 'env']);
+  if (entry.tools !== undefined && (typeof entry.tools !== 'string' || entry.tools.includes('\0')))
+    throw new Error('invalid tools script');
+  const proposed = workers(
+    JSON.stringify({
+      workers: {
+        [key]: {
+          path: `/home/proof/workers/${key}`,
+          fresh: entry.fresh,
+          env: entry.env,
+        },
+      },
+    }),
+    'settings',
+  )[0];
+  if (!proposed) throw new Error('missing worker');
+  return {
+    name: key,
+    repo: repository(entry.repo),
+    tools: entry.tools as string | undefined,
+    fresh: proposed.fresh,
+    env: proposed.env,
+  };
 }
 export function existing(worker: MachineWorker) {
   const file = '/home/proof/.config/proof/host.yaml';

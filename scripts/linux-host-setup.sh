@@ -37,8 +37,10 @@ for package in "${packages[@]}"; do
   [ "$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null || true)" = 'install ok installed' ] || missing+=("$package")
 done
 if [ "${#missing[@]}" -gt 0 ]; then
+  # A new machine's first boot runs apt too. Its status is its own; apt reports what matters here.
+  if command -v cloud-init >/dev/null; then cloud-init status --wait || true; fi
   apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "${missing[@]}"
 fi
 runstep user
 if ! id proof >/dev/null 2>&1; then useradd -m -s /bin/bash proof; fi
@@ -78,7 +80,6 @@ runstep firewall
 # SSH may listen on a nonstandard port; keep precisely those TCP ports reachable.
 ports=$(/usr/sbin/sshd -T | awk '$1 == "port" {print $2}')
 [ -n "$ports" ]
-ufw --force reset
 ufw default deny incoming
 ufw default allow outgoing
 for port in $ports; do ufw allow "$port/tcp"; done

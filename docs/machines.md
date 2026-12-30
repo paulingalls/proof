@@ -91,8 +91,9 @@ output, so keep them private.
 
 The command installs git, curl, unzip, certificates, build tools, procps, sudo and Ubuntu's Docker,
 compose and buildx packages. It installs the exact Bun minimum from proof's `engines.bun`, which
-is also the Linux test runner's version. It configures an SSH-only inbound firewall and persists
-IPv6 disabling for existing and new links.
+is also the Linux test runner's version. It closes the firewall to everything
+inbound but SSH, keeping any rule you added yourself. It turns IPv6 off for existing and new
+links, and keeps it off after a restart.
 
 The stable proof checkout uses this package version's `v<version>` tag. It is separate from every
 worker checkout and requires no runtime dependency installation. To try an unreleased version:
@@ -112,7 +113,8 @@ for an already matching entry are not applied. Removing a worker from settings d
 its existing host entry. Repairing a missing existing clone is also outside this command.
 
 Adding workers or moving the supervisor checkout drains an active host so its service can start
-it again with the new configuration. An unchanged rerun leaves its processes running. The
+it again with the new configuration. An unchanged rerun leaves its processes running, and
+starts any of these workers that was stopped or waiting to restart after a failure. The
 `proof-host` system service starts at boot and uses `Restart=always`; it supervises the host,
 and the host remains the worker supervisor. On the machine, as root:
 

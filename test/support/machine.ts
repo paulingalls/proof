@@ -40,7 +40,7 @@ const version = /^>=([0-9]+\.[0-9]+\.[0-9]+)$/.exec(pkg.engines.bun)?.[1];
 if (!version) throw new Error('engines.bun must be exactly >=X.Y.Z');
 const recipe = `FROM ubuntu:24.04
 COPY --from=oven/bun:${version} /usr/local/bin/bun /usr/local/bin/bun
-RUN printf 'path-exclude=/usr/share/doc/*\\npath-exclude=/usr/share/man/*\\npath-exclude=/usr/share/locale/*\\n' > /etc/dpkg/dpkg.cfg.d/proof-fixture && apt-get update -o Acquire::Languages=none && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server openssh-client git curl unzip ca-certificates build-essential procps sudo docker.io docker-compose-v2 docker-buildx ufw util-linux && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server openssh-client git curl unzip ca-certificates build-essential procps sudo docker.io docker-compose-v2 docker-buildx ufw util-linux && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /run/sshd && ssh-keygen -A && useradd -m -s /bin/bash git && passwd -d git && printf 'PermitRootLogin prohibit-password\\nPasswordAuthentication no\\n' > /etc/ssh/sshd_config.d/fixture.conf
 `;
 const image = `proof-machine:${Bun.hash(recipe).toString(16)}`;
@@ -87,13 +87,8 @@ export class Machine {
     mkdirSync(join(scratch, 'config/proof/machines'), { recursive: true });
     this.env = { ...process.env, HOME: scratch, XDG_CONFIG_HOME: join(scratch, 'config') };
   }
-  async start() {
-    for (const id of checked(['docker', 'ps', '-aq', '--filter', `label=${label}`])
-      .split('\n')
-      .filter(Boolean)) {
-      const info = owned(id);
-      if (Date.parse(info.Created) < Date.now() - 900000) remove(id);
-    }
+  /** Downloads packages once per recipe and machine, so it runs outside a test's deadline. */
+  static async prepare() {
     for (const tag of checked([
       'docker',
       'image',
@@ -115,6 +110,14 @@ export class Machine {
       });
       if (await build.exited) throw new Error('machine image build failed');
       console.log(`machine image build: ${Date.now() - begin} ms`);
+    }
+  }
+  async start() {
+    for (const id of checked(['docker', 'ps', '-aq', '--filter', `label=${label}`])
+      .split('\n')
+      .filter(Boolean)) {
+      const info = owned(id);
+      if (Date.parse(info.Created) < Date.now() - 900000) remove(id);
     }
     const ephemeral =
       process.platform === 'darwin'
