@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { command, launch as launchRun, share } from './support/budget';
+import { claims, command, launch as launchRun, share } from './support/budget';
 import { fixture, task as local, stop, until } from './support/jobs';
 import { Postgres, waitFor } from './support/postgres';
 import { directory, gated, launch, setup, task } from './support/work';
@@ -80,26 +80,22 @@ for (const trigger of ['local', 'remote', 'return']) {
         }
       }
       await waitFor(async () => existsSync(join(control, 'stopping')));
-      if (!remote) await Bun.sleep(3100);
       if (returning)
         await f.sql`UPDATE jobs SET claim_host = NULL, claim_token = NULL, claimed_at = NULL WHERE task = 'dependent'`;
+      if (!remote || returning) await Bun.sleep(3100);
       holder.mark('release-holder');
       await waitFor(async () => existsSync(join(control, 'pending')) || later.has('later'));
       expect(
         { pending: existsSync(join(control, 'pending')), later: later.has('later') },
-        `${offered.out()} ${offered.err()}\n${behind.text()}\n${JSON.stringify(rows())}`,
+        `${offered.out()} ${offered.err()}\n${behind.text()}\n${JSON.stringify(rows())}\nclaims: ${JSON.stringify(claims(holder))}`,
       ).toEqual({ pending: true, later: false });
       if (remote) {
         writeFileSync(join(control, 'release-pending'), '');
         if (returning) {
           await waitFor(async () => /progress:.*task pending/.test(offered?.out() ?? ''));
           later.mark('release-later');
-          await waitFor(async () => {
-            const [job] =
-              await f.sql`SELECT claim_host, outcome FROM jobs WHERE task = 'dependent'`;
-            return job.claim_host !== null || job.outcome !== null;
-          });
-          await Bun.sleep(500);
+          await behind.green();
+          expect(existsSync(join(control, 'dependent'))).toBe(false);
           writeFileSync(join(control, 'release-stopping'), '');
           await waitFor(
             async () => existsSync(join(control, 'dependent')) || offered?.child.exitCode !== null,
@@ -117,7 +113,7 @@ for (const trigger of ['local', 'remote', 'return']) {
       }
     } catch (error) {
       throw new Error(
-        `${error}\noffer: ${offered?.out()} ${offered?.err()}\nworker: ${worker?.out()} ${worker?.err()}\njobs: ${JSON.stringify(await f.sql`SELECT task, claim_host, outcome FROM jobs`)}`,
+        `${error}\noffer: ${offered?.out()} ${offered?.err()}\nworker: ${worker?.out()} ${worker?.err()}\njobs: ${JSON.stringify(await f.sql`SELECT task, claim_host, outcome FROM jobs`)}\nclaims: ${JSON.stringify(claims(holder))}`,
       );
     } finally {
       for (const id of ['seed', 'dependent', 'pending', 'stopping'])

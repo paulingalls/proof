@@ -84,6 +84,11 @@ export class Providers {
     return attempt !== undefined && !attempt.stopped;
   }
 
+  stopping(name: string, slot?: number) {
+    const attempt = this.attempts.get(name)?.get(this.instanceSlot(name, slot));
+    return attempt?.stopped === true && !attempt.stopDone;
+  }
+
   settled(name: string, slot?: number) {
     const attempt = this.attempts.get(name)?.get(this.instanceSlot(name, slot));
     return attempt?.settled === true && !attempt.stopped;

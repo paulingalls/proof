@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.80.6
+
+- A task whose provider is still stopping waits without holding cores, a job slot or a lane slot, and
+  starts the provider again once the stop has ended. Before, it held them through the stop, and ready
+  tasks waited behind it.
+
 ## 0.80.5
 
 - A run that cannot clear its rows from the core budget's ledger, because the file stays locked for

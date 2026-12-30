@@ -248,15 +248,17 @@ export async function dispatch({
             !processes.cancelled &&
             needs.some(
               (name) =>
-                !providers.settled(name, allocation.slot) &&
-                (providers.attemptedInstance(name, allocation.slot) ||
-                  [...active.values()].some(
-                    (entry) =>
-                      (providers.lane(name) === undefined || entry.slot === allocation.slot) &&
-                      view().tasks.get(entry.id)?.needs?.includes(name),
-                  )),
+                providers.stopping(name, allocation.slot) ||
+                (!providers.settled(name, allocation.slot) &&
+                  (providers.attemptedInstance(name, allocation.slot) ||
+                    [...active.values()].some(
+                      (entry) =>
+                        (providers.lane(name) === undefined || entry.slot === allocation.slot) &&
+                        view().tasks.get(entry.id)?.needs?.includes(name),
+                    ))),
             )
           ) {
+            gated = true;
             excluded.add(entry.id);
             continue;
           }
@@ -377,8 +379,8 @@ export async function dispatch({
     }
     if (!active.size && !starts.size && !gated && !watched.size) break;
     // Nothing notifies this loop when another run releases its claim or a remote job changes,
-    // so only a held task, an aborted run that must still wake its waiters, or an offered run
-    // polls; a timer left pending would also keep a finished run alive until it fired.
+    // so a held task, a task waiting for its provider, an aborted run with waiters, or an offered
+    // run polls; a timer left pending would also keep a finished run alive until it fired.
     let poll: ReturnType<typeof setTimeout> | undefined;
     const polled =
       gated || held || failed() || source?.observe
