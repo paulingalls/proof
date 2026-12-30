@@ -1314,13 +1314,13 @@ bin starts with `env -S`, which BusyBox (Alpine) lacks.
 
 ### Ubuntu worker machines
 
-`bun --no-env-file scripts/linux-host add <name> [--proof-ref <ref>]` provisions Ubuntu 24.04
+`bun --no-env-file scripts/linux-host.ts add <name> [--proof-ref <ref>]` provisions Ubuntu 24.04
 over root SSH from `~/.config/proof/machines/<name>.yaml` (or `$XDG_CONFIG_HOME/proof/machines/`).
 It installs system tools, the tested Bun, repository deploy keys and a boot-enabled `proof-host`
 service, then uses `host add` for new workers. Matching existing workers are left alone.
 With the owner's URL in `~/.config/proof/store-owner`, it creates a restricted store login
 for the machine. `store: tunnel` installs a separate reverse SSH tunnel on a Mac whose store
-listens on loopback. `scripts/linux-host remove <name> [--gone]` finishes running jobs and
+listens on loopback. `scripts/linux-host.ts remove <name> [--gone]` finishes running jobs and
 revokes the machine's access; it leaves the machine and its clones. See
 [machine setup](docs/machines.md) for the settings, prerequisites and installed-package path.
 

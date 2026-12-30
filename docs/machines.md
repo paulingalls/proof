@@ -1,12 +1,12 @@
 # Ubuntu worker machines
 
-`scripts/linux-host add <name> [--proof-ref <ref>]` provisions an Ubuntu 24.04 machine over
+`scripts/linux-host.ts add <name> [--proof-ref <ref>]` provisions an Ubuntu 24.04 machine over
 root SSH. Run it from the proof checkout, or from a project that installs proof by git tag:
 
 ```sh
-bun --no-env-file scripts/linux-host add test
+bun --no-env-file scripts/linux-host.ts add test
 # From a consuming project:
-bun --no-env-file node_modules/@pi-innovations/proof/scripts/linux-host add test
+bun --no-env-file node_modules/@pi-innovations/proof/scripts/linux-host.ts add test
 ```
 
 The script finds its shell payload beside itself, regardless of your current directory. The git
@@ -79,7 +79,7 @@ The machine script delegates cloning, tools, setup and host-file writes to that 
 ## DigitalOcean example
 
 Other clouds need only an Ubuntu 24.04 machine and its SSH address; use the generic
-`scripts/linux-host add` above. The optional DigitalOcean example creates the cloud resources,
+`scripts/linux-host.ts add` above. The optional DigitalOcean example creates the cloud resources,
 then calls that same command:
 
 ```sh
@@ -116,7 +116,7 @@ Failures after allocation name the resource that is still being billed and give 
 command. The example never deletes a droplet. Remove proof access before deleting the machine:
 
 ```sh
-bun --no-env-file scripts/linux-host remove test
+bun --no-env-file scripts/linux-host.ts remove test
 doctl compute droplet delete test
 ```
 
@@ -169,7 +169,7 @@ The stable proof checkout uses this package version's `v<version>` tag. It is se
 worker checkout and requires no runtime dependency installation. To try an unreleased version:
 
 ```sh
-bun --no-env-file scripts/linux-host add test --proof-ref <commit-or-ref>
+bun --no-env-file scripts/linux-host.ts add test --proof-ref <commit-or-ref>
 ```
 
 The ref must contain the machine scripts. A later command without `--proof-ref` returns the
@@ -207,9 +207,9 @@ Drain waits for current work. The service starts a new host after it exits.
 Run removal before deleting its workers or repositories from the settings:
 
 ```sh
-bun --no-env-file scripts/linux-host remove test
+bun --no-env-file scripts/linux-host.ts remove test
 # Only when the machine has been lost; this never contacts it:
-bun --no-env-file scripts/linux-host remove test --gone
+bun --no-env-file scripts/linux-host.ts remove test --gone
 ```
 
 Normal removal first uses `host --stop` to finish running jobs and prevent worker restarts while

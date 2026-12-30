@@ -6,7 +6,8 @@ import { exists, installed, login, owner, revoke } from './linux-host-login';
 import { name, settings, storeEndpoint } from './linux-host-settings';
 import { eligible, Tunnel } from './linux-host-tunnel';
 
-const usage = 'usage: scripts/linux-host add <name> [--proof-ref <ref>] | remove <name> [--gone]';
+const usage =
+  'usage: scripts/linux-host.ts add <name> [--proof-ref <ref>] | remove <name> [--gone]';
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 async function main() {
   const [verb, machine, ...options] = process.argv.slice(2);

@@ -328,7 +328,7 @@ REVOKE INSERT, UPDATE, DELETE ON schema_stamps, schema_version FROM proof_client
 
 Then one login per host, so no password is shared between machines:
 
-For Ubuntu workers, `scripts/linux-host add <name>` automates the login and writes the machine's
+For Ubuntu workers, `scripts/linux-host.ts add <name>` automates the login and writes the machine's
 store file. Keep the owner URL in the invoking machine's `store-owner`, mode 0600, and apply the
 SQL block above first. Every add, including a repeat, checks that owner connection and
 `proof_client` before provisioning. `store: tunnel` in the machine settings uses a separate Mac

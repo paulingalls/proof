@@ -83,7 +83,7 @@ const args = process.argv.slice(2);
 const command = process.argv[1].split('/').at(-1);
 appendFileSync(root+'/events.jsonl', JSON.stringify({command,args,pin:existsSync(root+'/state/proof/machines/test/known_hosts'),settings:readFileSync(root+'/config/proof/machines/test.yaml','utf8')})+'\\n');
 const save = () => writeFileSync(root+'/cloud.json',JSON.stringify(state));
-if(command==='linux-host') process.exit(state.fail==='add' ? 7 : 0);
+if(command==='linux-host.ts') process.exit(state.fail==='add' ? 7 : 0);
 if(command==='ssh-keyscan') { state.scans++; save(); if(state.scans===1) { console.error('not ready'); process.exit(1); } console.log('192.0.2.42 ssh-ed25519 fake'); process.exit(0); }
 const op = args.slice(0,3).join(' ');
 if(op==='compute size list') console.log(JSON.stringify(state.sizes));
@@ -99,7 +99,7 @@ else if(op==='compute droplet create') {
   save(); console.log(JSON.stringify(state.firewalls));
 } else { console.error('unexpected fake command '+args.join(' ')); process.exit(99); }
 `;
-  for (const path of ['bin/doctl', 'bin/ssh-keyscan', 'scripts/linux-host']) {
+  for (const path of ['bin/doctl', 'bin/ssh-keyscan', 'scripts/linux-host.ts']) {
     writeFileSync(join(root, path), fake);
     chmodSync(join(root, path), 0o755);
   }
@@ -192,7 +192,7 @@ for (const terminal of [true, false])
     expect(f.state().firewalls).toHaveLength(1);
     expect(events.filter((e) => e.command === 'ssh-keyscan')).toHaveLength(2);
     expect(events.at(-1)).toMatchObject({
-      command: 'linux-host',
+      command: 'linux-host.ts',
       args: ['add', 'test'],
       pin: false,
       settings: source.replace('ssh: machine', 'ssh: 192.0.2.42'),

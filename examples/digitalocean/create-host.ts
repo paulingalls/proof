@@ -176,7 +176,7 @@ try {
     [
       process.execPath,
       '--no-env-file',
-      new URL('../../scripts/linux-host', import.meta.url).pathname,
+      new URL('../../scripts/linux-host.ts', import.meta.url).pathname,
       'add',
       machine,
     ],
@@ -188,7 +188,7 @@ try {
   console.error(`create-host: ${(error as Error).message}`);
   if (billed)
     console.error(
-      `Droplet ${machine} (${billed}) is still being billed. After scripts/linux-host remove ${machine}, delete it with: doctl compute droplet delete ${billed}`,
+      `Droplet ${machine} (${billed}) is still being billed. After scripts/linux-host.ts remove ${machine}, delete it with: doctl compute droplet delete ${billed}`,
     );
   process.exitCode = 1;
 }

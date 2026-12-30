@@ -9,7 +9,7 @@ const clock = 'test/support/fast-clock.ts';
 const machineInputs = [
   'scripts/linux-host-tunnel.ts',
   'scripts/linux-host-login.ts',
-  'scripts/linux-host',
+  'scripts/linux-host.ts',
   'scripts/linux-host-setup.sh',
   'scripts/linux-host-settings.ts',
   'docs/store.md',

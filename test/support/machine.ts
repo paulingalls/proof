@@ -245,7 +245,7 @@ export class Machine {
       [
         process.execPath,
         '--no-env-file',
-        new URL('../../scripts/linux-host', import.meta.url).pathname,
+        new URL('../../scripts/linux-host.ts', import.meta.url).pathname,
         verb,
         machine,
         ...args,
