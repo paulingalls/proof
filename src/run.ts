@@ -17,7 +17,7 @@ import { type ClaimSource, dispatch } from './run-admission';
 import { runOptions, validateTarget } from './run-options';
 import { RunProcesses } from './run-process';
 import { runTask, type TaskResult } from './run-task';
-import { localDay, Store } from './store';
+import { Store } from './store';
 import { pricesFor } from './timing';
 
 export { runUsage } from './run-options';
@@ -78,7 +78,6 @@ export async function executeRun({
   const ids = [...roster.keys()];
   const store = await Store.open(selected.project);
   const summary: string[] = [];
-  const skipped: string[] = [];
   const gaps = new Map<string, string[]>();
   const counts: Record<TaskResult['outcome'], number> = {
     green: 0,
@@ -265,9 +264,8 @@ export async function executeRun({
               : 0;
     }
     if (!budget) throw new Error('core budget is not open');
-    const today = localDay(new Date());
     // Proven tasks too: an edit during the run can revise one to RUN, which then needs its price.
-    const history = (await store.history(initial.project, today, today, { tasks: ids })).results;
+    const history = await store.history(initial.project, { tasks: ids });
     const prices = pricesFor(history);
     budget.history(history, initial.tasks, initial.providers);
     const heldSeconds = budget.heldSeconds.bind(budget);
@@ -348,7 +346,6 @@ export async function executeRun({
           allocation,
           view: () => selected,
           refresh,
-          skipped: (id) => skipped.push(id),
           fresh,
           forceReason: forceReason(id),
           strictInputs,
@@ -440,7 +437,6 @@ export async function executeRun({
     await providers.drain();
     if (processes.failure) throw processes.failure.error;
     processes.memory.check();
-    await store.skip(initial.project, skipped);
     const failures = providers.failures();
     if (failures.length) failed = true;
     console.log(

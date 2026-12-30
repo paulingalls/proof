@@ -32,7 +32,7 @@ function fixture(tasks: Record<string, Task>) {
 }
 
 for (const jobs of ['1', '2']) {
-  test(`all-proven output prints each task once with jobs ${jobs}, retaining skip counts`, () => {
+  test(`all-proven output prints each task once with jobs ${jobs}`, () => {
     const s = fixture({
       a: { run: 'exit 99', inputs: ['src/a.ts'] },
       b: { run: 'exit 99', inputs: ['src/a.ts'] },
@@ -43,7 +43,7 @@ for (const jobs of ['1', '2']) {
     expect(plan.every((line) => line.startsWith('PROVEN '))).toBe(true);
     using db = new Database(join(s.env.PROOF_STATE_DIR, 'proof.db'));
     const results = db.query('SELECT * FROM results ORDER BY rowid').all();
-    for (const count of [1, 2]) {
+    for (let i = 0; i < 2; i++) {
       const result = s.cli('run', '--jobs', jobs);
       expect(result.code).toBe(0);
       expect(result.err).toBe('');
@@ -56,10 +56,6 @@ for (const jobs of ['1', '2']) {
         ].join('\n'),
       );
       expect(db.query('SELECT * FROM results ORDER BY rowid').all()).toEqual(results);
-      expect(db.query('SELECT task, count FROM skips ORDER BY task').all()).toEqual([
-        { task: 'a', count },
-        { task: 'b', count },
-      ]);
     }
   });
 

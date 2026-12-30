@@ -75,7 +75,6 @@ test('since narrows plan and run, selectors and jobs without recording unreached
     expect(existsSync(join(s.dir, 'reached'))).toBe(true);
     expect(existsSync(join(s.dir, 'unreached'))).toBe(false);
     expect(s.records('results')).toEqual([{ task: 'reached' }]);
-    expect(s.records('skips')).toEqual([]);
     const counts = 'green 1, red 0, incomplete 0, proven 0, unreached 1';
     expect(result.out.match(/^progress:/gm)).toHaveLength(2);
     expect(result.out).toContain(`progress: 2/2 done; ${counts}; task reached\n`);
@@ -100,7 +99,6 @@ test('current proof wins even across changed or absent historical tasks; contest
   const ordinary = JSON.parse(s.cli('plan', '--json').out);
   expect(s.rows()[0]).toEqual(ordinary[0]);
   expect(s.cli('run', '--since', s.base).code).toBe(0);
-  expect(s.records('skips')).toEqual([{ task: 'reached' }]);
   expect(s.cli('record', 'reached', '--outcome', 'red').code).toBe(0);
   const head = s.repo.git('rev-parse', 'HEAD');
   expect(s.cli('run', '--since', head).out).toContain('RUN reached: contested:');
@@ -224,8 +222,6 @@ test('unreached tasks start no provider and earn no savings, including prior red
   expect(s.records('results')).toEqual([]);
   const empty = JSON.parse(s.cli('stats', '--json').out);
   expect(empty.tasks[0].runs).toBe(0);
-  expect(empty.saved.current.seconds).toBe(0);
-  expect(empty.saved.current.unpricedSkips).toBe(0);
   expect(s.cli('record', 'unreached', '--outcome', 'red').code).toBe(0);
   const result = s.cli('run', '--since', base);
   expect(result.code).toBe(0);
@@ -233,10 +229,6 @@ test('unreached tasks start no provider and earn no savings, including prior red
   expect(existsSync(join(s.dir, 'provider'))).toBe(false);
   expect(existsSync(join(s.dir, 'unreached'))).toBe(false);
   expect(s.records('results')).toEqual([{ task: 'unreached' }]);
-  expect(s.records('skips')).toEqual([]);
-  const stats = JSON.parse(s.cli('stats', '--json').out);
-  expect(stats.saved.current.seconds).toBe(0);
-  expect(stats.saved.current.unpricedSkips).toBe(0);
 });
 
 test('unknown refs fail even with proof; mode conflicts and missing refs are usage errors', () => {

@@ -20,10 +20,6 @@ export interface Backend {
   remote: boolean;
 }
 
-export function localDay(date = new Date()) {
-  return `${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
 type HistoryResult = {
   task: string;
   outcome: Outcome;
@@ -31,10 +27,8 @@ type HistoryResult = {
   cpu_seconds: number | null;
   platform: string | null;
   peak_gb: number | null;
-  held_seconds: number | null;
   finished_at: string;
 };
-type Skip = { task: string; day: string; count: number };
 
 export class Store {
   private closed = false;
@@ -342,23 +336,6 @@ export class Store {
     }
   }
 
-  async skip(project: string, tasks: string[]) {
-    if (!tasks.length) return;
-    const day = localDay();
-    const statement = `INSERT INTO skips (project, task, day, count) VALUES
-      ${tasks.map(() => '(?, ?, ?, 1)').join(', ')}
-      ON CONFLICT (project, task, day) DO UPDATE SET count = skips.count + excluded.count`;
-    const values = tasks.flatMap((task) => [project, task, day]);
-    await this.local.query(statement, ...values);
-    if (this.remote && !this.offline) {
-      try {
-        await this.remote.query(statement, ...values);
-      } catch (error) {
-        this.fallback(error);
-      }
-    }
-  }
-
   async flakes(project: string, start: string) {
     const read = async (query: Query) =>
       (
@@ -384,26 +361,19 @@ export class Store {
   }
 
   /** Name `tasks` unless every one is needed: a long history is hundreds of megabytes in memory. */
-  async history(project: string, start: string, end: string, { tasks }: { tasks?: string[] } = {}) {
+  async history(project: string, { tasks }: { tasks?: string[] } = {}) {
     const only = !tasks
       ? ''
       : tasks.length
         ? `AND r.task IN (${tasks.map(() => '?').join(', ')})`
         : 'AND 1 = 0';
-    const read = async (query: Query) => ({
-      results: await query<HistoryResult>(
-        `SELECT r.task, r.outcome, r.seconds, r.cpu_seconds, r.platform, r.held_seconds, r.peak_gb, r.finished_at
+    const read = (query: Query) =>
+      query<HistoryResult>(
+        `SELECT r.task, r.outcome, r.seconds, r.cpu_seconds, r.platform, r.peak_gb, r.finished_at
         FROM results r WHERE r.project = ? AND r.outcome <> 'manual' ${only}`,
         project,
         ...(tasks ?? []),
-      ),
-      skips: await query<Skip>(
-        'SELECT task, day, count FROM skips WHERE project = ? AND day >= ? AND day < ?',
-        project,
-        start,
-        end,
-      ),
-    });
+      );
     return this.sharedThenLocal(read);
   }
 

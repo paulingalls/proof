@@ -64,10 +64,6 @@ export async function initialize(backend: Backend) {
         project TEXT NOT NULL, task TEXT NOT NULL, key TEXT NOT NULL,
         result_id INTEGER NOT NULL REFERENCES results(id), PRIMARY KEY (project, task, key)
       )`);
-    await query(`CREATE TABLE IF NOT EXISTS skips (
-      project TEXT NOT NULL, task TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL,
-      PRIMARY KEY (project, task, day)
-    )`);
     if (backend.remote) {
       await initializeJobs(query);
       await initializeGenerated(query);
