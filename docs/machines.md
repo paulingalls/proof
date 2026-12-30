@@ -76,6 +76,58 @@ The project must supply installed proof through its normal `worker.setup`, as de
 [host add](commands.md#keeping-a-hosts-workers-running). Proof's own checkout runs its source CLI.
 The machine script delegates cloning, tools, setup and host-file writes to that command.
 
+## DigitalOcean example
+
+Other clouds need only an Ubuntu 24.04 machine and its SSH address; use the generic
+`scripts/linux-host add` above. The optional DigitalOcean example creates the cloud resources,
+then calls that same command:
+
+```sh
+bun --no-env-file examples/digitalocean/create-host.ts test --size s-2vcpu-2gb --region nyc1 --ssh-key 123
+```
+
+Install and authenticate your own `doctl` first (`doctl auth init`), and select your size,
+region and registered SSH key ID. Your corresponding private key must be available to root SSH.
+Prepare the settings and store-owner described above first, using a top-level `ssh: machine`
+placeholder in the settings. The example validates settings before allocation and replaces only
+that address line with the droplet's public IPv4, preserving the rest of the file and its mode.
+
+There is no default size. The question shows the size's hourly and monthly prices from `doctl`
+before buying an Ubuntu 24.04 droplet. Answer yes to proceed; no, an empty answer or EOF refuses.
+Without a terminal, pass `--yes` to authorize creation; piped yes alone does not authorize it:
+
+```sh
+bun --no-env-file examples/digitalocean/create-host.ts test --size s-2vcpu-2gb --region nyc1 --ssh-key 123 --yes
+```
+
+A repeat reuses the exact-name droplet. Its question names the existing ID, size and region;
+changing the flags does not resize it. Each run manages the cloud firewall `proof-test`, creating
+it once or replacing its rules and attachment on retry. That firewall admits only TCP SSH on
+port 22 from IPv4 and IPv6, with outbound TCP, UDP and ICMP allowed. Other attached firewalls
+are left alone. The example waits for SSH to answer before calling `linux-host add`, which
+owns authentication, host-key pinning and guest setup.
+
+Only a new allocation clears this machine's old `known_hosts` pin, just before the create request,
+so a retry after an interrupted allocation finds no stale pin. Reuse preserves it: a changed-key
+refusal still needs trusted verification before replacing the pin. Other machine state and
+credentials remain untouched.
+
+Failures after allocation name the resource that is still being billed and give its deletion
+command. The example never deletes a droplet. Remove proof access before deleting the machine:
+
+```sh
+bun --no-env-file scripts/linux-host remove test
+doctl compute droplet delete test
+```
+
+Use `remove test --gone` only if the machine has already been lost. The managed cloud firewall
+remains available for a replacement droplet; when retiring the name, delete `proof-test` through
+DigitalOcean after the droplet is removed.
+
+A DigitalOcean disk cannot shrink. A plan with a smaller disk requires a new droplet; CPU/RAM-only
+resizes can go back down with the disk held fixed. See
+[DigitalOcean's downsizing documentation](https://docs.digitalocean.com/support/can-i-make-my-droplet-smaller/).
+
 ## Repositories and privileges
 
 HTTPS repositories are read anonymously. An unreadable HTTPS repository fails and asks for its

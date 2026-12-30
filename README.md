@@ -1324,6 +1324,19 @@ listens on loopback. `scripts/linux-host remove <name> [--gone]` finishes runnin
 revokes the machine's access; it leaves the machine and its clones. See
 [machine setup](docs/machines.md) for the settings, prerequisites and installed-package path.
 
+To create a DigitalOcean machine first, install and authenticate `doctl`, prepare those settings
+with `ssh: machine`, and run the optional example with your size, region and SSH key ID:
+
+```sh
+bun --no-env-file examples/digitalocean/create-host.ts test --size s-2vcpu-2gb --region nyc1 --ssh-key 123
+```
+
+It shows hourly and monthly prices and asks before creating resources (`--yes` for nonterminal
+use), manages the `proof-test` SSH firewall, writes the public address and calls `linux-host add`.
+Retries reuse the named droplet; a new allocation clears only its old host-key pin. Follow
+[the example's removal and resize guidance](docs/machines.md#digitalocean-example) before
+replacing or deleting a billed droplet. Other clouds need only an Ubuntu machine and SSH address.
+
 ### Keeping a host's workers running
 
 Run `proof host` from any directory, using an install no worker checks out. Add a project's
