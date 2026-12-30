@@ -141,6 +141,23 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     expect(report.code, report.err).toBe(0);
     secondWorker.child.kill('SIGTERM');
     await exited(secondWorker.child, secondWorker.done);
+    writeFileSync(tick, '0');
+    await f.sql`UPDATE host_minutes SET idle_while_waiting = false`;
+    const restarted = launch(
+      other,
+      ['work', '--fresh'],
+      { ...f.workerEnv, PROOF_CPUS: '2' },
+      preload,
+    );
+    await waitFor(async () => (await beaten()).length > 0);
+    await f.sql`UPDATE workers SET seen_at = 'epoch' WHERE project = 'other'`;
+    writeFileSync(tick, String(ticks));
+    await waitFor(async () => (await beaten()).length > 0);
+    expect(await f.sql`SELECT idle_while_waiting FROM host_minutes`).toEqual([
+      { idle_while_waiting: false },
+    ]);
+    restarted.child.kill('SIGTERM');
+    await exited(restarted.child, restarted.done);
     writeFileSync(burning, '0');
     await f.sql`UPDATE jobs SET platforms = '["another-platform"]'`;
     await beat();

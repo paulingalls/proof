@@ -115,7 +115,7 @@ test('host usage covers readings only and queue percentiles sample each minute o
   }
   await sql`INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting)
     VALUES ('outside', date_trunc('minute', clock_timestamp()) - interval '32 days', 0, 2, 999, true)`;
-  await sql`UPDATE host_minutes SET hold_reasons = '{"reserved":true,"memory":true}' WHERE host = 'alpha' AND idle_while_waiting`;
+  await sql`UPDATE host_minutes SET hold_reasons = '{"reserved":true,"memory":true,"solo":true}' WHERE host = 'alpha' AND idle_while_waiting`;
   await sql`UPDATE host_minutes SET hold_reasons = '{"reserved":true}' WHERE host = 'alpha' AND NOT waiting`;
   const result = cli('stats', '--json');
   expect(result.code, result.err).toBe(0);
@@ -126,6 +126,7 @@ test('host usage covers readings only and queue percentiles sample each minute o
     reasons: [
       { reason: 'reserved', minutes: 2 },
       { reason: 'memory', minutes: 1 },
+      { reason: 'solo', minutes: 1 },
     ],
     reasonMinutes: 2,
     cpus: 10,
@@ -138,6 +139,8 @@ test('host usage covers readings only and queue percentiles sample each minute o
   expect(hosts[0].busyCores).toBeCloseTo(4, 10);
   expect(hosts[1]).toMatchObject({
     host: 'beta',
+    reasons: [],
+    reasonMinutes: 0,
     busyCores: 1,
     cpus: 2,
     idleWhileWaitingMinutes: 0,
@@ -159,7 +162,7 @@ test('host usage covers readings only and queue percentiles sample each minute o
     'beta: busy 1 of 2 CPUs; idle while waiting 0/0 judged minutes (unavailable); waiting 4 minutes (unavailable idle of 0 judged waiting minutes)',
   );
   expect(cli('stats').out).toContain(
-    'alpha: reasons reserved 2 minutes; memory 1 minutes; counts overlap; minutes without reasons are left out',
+    'alpha: reasons reserved 2 minutes; memory 1 minutes; solo 1 minutes; counts overlap; minutes without reasons are left out',
   );
   expect(cli('stats').out).toContain('beta: reasons unavailable');
   expect(cli('stats').out).toContain('queue: median 1; p90 7.6; sampled peak 10; coverage');
