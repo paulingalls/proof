@@ -62,16 +62,29 @@ export type CoreUsage = {
 export const roomInMemory = (usage: CoreUsage, gb: number) =>
   usage.memory + gb <= usage.memoryCapacity && gb <= usage.free;
 
-export function fits(usage: CoreUsage, price: number | null, gb: number | null) {
-  return (
-    usage.count === 0 ||
-    ((price === null ||
-      Math.max(
-        usage.claimed,
-        usage.measuredBusy === undefined ? 0 : usage.measuredBusy + usage.youngClaimed,
-      ) +
-        price <=
-        usage.capacity) &&
-      (gb === null || roomInMemory(usage, gb)))
-  );
+export type HoldReason =
+  | 'reserved'
+  | 'busy'
+  | 'memory'
+  | 'containers'
+  | 'line'
+  | 'unexplained'
+  | 'solo';
+
+export function shortages(usage: CoreUsage, price: number | null, gb: number | null) {
+  const reasons: HoldReason[] = [];
+  if (!usage.count) return reasons;
+  if (price !== null) {
+    if (usage.claimed + price > usage.capacity) reasons.push('reserved');
+    else if (
+      usage.measuredBusy !== undefined &&
+      usage.measuredBusy + usage.youngClaimed + price > usage.capacity
+    )
+      reasons.push('busy');
+  }
+  if (gb !== null && !roomInMemory(usage, gb)) reasons.push('memory');
+  return reasons;
 }
+
+export const fits = (usage: CoreUsage, price: number | null, gb: number | null) =>
+  !shortages(usage, price, gb).length;

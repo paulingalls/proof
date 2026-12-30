@@ -1,4 +1,4 @@
-import type { CoreUsage } from './host-room';
+import type { CoreUsage, HoldReason } from './host-room';
 import type { JobNeeds } from './job-needs';
 import { expireHistory } from './jobs-schema';
 import type { Backend, Outcome, Query } from './store';
@@ -47,6 +47,8 @@ export type Job = {
   finished_at: string | null;
   generated: string | null;
 };
+
+export type EligibleJob = Pick<Job, 'id' | 'price' | 'peak_gb' | 'container_gb' | 'class'>;
 
 export type Worker = {
   kind: JobKind;
@@ -161,27 +163,29 @@ export class Jobs {
     usage: CoreUsage,
     kind: JobKind = 'ordinary',
     noRoom?: string,
-    figure?: { busy: number; cpus: number; waiting: string[] },
+    figure?: { busy: number; cpus: number; waiting?: Record<string, HoldReason[]> },
   ) {
     const waiting = eligibility(project, platform, [], kind);
     const cpuFree = !!figure && figure.busy <= 0.6 * figure.cpus;
-    const rows = await this.query<{ id: string }>(
-      `WITH eligible AS (SELECT id::text AS id FROM jobs WHERE ${waiting.predicate}), registered AS (INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, no_room, seen_at)
+    const rows = await this.query<EligibleJob>(
+      `WITH eligible AS (SELECT id::text AS id, price, peak_gb, container_gb, class FROM jobs WHERE ${waiting.predicate}), registered AS (INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, no_room, seen_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, clock_timestamp())
        ON CONFLICT (project, host) DO UPDATE SET platform = excluded.platform,
        capacity = excluded.capacity, claimed = excluded.claimed,
        proof_version = excluded.proof_version, no_room = excluded.no_room, seen_at = excluded.seen_at
        ${
          figure
-           ? `), minute AS (INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting, idle_while_waiting)
+           ? `), minute AS (INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting, idle_while_waiting, hold_reasons)
          SELECT ?, date_trunc('minute', clock_timestamp()), ?, ?,
            (SELECT count(*) FROM jobs WHERE ${unclaimed}),
            EXISTS (SELECT 1 FROM eligible),
-           ? = 1 AND EXISTS (SELECT 1 FROM eligible WHERE id IN (SELECT jsonb_array_elements_text(?::text::jsonb)))
+           CASE WHEN ?::int IS NULL THEN NULL ELSE ? = 1 AND EXISTS (SELECT 1 FROM eligible WHERE id IN (SELECT jsonb_object_keys(?::text::jsonb))) END,
+           (SELECT jsonb_object_agg(reason, true) FROM (SELECT DISTINCT jsonb_array_elements_text(value) AS reason FROM jsonb_each(?::text::jsonb) WHERE key IN (SELECT id FROM eligible) AND ? = 1) reasons)
          ON CONFLICT (host, minute) DO UPDATE SET waiting = host_minutes.waiting OR excluded.waiting,
-           idle_while_waiting = coalesce(host_minutes.idle_while_waiting, false) OR excluded.idle_while_waiting`
+           idle_while_waiting = coalesce(host_minutes.idle_while_waiting OR excluded.idle_while_waiting, host_minutes.idle_while_waiting, excluded.idle_while_waiting),
+           hold_reasons = coalesce(host_minutes.hold_reasons || excluded.hold_reasons, host_minutes.hold_reasons, excluded.hold_reasons)`
            : ''
-}) SELECT id FROM eligible`,
+}) SELECT * FROM eligible`,
       ...waiting.values,
       project,
       encode(host, kind),
@@ -191,10 +195,19 @@ export class Jobs {
       version,
       noRoom ?? null,
       ...(figure
-        ? [host, figure.busy, figure.cpus, Number(cpuFree), JSON.stringify(figure.waiting)]
+        ? [
+            host,
+            figure.busy,
+            figure.cpus,
+            figure.waiting === undefined ? null : 1,
+            Number(cpuFree),
+            JSON.stringify(figure.waiting ?? {}),
+            JSON.stringify(figure.waiting ?? {}),
+            Number(cpuFree),
+          ]
         : []),
     );
-    return rows.map((row) => row.id);
+    return rows;
   }
 
   async removeWorker(project: string, host: string, kind: JobKind = 'ordinary') {

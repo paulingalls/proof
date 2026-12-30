@@ -16,6 +16,7 @@ export async function initializeJobs(query: Query) {
     cpus INTEGER NOT NULL, depth INTEGER NOT NULL, waiting BOOLEAN NOT NULL, idle_while_waiting BOOLEAN,
     observed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY (minute, host)
   )`);
+  await query(`ALTER TABLE host_minutes ADD COLUMN IF NOT EXISTS hold_reasons JSONB`);
   await query(`CREATE TABLE IF NOT EXISTS jobs (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     project TEXT NOT NULL, "commit" TEXT NOT NULL, task TEXT NOT NULL, key TEXT NOT NULL,

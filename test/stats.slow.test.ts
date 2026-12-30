@@ -115,12 +115,18 @@ test('host usage covers readings only and queue percentiles sample each minute o
   }
   await sql`INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting)
     VALUES ('outside', date_trunc('minute', clock_timestamp()) - interval '32 days', 0, 2, 999, true)`;
+  await sql`UPDATE host_minutes SET hold_reasons = '{"reserved":true,"memory":true}' WHERE host = 'alpha' AND idle_while_waiting`;
   const result = cli('stats', '--json');
   expect(result.code, result.err).toBe(0);
   const { hosts, queue } = JSON.parse(result.out);
   expect(hosts).toHaveLength(2);
   expect(hosts[0]).toMatchObject({
     host: 'alpha',
+    reasons: [
+      { reason: 'memory', minutes: 1 },
+      { reason: 'reserved', minutes: 1 },
+    ],
+    reasonMinutes: 1,
     cpus: 10,
     idleWhileWaitingMinutes: 1,
     waitingMinutes: 3,

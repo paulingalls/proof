@@ -1,6 +1,6 @@
 import { type ContainerSnapshot, containerFits } from './container-memory';
 import { backgroundPromotionMs, type jobPriority } from './core-budget';
-import { type CoreUsage, fits } from './host-room';
+import { type CoreUsage, shortages } from './host-room';
 import type { Job } from './jobs';
 
 export function chooseJobs(
@@ -12,13 +12,11 @@ export function chooseJobs(
   let room: ContainerSnapshot | undefined;
   let read = false;
   const fitting = (job: Job) => {
-    if (!fits(usage, job.price, job.peak_gb)) return false;
-    if (job.container_gb === null) return true;
-    if (!read) {
+    if (job.container_gb !== null && !read) {
       room = containers();
       read = true;
     }
-    return room !== undefined && containerFits(room, job.container_gb);
+    return !jobShortages(job, usage, room).length;
   };
   const normal = jobs.filter((job) => priority(job) === 'normal');
   const preferred = normal.length ? normal : jobs;
@@ -33,4 +31,15 @@ export function chooseJobs(
     intent: old?.id,
     priority,
   };
+}
+
+export function jobShortages(
+  job: Pick<Job, 'price' | 'peak_gb' | 'container_gb'>,
+  usage: CoreUsage,
+  room?: ContainerSnapshot,
+) {
+  const reasons = shortages(usage, job.price, job.peak_gb);
+  if (job.container_gb !== null && (!room || !containerFits(room, job.container_gb)))
+    reasons.push('containers');
+  return reasons;
 }
