@@ -333,7 +333,7 @@ A hold prints `core budget: holding <task>; price <p> cores; claimed <c> of <cap
 with the held task's full price (including needed providers) and claimed cores to one decimal.
 When measurement applies it appends `; measured busy <b> on <capacity> CPUs`, also to one decimal,
 and then `; young claims <y>` for the sum of their unseen parts beside the measurement.
-`young claims 0.0` means a claim is in its last moments, rounded to one decimal.
+`young claims 0.0` means unseen parts below 0.05 cores, such as a claim in its last moments or a small one.
 For example, a five-core task beside one claimed core and twelve measured busy on sixteen CPUs prints:
 
 ```text

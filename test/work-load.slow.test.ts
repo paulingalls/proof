@@ -91,6 +91,7 @@ test('young claims count only the part the CPU window has not seen', async () =>
       VALUES ('work', ${id}, 'history', 'green', 1, 3, 'host', 'old', 0, ${new Date().toISOString()})`;
   const at = Date.now();
   let minutes = 0;
+  // 9.6 cores busy: at exactly 16 of 16, rounding refuses a run now and then.
   const set = (step: number, idle = 0.4) => {
     minutes = step;
     host.set(0, minutes, idle, at);
