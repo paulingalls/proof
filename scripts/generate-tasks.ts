@@ -42,7 +42,7 @@ const represents: Record<string, string> = {
   cli: 'sets jobs',
   'container-memory':
     'worker-beats workers work-load work-fit work-intent background-runs container-memory container-workers work-room job-needs offer-recovery',
-  config: 'postgres host-workers',
+  config: 'postgres host-workers store-list host-add',
   'host-load': 'work-load worker-beats workers previous-release',
   'host-usage': 'worker-beats workers previous-release stats',
   'core-budget':
@@ -65,7 +65,7 @@ const represents: Record<string, string> = {
     'silent-worker offer offer-recovery work work-room work-recovery work-setup work-fresh worker-beats workers previous-release job-logs',
   offer: 'run-on-platform offer offer-recovery offer-fresh',
   host: 'previous-release',
-  'host-add': 'host-workers host-drain previous-release',
+  'host-add': 'host-add host-workers host-drain previous-release',
   'host-control': 'host-drain',
   imports: 'imports import-types workspaces closure-manifests',
   'job-logs': 'job-logs offer offer-recovery',
@@ -119,7 +119,7 @@ const represents: Record<string, string> = {
   timing: 'provider-times provider-cores task-cores work-room',
   unkeyed: 'unkeyed super-only delivered',
   why: '',
-  'worker-setup': 'work-setup',
+  'worker-setup': 'work-setup host-add',
   work: 'silent-worker worker-books work-fit work-intent background-runs work-recovery work-drain job-needs container-memory container-workers',
   workspaces: 'workspaces workspace-sandbox',
   'yaml-keys': 'declarations host-workers',

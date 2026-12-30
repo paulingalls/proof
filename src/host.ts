@@ -1,7 +1,7 @@
-import { checkClone, launch, type Worker, workers } from './host-add';
+import { addUsage, checkClone, hostAdd, launch, type Worker, workers } from './host-add';
 import { ask, type HostAction, listen, refuseSecondHost } from './host-control';
 
-export const hostUsage = 'usage: proof host [--drain | --stop | --start [<worker>...]]';
+export const hostUsage = `usage: proof host [--drain | --stop | --start [<worker>...]]\n       ${addUsage}`;
 function quietNow(entry: Worker) {
   const date = new Date();
   const now = date.getHours() * 60 + date.getMinutes();
@@ -27,6 +27,7 @@ async function lines(stream: ReadableStream<Uint8Array>, name: string, output: N
 }
 
 export async function host(args: string[]) {
+  if (args[0] === 'add') return hostAdd(args.slice(1));
   if (args.length) {
     const action = /^--(drain|stop|start)$/.exec(args[0] as string)?.[1] as HostAction | undefined;
     const names = args.slice(1);

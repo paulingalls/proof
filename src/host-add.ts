@@ -1,7 +1,24 @@
-import { accessSync, constants, readFileSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { constants as osConstants } from 'node:os';
+import { dirname, isAbsolute, join } from 'node:path';
 import pkg from '../package.json';
-import { configPath } from './config';
+import { addStoreProject, configPath } from './config';
+import { workerRoot } from './declarations';
+import { RefTree, resolveRef } from './git';
+import { logSuffix } from './logs';
+import { RunProcesses } from './run-process';
+import { prepareWorker } from './worker-setup';
 import { refuseDuplicateKeys } from './yaml-keys';
 
 type Quiet = { from: number; to: number; until: string };
@@ -118,5 +135,104 @@ export function workers(source?: string): Worker[] {
     });
   } catch (error) {
     throw new Error(`${file}: ${(error as Error).message}`);
+  }
+}
+
+export const addUsage =
+  'proof host add <worker> <repo-url> <absolute-path> [--fresh] [--tools <script>] [--env NAME[=VALUE]]...';
+
+export async function hostAdd(args: string[]) {
+  const [name, url, path, ...options] = args;
+  if (!name || !url || !path || [name, url, path].some((v) => v.startsWith('-')))
+    throw new Error(addUsage);
+  const entry = { path, fresh: false, env: Object.create(null) as Record<string, string> };
+  let tools: string | undefined;
+  for (let i = 0; i < options.length; i++) {
+    const flag = options[i];
+    if (flag === '--fresh') entry.fresh = true;
+    else if (flag === '--tools' && options[i + 1]) tools = options[++i];
+    else if (flag === '--env' && options[i + 1]) {
+      const [key, ...parts] = (options[++i] as string).split('=');
+      const value = parts.length ? parts.join('=') : process.env[key as string];
+      if (value === undefined) throw new Error(`env '${key}' is not set`);
+      entry.env[key as string] = value;
+    } else throw new Error(addUsage);
+  }
+  const proposed = workers(JSON.stringify({ workers: { [name]: entry } }))[0] as Worker;
+  const file = configPath('host.yaml') as string;
+  const read = () => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
+  const entries = (source: string | undefined) => (source === undefined ? [] : workers(source));
+  const previous = entries(read()).find((worker) => worker.name === name);
+  for (const key of ['path', 'fresh', 'env'] as const)
+    if (previous && !Bun.deepEquals(previous[key], proposed[key]))
+      throw new Error(`${file}: ${name}: different ${key}`);
+  if (existsSync(path)) {
+    checkClone(path);
+    const origin = Bun.spawnSync(['git', '-C', path, 'config', '--get', 'remote.origin.url']);
+    if (origin.exitCode || origin.stdout.toString().trim() !== url)
+      throw new Error(`${path}: origin '${origin.stdout.toString().trim()}' differs from '${url}'`);
+  } else {
+    const temporary = `${path}.proof-add`;
+    rmSync(temporary, { recursive: true, force: true });
+    const clone = Bun.spawnSync(['git', 'clone', '--', url, temporary]);
+    if (clone.exitCode) throw new Error(`git clone: exit ${clone.exitCode}: ${clone.stderr}`);
+    renameSync(temporary, path);
+  }
+  checkClone(path);
+  Object.assign(process.env, entry.env);
+  process.chdir(path);
+  const root = workerRoot(new RefTree(resolveRef('HEAD')));
+  const processes = new RunProcesses();
+  try {
+    if (tools && !previous) {
+      const result = await processes.execute(
+        `'${tools.replaceAll("'", "'\\''")}'`,
+        path,
+        process.env,
+        false,
+        { project: root.project, kind: 'generators', task: 'worker-tools', live: false },
+      );
+      const log = result.capture?.finish(
+        result.code === 0 && !processes.cancelled ? 'green' : 'red',
+      );
+      if (processes.interrupted) return 128 + osConstants.signals[processes.interrupted];
+      if (result.code || log?.error)
+        throw new Error(`${tools}: exit ${result.code}${log ? logSuffix(log) : ''}`);
+    }
+    const failure = await prepareWorker(root.worker, root.project);
+    if (processes.interrupted) return 128 + osConstants.signals[processes.interrupted];
+    if (failure) throw new Error(`proof.yaml worker setup: ${failure}`);
+    try {
+      checkClone(path);
+      launch(path);
+    } catch (error) {
+      throw new Error(`${error}; declare worker.setup in proof.yaml to install proof`);
+    }
+    if (addStoreProject(root.project, join(dirname(file), 'store')))
+      console.log(`added project '${root.project}' to store list`);
+    if (!previous) {
+      const source = read();
+      const indent = /^([ ]+)[^ #\r\n]/m.exec(source ?? '')?.[1] ?? '  ';
+      const addition = `${indent}${JSON.stringify(name)}: ${JSON.stringify(entry)}\n`;
+      const candidate = `${source ?? 'workers:\n'}${source && !source.endsWith('\n') ? '\n' : ''}${addition}`;
+      try {
+        if (JSON.stringify(workers(candidate)) !== JSON.stringify([...entries(source), proposed]))
+          throw new Error('entry did not append');
+      } catch {
+        throw new Error(
+          `${file}: add this entry by hand under workers:\n${indent}${JSON.stringify(name)}: {path: ${JSON.stringify(path)}, fresh: ${entry.fresh}}\nSet env locally for: ${Object.keys(entry.env).join(', ')}`,
+        );
+      }
+      mkdirSync(dirname(file), { recursive: true });
+      const temporary = `${file}.${crypto.randomUUID()}.tmp`;
+      writeFileSync(temporary, candidate, { mode: 0o600, flag: 'wx' });
+      renameSync(temporary, file);
+    }
+    console.log(
+      `${name}: ${previous ? 'already added' : 'added'}; run proof host --drain so a running host reads the entry on restart`,
+    );
+    return 0;
+  } finally {
+    processes.close();
   }
 }

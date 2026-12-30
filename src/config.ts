@@ -1,10 +1,28 @@
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function configPath(name: string) {
   const { XDG_CONFIG_HOME, HOME } = process.env;
   const base = XDG_CONFIG_HOME || (HOME ? join(HOME, '.config') : undefined);
   return base ? join(base, 'proof', name) : undefined;
+}
+
+function storeLines(source: string) {
+  return source.split(/\r?\n/).filter((name, index) => index === 0 || name.length > 0);
+}
+
+export function addStoreProject(project: string, path: string) {
+  let source: string;
+  try {
+    source = readFileSync(path, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+  const projects = storeLines(source).slice(1);
+  if (!projects.length || projects.includes(project)) return false;
+  appendFileSync(path, `${source.endsWith('\n') ? '' : '\n'}${project}\n`);
+  return true;
 }
 
 export function storeConfig(project: string): { url?: string; excluded?: string } {
@@ -16,9 +34,9 @@ export function storeConfig(project: string): { url?: string; excluded?: string 
     if (!path) return {};
     source = path;
     try {
-      const lines = readFileSync(source, 'utf8').split(/\r?\n/);
+      const lines = storeLines(readFileSync(source, 'utf8'));
       value = lines[0];
-      projects = lines.slice(1).filter((name) => name.length > 0);
+      projects = lines.slice(1);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
       throw new Error(`cannot read store configuration from ${source}`);

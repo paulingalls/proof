@@ -660,6 +660,12 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   - **Amendment, Paul, 2026-12-27:** `proof host` reads `host.yaml` beside the store
     configuration and keeps one `proof work` (or `work --fresh`) running per listed clone, restarting it on
     exit, including version changes. It does not clone, install, fetch or follow branches.
+  - **Amendment, Paul, 2026-12-30:** Only the explicit `proof host add <worker> <repo-url>
+    <absolute-path> [--fresh] [--tools <script>] [--env NAME[=VALUE]]...` clones and installs:
+    it runs optional project tools before the declared worker setup, includes the project in an
+    existing store project list, and appends the host entry. The running host still does not
+    clone, install, fetch or follow branches. Adding prints the drain/restart instruction without
+    stopping workers itself.
   - **Amendment, lead proof-mini, 2026-12-27:** `run --offer` is opt-in. It posts only
     selected keyed RUN tasks declaring `platforms` and contributes local cores through ordinary
     admission; exact originating-run claims ignore platform restrictions, worker discovery does not.
