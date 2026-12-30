@@ -20,7 +20,6 @@ afterAll(() => {
 });
 
 const usages: Record<string, string> = {
-  check: 'usage: proof check <cases.yaml>',
   post: 'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--priority normal|background] [--fresh | --on <platform>] [--rerun-red <reason>]',
   work: 'usage: proof work [--once] [--fresh]',
   host: 'usage: proof host [--drain | --stop | --start [<worker>...]]',
@@ -70,13 +69,10 @@ const declared = {
 };
 
 for (const args of [
-  ['check'],
-  ['check', 'a', 'b'],
   ['work', '--priority', 'background'],
   ['record'],
   ['plan', '--json', '--help'],
   ['doctor', '--help', 'x'],
-  ['check', '-h', 'x'],
   ['run', '--tasks', '--help'],
   ['run', '--offer', '--offer'],
   ['run', '--offer', '--staged'],
@@ -213,12 +209,15 @@ for (const cwd of [repo.path, outside]) {
   });
 
   test(`unknown commands name the error and valid dispatch names in ${cwd}`, () => {
-    for (const args of [['nope'], ['help', 'nope']]) {
+    for (const args of [['nope'], ['help', 'nope'], ['check', 'x']]) {
       const result = repo.cli(args, {}, cwd);
       expect(result.code).toBe(2);
       expect(result.out).toBe('');
-      expect(result.err).toContain("proof: unknown command 'nope'\n");
+      expect(result.err).toContain(
+        `proof: unknown command '${args[0] === 'help' ? args[1] : args[0]}'\n`,
+      );
       const names = result.err.match(/^commands: (.+)$/m)?.[1]?.split(', ') ?? [];
+      expect(names).toHaveLength(13);
       expect(names.sort()).toEqual(Object.keys(usages).sort());
     }
     expect(repo.cli(['help', 'run', 'extra'], {}, cwd)).toEqual({
@@ -258,9 +257,11 @@ test('installed reference paths resolve from a relocated module with spaces', ()
   }
 });
 
-test('plan and stats help describe totals and held time', () => {
+test('plan and stats help describe retained figures', () => {
   expect(repo.cli(['help', 'plan']).out).toContain('totals');
-  expect(repo.cli(['help', 'stats']).out).toContain('held time is task time, not elapsed');
+  const stats = repo.cli(['help', 'stats']).out;
+  expect(stats).toContain('timings, recent peak cores, host utilization, sampled queue depth');
+  expect(stats).not.toMatch(/held|saved/);
 });
 
 test('run help describes shared core admission at every job count', () => {

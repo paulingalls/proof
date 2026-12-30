@@ -79,7 +79,6 @@ test('unkeyed declarations validate all files and representatives before task se
         tasks: { bad: task(['control'], keyed ? [...keyed] : undefined) },
       }),
     });
-    r.write('.git/cases.yaml', '[{name: bad, from: HEAD, to: HEAD, expect: []}]');
     for (const command of [
       'plan',
       'run --tasks control',
@@ -90,7 +89,6 @@ test('unkeyed declarations validate all files and representatives before task se
       'doctor',
       'stats',
       'flakes',
-      'check .git/cases.yaml',
     ]) {
       const result = raw(command.split(' '));
       expect(result.code, result.err + result.out).toBe(2);

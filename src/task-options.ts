@@ -17,7 +17,6 @@ export function taskOptions(task: Record<string, unknown>, label: string) {
   )
     throw new Error(`${label}: timeout must be a whole number of seconds from 1 to 2147483`);
   if ('container-gb' in task) positive(task['container-gb'], `${label}: container-gb`);
-  if ('logs' in task && task.logs !== 'local') throw new Error(`${label}: logs must be local`);
   if (
     'platforms' in task &&
     (!Array.isArray(task.platforms) ||

@@ -1,5 +1,4 @@
 import { hostname } from 'node:os';
-import type { Task } from './declarations';
 import { prepareJobTail } from './job-logs';
 import { type Job, type Jobs, LostClaim, renewalMilliseconds } from './jobs';
 import { UnreachableStore } from './postgres';
@@ -9,7 +8,6 @@ export function heldClaims({
   registry,
   reopen,
   fresh,
-  logs,
   declined,
   failed,
   verifyKey = false,
@@ -20,7 +18,6 @@ export function heldClaims({
   registry: () => Jobs;
   reopen: () => Promise<void>;
   fresh: boolean;
-  logs: (task: string) => Task['logs'];
   declined: (id: string) => void;
   failed: () => void;
   verifyKey?: boolean;
@@ -130,7 +127,7 @@ export function heldClaims({
         const tail =
           outcome === 'green'
             ? undefined
-            : prepareJobTail(job, logs(job.task), await registry().logReaders(), result?.retained);
+            : prepareJobTail(job, await registry().logReaders(), result?.retained);
         await registry().finish(job.id, job.claim_token as string, outcome, host, tail);
       } catch (error) {
         if (error instanceof UnreachableStore && unavailable) {

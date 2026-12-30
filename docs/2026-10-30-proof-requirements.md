@@ -58,6 +58,8 @@ trees have none (Paul, 2026-10-31). A path missing at HEAD fails its case. Examp
 It is red today. `proof check <cases.yaml>` runs it in seconds. Expected sets that depend on declarations not
 yet written are confirmed with Paul when the declarations land.
 
+**Amendment, Paul, 2026-12-29:** Remove `proof check` from the product; keep the key-selection oracle in test support. This supersedes `check` in the command list and setup advice below.
+
 **The rule for every card:** it names the suite cases it turns green, and it may turn no green case red.
 
 The package has its own tests for its own behaviour, on synthetic repos it builds in temp directories.
@@ -359,6 +361,7 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     the store, not only the poster: "yes, all my machines". Each posting or working host registers
     its public key, and a tail's secret is wrapped for each key registered when the task fails. A
     refusal for another machine's red prints that tail. Limits, expiry and `logs: local` stay.
+  - **Amendment, Paul, 2026-12-29:** Remove the task field `logs`; every task sends ordinary failure tails. This supersedes `logs: local` above.
   - **Amendment, Paul, 2026-12-27:** the seconds a task waited for the host's core budget are permitted result metadata (`held_seconds`): from its first refused claim to its admission, summed over reacquisitions. Older and manually recorded rows carry none.
   - **Amendment, Paul, 2026-12-26:** per-attempt CPU seconds are permitted result metadata,
     paired with that attempt's wall seconds. CPU includes waited descendants. Historical

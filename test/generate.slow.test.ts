@@ -101,7 +101,7 @@ test('generated unkeyed and coverage declarations participate in lint and check'
     '.git/cases.yaml',
     JSON.stringify([{ name: 'owner', from: a, to: b, expect: ['owner'] }]),
   );
-  const checked = r.cli(['check', '.git/cases.yaml'], env);
+  const checked = r.checkFile('.git/cases.yaml', env);
   expect(checked.code, checked.out + checked.err).toBe(0);
   r.commit({ declarations: 'tasks: {}\n', 'committed/base.yaml': 'tasks: {}\n' });
   const missing = r.cli(['lint'], env);
@@ -245,7 +245,7 @@ test('stats reports local generation costs before its own read, in text and JSON
   const generated = (lines: string[]) => lines.find((text) => text.startsWith('generate:'));
   const actual = report();
   expect(generated(actual)).toBe(line(2, 1, events[0][2]));
-  expect(actual.at(-1)).toStartWith('saved ');
+  expect(actual.at(-1)).toBe('queue: unavailable');
   const now = Date.now();
   const event = (seconds: number | null, time = now - 1000, project = 'generated-tests') =>
     JSON.stringify([project, new Date(time).toISOString(), seconds]);

@@ -45,6 +45,7 @@ tasks:
       - test/**/*.test.ts
       - '!test/**/*.slow.test.ts'
       - test/support/repo.ts
+      - test/support/check.ts
       - test/support/suite.ts
       - package.json
       - tsconfig.json

@@ -31,9 +31,8 @@ function fixture(source = doc({ tool: 'printf demo' })) {
 test('dimension declarations validate every reader and included, unselected tasks', () => {
   const f = fixture(doc({}, { plain: task() }, { include: 'proof.d/*.yaml' }));
   f.repo.commit({ 'proof.d/tasks.yaml': JSON.stringify({ tasks: { native: task(['missing']) } }) });
-  f.repo.write('.git/cases.yaml', '[{"name":"same","from":"HEAD","to":"HEAD","expect":[]}]');
   const commands = `plan;run --tasks plain;record plain --outcome green;why plain;
-status --ref HEAD;lint;doctor;check .git/cases.yaml;stats;flakes`;
+status --ref HEAD;lint;doctor;stats;flakes`;
   for (const command of commands.split(';'))
     expect(f.cli(command.trim().split(' '), 2)).toContain("unknown dimension 'missing'");
   f.repo.commit({
@@ -80,7 +79,9 @@ test('dimension-only identity uses current values, stored hashes and each ref co
     { name: 'same value', from: b, to: c, expect: [] },
   ];
   f.repo.write('.git/cases.yaml', JSON.stringify(cases));
-  expect(f.cli(['check', '.git/cases.yaml'])).toContain('PASS same value');
+  const checked = f.repo.checkFile('.git/cases.yaml', f.env);
+  expect(checked.code, checked.out + checked.err).toBe(0);
+  expect(checked.out).toContain('PASS same value');
 });
 
 test('commands are lazy and cached throughout plan, run and stored-proof why', () => {

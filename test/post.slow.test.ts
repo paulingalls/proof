@@ -58,22 +58,14 @@ test('platform scheduling metadata parses without changing a proven key', () => 
     expect(plan.code).toBe(0);
     expect(JSON.parse(plan.out)).toEqual(before);
   }
-  for (const logs of ['local', undefined]) {
-    const decl = JSON.parse(document(['linux']));
-    decl.tasks.a.logs = logs;
-    repo.commit({ 'proof.yaml': JSON.stringify(decl) });
-    const plan = repo.cli(['plan', '--json'], env);
-    expect(plan.code, plan.err).toBe(0);
-    expect(JSON.parse(plan.out)).toEqual(before);
-  }
-  for (const logs of ['remote', true]) {
+  for (const logs of ['local', 'remote', true]) {
     const decl = JSON.parse(document(['linux']));
     decl.tasks.a.logs = logs;
     repo.commit({ 'proof.yaml': JSON.stringify(decl) });
     const plan = repo.cli(['plan', '--json'], env);
     expect(plan.code).toBe(2);
     expect(plan.err).toContain("task 'a'");
-    expect(plan.err).toContain('logs');
+    expect(plan.err).toContain("unknown field 'logs'");
   }
   for (const platforms of [[], ['linux', 'linux'], ['windows'], 'linux']) {
     repo.commit({ 'proof.yaml': document(platforms) });

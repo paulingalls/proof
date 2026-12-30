@@ -84,7 +84,6 @@ test('super-only validates before selection in every declaration reader', () => 
   cli(['plan']);
   for (const pattern of ['absent/**', '!test.sh']) {
     r.commit({ 'proof.yaml': JSON.stringify({ ...doc, 'super-only': [pattern] }) });
-    r.write('.git/cases.yaml', '[{name: bad, from: HEAD, to: HEAD, expect: []}]');
     for (const command of [
       'plan',
       'run --tasks control',
@@ -95,7 +94,6 @@ test('super-only validates before selection in every declaration reader', () => 
       'doctor',
       'stats',
       'flakes',
-      'check .git/cases.yaml',
     ]) {
       const result = raw(command.split(' '));
       expect(result.code, command + result.err + result.out).toBe(2);

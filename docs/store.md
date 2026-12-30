@@ -116,21 +116,11 @@ Tasks without dimensions still use the newest surviving proof. Shared reads do n
 history into SQLite; offline explanations make the same selection from only this machine's proofs,
 with the usual loud fallback.
 
-`run` batches its final PROVEN skips into one atomic multi-row increment per backend,
-local first and then shared when online. `skips` has one row per project, task and local
-calendar date of the recording machine, bounding rows by tasks times days. The date is
-taken when the run flushes, including runs ending after midnight. Red and interrupted
-runs retain skips already reached; a thrown sandbox failure exits 2 before flushing.
-Failed remote writes use the same loud fallback with no replay on reconnect.
-`plan` and `stats` never increment counts.
-
-The skips table is additive (`CREATE TABLE IF NOT EXISTS`); schema version stays 2.
-The v0.10.0 client can still open and write the same store, preserving skip rows.
-`stats` reads results and skips from one backend: Postgres while online, otherwise
-the local replica. Neither shared history nor skips are imported into the replica.
-It reads history after its current-plan decisions; if a decision loses the connection,
-earlier decisions remain shared and subsequent reads use the replica under the fallback
-diagnostic, as in `plan`. Authentication, schema and query errors still exit 2.
+New stores have no `skips` table, and runs write no skip records. Existing stores keep any old
+`skips` table and its rows untouched; schema version stays 2.
+`stats` reads results from one backend: Postgres while online, otherwise the local replica.
+Shared history is not imported into the replica. Authentication, schema and query errors
+still exit 2.
 
 ## Local generation costs
 
@@ -140,7 +130,7 @@ is null for a validated cache hit and numeric for every run, successful or faile
 completed generator call appends once; concurrent commands append without rewriting history.
 These events never reach Postgres or SQLite and are not in `proof.db`. They are not pruned;
 deleting the file resets local generation figures. `stats` reads the declared project's events
-in its calendar window, excluding its own declaration read. Generation changes no saved minutes.
+in its calendar window, excluding its own declaration read.
 
 ## Start the host
 
@@ -395,11 +385,8 @@ runs and local worker log retention are unchanged. Green jobs send nothing. Olde
 without a key send no tail. Another state directory cannot decrypt the original recipient's
 tail and gets an explicit posting-host-only message.
 
-`logs: local` disables tail sending without changing the task key (selected declaration
-bytes still count). Only its reason and retained worker path are stored as plaintext
-metadata; the waiter names that path and host. Other absent-tail reasons distinguish legacy
-posters, no capture, expiry and exhausted leases with no worker result. Payload creation is
-stamped with `clock_timestamp()`. Whenever jobs are posted, by `post` or an offered run,
+Absent-tail reasons distinguish legacy posters, no capture, expiry and exhausted leases with
+no worker result. Payload creation is stamped with `clock_timestamp()`. Whenever jobs are posted, by `post` or an offered run,
 an UPDATE clears envelopes older than seven days by database time and their path metadata,
 retaining the timestamp, expiry reason and job row. There is no local copy or background expiry service.
 

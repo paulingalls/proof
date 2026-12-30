@@ -111,8 +111,7 @@ for (const jobs of ['1', '2']) {
         expect(existsSync(join(f.control, marker))).toBe(false);
       expect(existsSync(join(f.control, 'other'))).toBe(true);
       expect(db.query("SELECT id FROM results WHERE task = 'check'").all()).toEqual([{ id: 1 }]);
-      for (const table of ['contradictions', 'skips'])
-        expect(db.query(`SELECT * FROM ${table}`).all()).toEqual([]);
+      expect(db.query('SELECT * FROM contradictions').all()).toEqual([]);
       expect(existsSync(join(f.env.PROOF_STATE_DIR, 'logs/rerun/tasks/check'))).toBe(false);
     } finally {
       db.close();

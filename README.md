@@ -32,19 +32,11 @@ trust its own declarations. Each task runs in a sandbox that holds only what it 
 so a missing dependency fails loudly instead of passing by luck. Anything proof cannot
 decide, such as a computed import or a dirty input, runs and says why. A red against a
 stored green contests the proof, and a scheduled fresh "super" run executes every task as
-the backstop. In the two application repositories it was built for, proof skips about two-thirds
-of all test time.
+the backstop.
 
 - **Keys come from the tree, never from a diff.** The same bytes give the same key on any
   clone, branch or machine, and a key can be computed for any ref without a checkout. No
   "what changed since main?" guesswork.
-- **Measured, not promised.** Over the last 30 days, the shared store records about 1,340
-  task-hours skipped against 690 run (66%) across a 610-task repo with iOS and Android
-  journeys, and 389 against 225 (63%) across a 349-task TypeScript and Python repo, on
-  every machine that runs them. Those figures priced a skip at the median of every green so
-  far; since 0.79.8 `proof stats` prices every skip, including past skips, at
-  the median of the task's last ten timed greens by finish time (all when fewer), across
-  keys and hosts, including dirty results.
 - **Shared without a service.** Proofs live in local SQLite, or in one Postgres reached
   over your tailnet. The store holds proof metadata and encrypted failed posted-job tails.
   Losing this cache costs reruns,
@@ -154,8 +146,7 @@ at push or in CI.
   and have hooks run `proof run --set commit`; paid tasks stay out of every set, so only plain
   `run` and the fresh super execute them. Their keys reach the command only through `env:`.
 - **Check the setup**: `proof plan`, `proof why <task>`, `proof lint` (uncovered files, traced
-  paths a negation drops), `proof check` (state what an edit should run; compare with proof's
-  selection), and `proof run --fresh --strict-inputs` (reads the declarations miss).
+  paths a negation drops), and `proof run --fresh --strict-inputs` (reads the declarations miss).
 
 ### Keeping a small change small
 
@@ -207,7 +198,6 @@ tasks:
       - 'fixtures/**'
     sets: [commit, push]       # repository-owned task boundaries
     platforms: [darwin, linux] # optional worker eligibility for proof post
-    logs: local                # optional: keep posted-job logs only on the worker; not keyed
     env: [CI]                  # caller env names passed into the sandbox
     links: [node_modules]      # untracked paths the sandbox links in
 coverage: ['src/**', 'scripts/**']
@@ -312,7 +302,7 @@ exempt:
   ```
 
   `proof run --jobs 1` prints that generated file. `run --staged` reads index output;
-  `check` and `status --ref` use the selected ref. Dirty generated output still blocks proof
+  `status --ref` uses the selected ref. Dirty generated output still blocks proof
   publication, even when only an unmatched file differs. Without this input the task receives
   no `PROOF_DECLARATIONS`. The form requires root `generate`, is forbidden in `generate.inputs`
   (including named sets), and refuses unmatched, non-string, empty globs or extra members.
@@ -346,9 +336,9 @@ exempt:
   To migrate committed generated files, change the generator to write to `$PROOF_DECLARATIONS`,
   add `generate`, remove their `include` glob, untrack the old files and ignore that output directory.
   proof never reads ignored output. [Generation details](docs/commands.md#generated-declarations)
-  cover caching, failures, dirty inputs, index and ref behavior. Run `proof check` whenever the
-  generator changes: proof cannot detect a generator bug that omits an input. Shell and Dockerfile
-  tracing remain the generator's responsibility.
+  cover caching, failures, dirty inputs, index and ref behavior. Test generator changes against
+  expected task selections: proof cannot detect a generator bug that omits an input. Shell and
+  Dockerfile tracing remain the generator's responsibility.
 
 - **Files every task needs.** Root `delivered` supplies matching tracked snapshot files to
   every task sandbox, independently of inputs and their negations:
@@ -794,7 +784,7 @@ proof help run
 Both print the same usage and description; `proof run -h` also works. Every command supports
 these help forms.
 
-`plan`, `run`, `why`, `status`, `record`, `flakes`, `stats`, `check`, `lint`,
+`plan`, `run`, `why`, `status`, `record`, `flakes`, `stats`, `lint`,
 `doctor`, `post`, `work`, `host` and `help`. Every flag, output line and exit code is in [docs/commands.md](docs/commands.md).
 
 `proof post` asks a worker to run unproven tasks declaring `platforms`. The field accepts a
@@ -839,10 +829,7 @@ RSA-3072 public key using OAEP/SHA-256. The store holds ciphertext,
 never readable log text. Whenever jobs are posted or offered, tails older than seven days by store
 time are deleted; job rows remain. Worker log retention is unchanged.
 
-Declare `logs: local` to send no tail, even on failure. Like `platforms`, this field does not
-enter the task key (selected declaration bytes still do). The waiter names the worker and
-retained log path; that path and the opt-out reason are plaintext metadata. Old posters
-without a public key send no tail. Missing captures, exhausted leases and expired tails
+Old posters without a public key send no tail. Missing captures, exhausted leases and expired tails
 produce an explicit reason. A tail can contain anything a test printed, including sensitive
 data, visible to anyone with access to a registered host's private key or displayed output.
 

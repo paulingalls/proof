@@ -1,11 +1,12 @@
-import { declarations, fields, mapping, text } from './declarations';
-import { RefTree } from './git';
-import { key } from './key';
-import { refuseDuplicateKeys } from './yaml-keys';
+import { resolve } from 'node:path';
+import { declarations, fields, mapping, text } from '../../src/declarations';
+import { enterRoot, RefTree } from '../../src/git';
+import { key } from '../../src/key';
+import { refuseDuplicateKeys } from '../../src/yaml-keys';
 
 type Case = { name: string; from: string; to: string; expect: string[] };
 
-export async function check(path: string) {
+async function check(path: string) {
   let parsed: unknown;
   try {
     const source = await Bun.file(path).text();
@@ -64,4 +65,15 @@ export async function check(path: string) {
     }
   }
   return failed ? 1 : 0;
+}
+
+try {
+  const [path, ...extra] = Bun.argv.slice(2);
+  if (!path || extra.length) throw new Error('usage: bun test/support/check.ts <cases.yaml>');
+  const absolute = resolve(path);
+  enterRoot();
+  process.exitCode = await check(absolute);
+} catch (error) {
+  console.error(`proof: ${error instanceof Error ? error.message : error}`);
+  process.exitCode = 2;
 }

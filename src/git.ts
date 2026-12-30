@@ -13,6 +13,15 @@ function git(...args: string[]) {
   return gitBytes(...args).toString();
 }
 
+export function enterRoot() {
+  // git reports root-relative paths, and the working-tree reads resolve against cwd.
+  const [root, format] = git('rev-parse', '--show-toplevel', '--show-object-format')
+    .trim()
+    .split('\n');
+  if (format !== 'sha1') throw new Error(`unsupported object format '${format}'`);
+  process.chdir(root as string);
+}
+
 export function gitDirectory() {
   return git('rev-parse', '--absolute-git-dir').trim();
 }

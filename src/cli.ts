@@ -1,12 +1,10 @@
 #!/usr/bin/env -S bun --no-env-file
-import { resolve } from 'node:path';
 import pkg from '../package.json';
-import { check } from './check';
 import { doctor } from './doctor';
 import { flags } from './flags';
 import { flakes } from './flakes';
+import { enterRoot } from './git';
 import {
-  checkUsage,
   commands as commandDescriptions,
   commandHelp,
   doctorUsage,
@@ -52,13 +50,7 @@ if (command === '--version') {
     if (command === 'host') {
       process.exitCode = await host(args);
     } else {
-      // git reports root-relative paths, and the working-tree reads resolve against cwd.
-      if (command === 'check' && args[0]) args[0] = resolve(args[0]);
-      const top = Bun.spawnSync(['git', 'rev-parse', '--show-toplevel', '--show-object-format']);
-      if (top.exitCode !== 0) throw new Error(top.stderr.toString().trim());
-      const [root, format] = top.stdout.toString().trim().split('\n');
-      if (format !== 'sha1') throw new Error(`unsupported object format '${format}'`);
-      process.chdir(root as string);
+      enterRoot();
       if (command === 'work') {
         process.exitCode = await work(args);
       } else if (command === 'post') {
@@ -98,9 +90,6 @@ if (command === '--version') {
           for (const row of rows) console.log(renderDecision(row));
           console.log(summary);
         }
-      } else {
-        if (args.length !== 1 || !args[0]) throw new Error(checkUsage);
-        process.exitCode = await check(args[0]);
       }
     }
   } catch (error) {

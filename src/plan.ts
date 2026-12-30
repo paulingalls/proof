@@ -6,7 +6,7 @@ import { source } from './imports';
 import { key, selection } from './key';
 import { newestRedLog } from './logs';
 import { inspectLinks } from './sandbox';
-import { localDay, Store } from './store';
+import { Store } from './store';
 import { estimate, format, pricesFor } from './timing';
 import { workspaces } from './workspaces';
 
@@ -67,10 +67,9 @@ export async function planTree(
       ),
     );
     if (summarize) {
-      const today = localDay(new Date());
       const running = rows.filter((row) => row.state === 'RUN').map((row) => row.task);
-      const history = await store.history(project, today, today, { tasks: running });
-      const cost = estimate(running, pricesFor(history.results));
+      const history = await store.history(project, { tasks: running });
+      const cost = estimate(running, pricesFor(history));
       const proven = rows.filter((row) => row.state === 'PROVEN').length;
       const unreached = rows.filter((row) => row.state === 'UNREACHED').length;
       summarize(

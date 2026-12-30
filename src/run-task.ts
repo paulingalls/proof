@@ -59,7 +59,6 @@ type Context = {
   processes: RunProcesses;
   providers: Providers;
   fail: () => void;
-  skipped: (id: string) => void;
   retain: (needs: string[]) => void;
   starting: (claim?: boolean) => Promise<void>;
   running: () => void;
@@ -95,7 +94,6 @@ export async function runTask(
     processes,
     providers,
     fail,
-    skipped,
     retain,
     starting,
     running,
@@ -111,7 +109,6 @@ export async function runTask(
     retain(task.needs ?? []);
     if (processes.cancelled && !providers.attempted(task.needs ?? [])) return;
     const proven = async (reason: string, quiet: boolean, key?: string): Promise<TaskResult> => {
-      skipped(id);
       if (!quiet) summary.push(`PROVEN ${id}: ${reason}`);
       const proof = posted && key ? await store.sharedProof(view.project, id, key) : undefined;
       return { outcome: 'proven', notRecorded: false, quiet, key, proofHost: proof?.host };

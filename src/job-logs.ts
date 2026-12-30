@@ -100,13 +100,7 @@ export function encryptJobTail(
   });
 }
 
-export function prepareJobTail(
-  job: Job,
-  policy: 'local' | undefined,
-  readers: string[],
-  retained?: PostedLog,
-) {
-  if (policy === 'local') return { reason: 'local', path: retained?.path };
+export function prepareJobTail(job: Job, readers: string[], retained?: PostedLog) {
   if (!job.log_public_key) return { reason: 'no-key' };
   if (retained?.error) throw new Error(`posted job log capture failed: ${retained.error}`);
   if (!retained?.path && !retained?.heading) return { reason: 'no-capture' };
@@ -123,10 +117,6 @@ export async function readAndDecryptJobTail(
 ): Promise<{ state: 'text' | 'unavailable'; text: string }> {
   const unavailable = (text: string) => ({ state: 'unavailable' as const, text });
   if (!job.tail_payload) {
-    if (job.tail_reason === 'local')
-      return unavailable(
-        `task keeps its log on the worker ${job.finishing_host}: ${job.tail_path ?? 'no retained path'}`,
-      );
     if (job.tail_reason === 'expired') return unavailable('log tail expired after 7 days');
     const reason = !job.log_public_key
       ? 'job was posted without a log key'

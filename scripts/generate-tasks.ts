@@ -19,6 +19,11 @@ const reads: Record<string, string[]> = {
   'work-recovery': [clock],
 };
 
+for (const name of 'artifacts closure-manifests declarations dimensions generate generated-input imports import-types maestro providers python-imports sandbox unkeyed version-key workspaces'.split(
+  ' ',
+))
+  reads[name] = ['test/support/check.ts'];
+
 // A green on Linux counts on the Macs too, so these stay on a Mac: files with cases that
 // Linux skips, and files that test each platform's process code, which test-linux repeats.
 const macCases = /process\.platform [!=]== 'darwin'/;
@@ -32,7 +37,6 @@ const represents: Record<string, string> = {
   admission:
     'overload-order admission task-cores work-room job-needs provider-wait provider-cores host-core-budget build-wait start-room previous-release jobs provider-revision',
   'blob-pool': 'sandbox-pool sandbox-memory',
-  check: 'declarations',
   cli: 'sets jobs',
   'container-memory':
     'work-fit background-runs container-memory container-workers work-room job-needs offer-recovery',

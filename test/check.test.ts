@@ -129,7 +129,7 @@ Bun.Glob.prototype.match = function(path) {
 process.on('exit', () => console.error('matches=' + count));`,
   );
   r.write('.git/cases.yaml', JSON.stringify([item('same', head, head)]));
-  const result = r.cli(['check', '.git/cases.yaml'], {
+  const result = r.checkFile('.git/cases.yaml', {
     BUN_OPTIONS: `--preload ${r.path}/.git/count.ts`,
   });
   expect(result.code).toBe(0);
@@ -318,7 +318,7 @@ test('a duplicate key in the cases file fails loudly', () => {
         newline,
       ),
     );
-    const result = r.cli(['check', '.git/cases.yaml']);
+    const result = r.checkFile('.git/cases.yaml');
     expect(result.code).toBe(2);
     expect(result.err).toContain('.git/cases.yaml');
     expect(result.err).toContain("line 5: duplicate key 'expect'");

@@ -59,10 +59,6 @@ test('every declaration reader fails on a broken generator despite warm cache an
   expect(r.cli(['record', 'gate', '--outcome', 'green'], env).code).toBe(0);
   r.commit({ 'generator.sh': 'echo broken >&2; exit 17' });
   r.write('proof.d/decoy.yaml', output);
-  r.write(
-    '.git/cases.yaml',
-    JSON.stringify([{ name: 'same', from: 'HEAD', to: 'HEAD', expect: [] }]),
-  );
   const commands = [
     ['plan'],
     ['run'],
@@ -70,7 +66,6 @@ test('every declaration reader fails on a broken generator despite warm cache an
     ['status', '--ref', 'HEAD'],
     ['why', 'gate'],
     ['lint'],
-    ['check', '.git/cases.yaml'],
     ['doctor'],
     ['stats'],
     ['record', 'gate', '--outcome', 'green'],

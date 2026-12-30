@@ -57,9 +57,8 @@ test('equal tails encrypt differently', async () => {
   expect(one.ciphertext).not.toBe(two.ciphertext);
 });
 
-test('local-only failures name the worker path and old posters send no tail', async () => {
+test('old posters send no tail', async () => {
   const f = await setup(postgres, {
-    local: task('echo local-private-marker; exit 1', { logs: 'local' }),
     legacy: task('echo legacy-private-marker; exit 1'),
   });
   expect(f.post().code).toBe(0);
@@ -67,7 +66,6 @@ test('local-only failures name the worker path and old posters send no tail', as
   const waiter = await waiting(f.poster, f.env);
   expect(f.work().code).toBe(1);
   const result = await waiter.done;
-  expect(result.out).toContain('task keeps its log on the worker');
   expect(result.out).toContain('job was posted without a log key');
   expect(result.out).not.toContain('private-marker');
   const rows =
@@ -75,9 +73,6 @@ test('local-only failures name the worker path and old posters send no tail', as
   expect(rows.every((row: { tail_payload: string | null }) => row.tail_payload === null)).toBe(
     true,
   );
-  const local = rows[1];
-  expect(result.out).toContain(`${local.finishing_host}: ${local.tail_path}`);
-  expect(readFileSync(local.tail_path, 'utf8')).toContain('local-private-marker');
 });
 
 test('overlong multibyte output is bounded and a huge final line keeps its suffix', async () => {

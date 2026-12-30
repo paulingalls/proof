@@ -1,7 +1,7 @@
 import { containerNeed } from './container-memory';
 import type { Provider, Task } from './declarations';
 import { hostPeak } from './host-room';
-import { localDay, type Store } from './store';
+import type { Store } from './store';
 import { startPrice, taskPrices } from './task-prices';
 
 export type JobNeeds = {
@@ -21,8 +21,7 @@ export async function jobNeeds(
   tasks: Map<string, Task>,
   providers: Map<string, Provider>,
 ) {
-  const today = localDay();
-  const { results } = await store.history(project, today, today, { tasks: ids });
+  const results = await store.history(project, { tasks: ids });
   const prices = taskPrices(results, tasks, providers);
   const history = Map.groupBy(results, (row) => row.task);
   return new Map(

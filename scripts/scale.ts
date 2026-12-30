@@ -85,7 +85,7 @@ if (process.argv[2] === 'closures') {
     writeFileSync(path, JSON.stringify(cases));
     const env = { PROOF_STATE_DIR: state };
     const checkStart = performance.now();
-    const check = repo.cli(['check', path], env);
+    const check = repo.checkFile(path, env);
     const checkSeconds = (performance.now() - checkStart) / 1000;
     const planStart = performance.now();
     const plan = repo.cli(['plan', '--json'], env);

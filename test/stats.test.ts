@@ -29,44 +29,31 @@ function fixture(tasks: Record<string, Task>, dimensions = {}) {
 }
 const task = (run = 'exit 0'): Task => ({ run, inputs: ['input'] });
 
-test('only final PROVEN decisions increment one daily row; plan and fresh do not', () => {
-  const { cli, db } = fixture({ a: task(), b: task('exit 7') });
+test('proven tasks do not create skips and an old skips table stays untouched', () => {
+  const { cli, db } = fixture({ a: task('exit 7') });
   expect(cli('plan').code).toBe(0);
   using history = db();
-  const skips = () =>
-    history
-      .query<{ project: string; task: string; day: string; count: number }, []>(
-        'SELECT project, task, day, count FROM skips',
-      )
-      .all();
-  expect(skips()).toEqual([]);
+  expect(history.query("SELECT name FROM sqlite_master WHERE name = 'skips'").all()).toEqual([]);
   expect(cli('record', 'a', '--outcome', 'green').code).toBe(0);
-  expect(cli('run').code).toBe(1);
-  const first = skips();
-  expect(first).toEqual([
-    {
-      project: 'stats',
-      task: 'a',
-      day: new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10),
-      count: 1,
-    },
+  const proven = () => {
+    const result = cli('run');
+    expect(result.code, result.out + result.err).toBe(0);
+    expect(result.out).toContain('PROVEN a');
+    expect(result.out).toContain('summary: green 0, red 0, incomplete 0, proven 1');
+  };
+  proven();
+  history.exec(`CREATE TABLE skips (
+    project TEXT NOT NULL, task TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL,
+    PRIMARY KEY (project, task, day));
+    INSERT INTO skips VALUES ('stats', 'a', '2000-01-01', 7);
+    DELETE FROM schema_stamps;`);
+  proven();
+  expect(history.query('SELECT * FROM skips').all()).toEqual([
+    { project: 'stats', task: 'a', day: '2000-01-01', count: 7 },
   ]);
-  expect(cli('plan').code).toBe(0);
-  expect(cli('plan', '--json').code).toBe(0);
-  expect(skips()).toEqual(first);
-  const refused = cli('run');
-  expect(refused.code).toBe(1);
-  expect(refused.out).toContain('REFUSED b');
-  expect(skips()).toEqual(first.map((row) => ({ ...row, count: 2 })));
-  expect(history.query("SELECT * FROM results WHERE task = 'b'").all()).toHaveLength(1);
-  expect(cli('record', 'b', '--outcome', 'green').code).toBe(0);
-  expect(cli('run', '--tasks', 'a').code).toBe(0);
-  expect(skips()).toEqual(first.map((row) => ({ ...row, count: 3 })));
-  expect(cli('run', '--fresh', '--tasks', 'a').code).toBe(0);
-  expect(skips()).toEqual(first.map((row) => ({ ...row, count: 3 })));
 });
 
-test('green medians price actual skips and expose unpriced tasks', () => {
+test('green medians exclude red and untimed results and expose unpriced tasks', () => {
   const { cli } = fixture({ a: task(), b: task(), c: task(), d: task() });
   for (const [id, outcome, seconds] of [
     ['a', 'green', '10'],
@@ -88,7 +75,7 @@ test('green medians price actual skips and expose unpriced tasks', () => {
   expect(result.out).toBe(
     'a: median 20s; 5 runs in 30d\nb: median 20s; 2 runs in 30d\n' +
       'c: median unavailable; 1 runs in 30d\nd: median unavailable; 0 runs in 30d\n' +
-      'hosts: unavailable\nqueue: unavailable\nsaved 1m of 13.67m in 30d (7.32%); previous 30d: unavailable; unpriced skips: 3 current, 0 previous\n',
+      'hosts: unavailable\nqueue: unavailable\n',
   );
 });
 
@@ -147,8 +134,6 @@ test('calendar windows and roster scope use exactly the selected history', () =>
     new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset) - 14 * 3600_000,
     );
-  const day = (offset: number) =>
-    new Date(+boundary(offset) + 14 * 3600_000).toISOString().slice(0, 10);
   const result = (
     id: string,
     outcome: string,
@@ -161,8 +146,6 @@ test('calendar windows and roster scope use exactly the selected history', () =>
         'INSERT INTO results (project, task, key, outcome, seconds, host, "commit", dirty, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .run(project, id, 'history', outcome, seconds, 'host', 'commit', 1, at.toISOString());
-  const skip = (id: string, offset: number, count: number, project = 'stats') =>
-    history.query('INSERT INTO skips VALUES (?, ?, ?, ?)').run(project, id, day(offset), count);
   for (const seconds of [10, 20, 90]) result('a', 'green', seconds, boundary(-10));
   history.exec("UPDATE results SET cpu_seconds = seconds * 4 WHERE task = 'a'");
   result('b', 'green', 40, boundary(-10));
@@ -179,12 +162,6 @@ test('calendar windows and roster scope use exactly the selected history', () =>
   result('excluded', 'green', 9999, boundary(0));
   result('b', 'red', null, boundary(0));
   history.exec("UPDATE results SET held_seconds = 2.5 WHERE task = 'b' AND outcome = 'red'");
-  skip('a', -1, 3);
-  skip('a', -3, 6);
-  skip('a', 1, 9999);
-  skip('a', -4, 9999);
-  skip('a', 0, 9999, 'another-project');
-  skip('excluded', 0, 9999);
   repo.write('input', 'dirty');
   const stats = (...args: string[]) =>
     repo.cli(['stats', ...args], {
@@ -192,27 +169,23 @@ test('calendar windows and roster scope use exactly the selected history', () =>
       TZ: 'Etc/GMT-14',
     });
   const expected =
-    'a: median 20s; 3 runs in 2d; cores 4.0; held 1.23s in 1 of 2 runs\nb: median 40s; 1 runs in 2d; held 2.5s in 1 of 1 runs\nc: median unavailable; 0 runs in 2d\nproven: median 30s; 0 runs in 2d\nheld 3.73s in 2 of 3 runs\nhosts: unavailable\nqueue: unavailable\nsaved 1m of 2m in 2d (50%); previous 2d: 25%\n';
+    'a: median 20s; 3 runs in 2d; cores 4.0\nb: median 40s; 1 runs in 2d\nc: median unavailable; 0 runs in 2d\nproven: median 30s; 0 runs in 2d\nhosts: unavailable\nqueue: unavailable\n';
   expect(stats('--since', '2d', '--set', 'push')).toEqual({ code: 0, out: expected, err: '' });
   expect(stats('--set', 'push', '--since', '2d').out).toBe(expected);
   expect(stats('--since', '2d').out).toContain('excluded: median 9999s; 1 runs in 2d');
-  skip('c', 0, 2);
-  skip('c', -2, 4);
-  expect(stats('--since', '2d', '--set', 'push').out.trim().split('\n').at(-1)).toBe(
-    'saved 1m of 2m in 2d (50%); previous 2d: 25%; unpriced skips: 2 current, 4 previous',
-  );
   for (const window of ['1d', '2d', '30d']) {
     const report = JSON.parse(stats('--json', '--since', window, '--set', 'push').out);
     expect(report.tasks.find((row: { task: string }) => row.task === 'a').cores).toBe(4);
   }
   const report = JSON.parse(stats('--json', '--since', '2d', '--set', 'push').out);
-  expect(report.tasks[0].held).toEqual({ seconds: 1.2345, held: 1, measured: 2 });
-  expect(report.tasks[1].held).toEqual({ seconds: 2.5, held: 1, measured: 1 });
-  expect(report.tasks[2].held).toBeNull();
-  expect(report.saved).toEqual({
-    current: { seconds: 60, totalSeconds: 120, percent: 50, unpricedSkips: 2 },
-    previous: { seconds: 120, totalSeconds: 480, percent: 25, unpricedSkips: 4 },
-  });
+  expect(report.tasks).toEqual([
+    { task: 'a', median: 20, cores: 4, runs: 3, cpu: null },
+    { task: 'b', median: 40, cores: null, runs: 1, cpu: null },
+    { task: 'c', median: null, cores: null, runs: 0, cpu: null },
+    { task: 'proven', median: 30, cores: null, runs: 0, cpu: null },
+  ]);
+  for (const row of report.tasks) expect(row).not.toHaveProperty('held');
+  expect(report).not.toHaveProperty('saved');
   const cpu = (outcome: string, at: Date, seconds: number | null, platform: string | null) =>
     history
       .query(
@@ -241,21 +214,11 @@ test('calendar windows and roster scope use exactly the selected history', () =>
     null,
     null,
   ]);
-  history.exec("DELETE FROM skips; DELETE FROM results WHERE task != 'proven'");
-  expect(stats('--since', '2d').out.trim().split('\n').at(-1)).toBe(
-    'saved 0m of 0m in 2d (unavailable); previous 2d: unavailable',
-  );
-  expect(stats('--since', '2d').out).not.toContain('held');
-  expect(JSON.parse(stats('--json', '--since', '2d').out).tasks[0].held).toBeNull();
+  history.exec("DELETE FROM results WHERE task != 'proven'");
+  expect(stats('--since', '2d').out).not.toMatch(/held|saved/);
   result('a', 'green', 0, boundary(0));
   history.exec("UPDATE results SET held_seconds = 0 WHERE task = 'a'");
-  const zeroText = stats('--since', '2d').out.trim().split('\n');
-  expect(zeroText[0]).not.toContain('held');
-  expect(zeroText).toContain('held 0s in 0 of 1 runs');
-  skip('a', 0, 2);
-  expect(stats('--since', '2d').out.trim().split('\n').at(-1)).toBe(
-    'saved 0m of 0m in 2d (unavailable); previous 2d: unavailable',
-  );
+  expect(stats('--since', '2d').out).toContain('a: median 0s; 1 runs in 2d');
   const zero = JSON.parse(stats('--json', '--since', '2d').out);
   expect(zero.tasks[0]).toEqual({
     task: 'a',
@@ -263,18 +226,8 @@ test('calendar windows and roster scope use exactly the selected history', () =>
     cores: null,
     cpu: null,
     runs: 1,
-    held: { seconds: 0, held: 0, measured: 1 },
   });
-  expect(zero.saved.current).toEqual({
-    seconds: 0,
-    totalSeconds: 0,
-    percent: null,
-    unpricedSkips: 0,
-  });
-  result('a', 'red', 60, boundary(-3));
-  expect(stats('--since', '2d').out.trim().split('\n').at(-1)).toBe(
-    'saved 0m of 0m in 2d (unavailable); previous 2d: 0%',
-  );
+  expect(zero).not.toHaveProperty('saved');
 });
 
 test('invalid stats arguments fail with usage; unknown set shares plan diagnostics', () => {
