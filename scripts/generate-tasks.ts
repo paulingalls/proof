@@ -17,8 +17,6 @@ const reads: Record<string, string[]> = {
   'work-load': [clock],
   'work-setup': [clock],
   'work-recovery': [clock],
-  'worker-books': [clock],
-  'silent-worker': [clock],
 };
 
 // A green on Linux counts on the Macs too, so these stay on a Mac: files with cases that
@@ -58,7 +56,7 @@ const represents: Record<string, string> = {
   'heartbeat-thread': 'worker-books workers previous-release work-load',
   help: '',
   'held-claims':
-    'silent-worker worker-books offer offer-recovery work work-room work-recovery work-setup work-fresh workers previous-release job-logs',
+    'silent-worker offer offer-recovery work work-room work-recovery work-setup work-fresh workers previous-release job-logs',
   offer: 'run-on-platform offer offer-recovery offer-fresh',
   host: 'previous-release',
   'host-control': 'host-drain',
@@ -68,7 +66,7 @@ const represents: Record<string, string> = {
   'job-needs': 'job-needs offer offer-fresh',
   'jobs-schema':
     'background-runs job-needs workers previous-release work post offer stats store-round-trips job-logs',
-  jobs: 'silent-worker worker-books stats run-on-platform work-fit background-runs job-needs workers previous-release work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips job-logs',
+  jobs: 'silent-worker stats run-on-platform work-fit background-runs job-needs workers previous-release work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips job-logs',
   'key-parts': 'version-key closure-manifests why unkeyed dimensions',
   key: 'generated-input version-key imports delivered generate unkeyed',
   lanes: 'lanes lane-providers',
@@ -89,7 +87,7 @@ const represents: Record<string, string> = {
   python: 'python-imports',
   record: '',
   'run-admission':
-    'worker-books start-room overload-order work-fit immediate-runs admission container-memory container-workers core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-recovery host-core-budget build-wait previous-release jobs provider-revision',
+    'start-room overload-order work-fit immediate-runs admission container-memory container-workers core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-recovery host-core-budget build-wait previous-release jobs provider-revision',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options':
     'run-on-platform background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',

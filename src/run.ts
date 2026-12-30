@@ -105,7 +105,6 @@ export async function executeRun({
     if (!budget) throw new Error('core budget is not open');
     budget.bind(id, pid);
   });
-  const onExpired = () => processes.abort(source?.expired?.reason);
   const pool = new BlobPool();
   const providers = new Providers(
     async (command, stopping, name, limit, environment) => {
@@ -250,7 +249,6 @@ export async function executeRun({
       );
       source = offering?.source;
     }
-    source?.expired?.addEventListener('abort', onExpired);
     if (remoteTarget) {
       if (!offering) throw new Error('targeted run was not posted');
       const results = await offering.wait();
@@ -474,7 +472,6 @@ export async function executeRun({
     } catch {}
     throw error;
   } finally {
-    source?.expired?.removeEventListener('abort', onExpired);
     try {
       await offering?.close();
     } finally {

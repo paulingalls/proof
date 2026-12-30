@@ -1841,10 +1841,8 @@ job is finished or returned immediately while siblings continue.
 Every claimed job has its own identity. Work renews held claims every 20 seconds during
 execution, provider teardown and reporting. After 90 seconds without renewal, a claim is open
 again to another worker. The third lapse finishes the job `incomplete`, naming the last claimant's host;
-voluntary returns do not count. Renewal uses store time. A failed renewal, whether the store is unavailable or returns another error, is reported
-once per outage and retried while retaining the claim. If no renewal succeeds within one
-renewal interval of the lease’s end, the worker kills its tasks, finishes and returns no jobs,
-and exits 2. Cancelled tasks publish no proof; their incomplete results remain recorded.
+voluntary returns do not count. Renewal uses store time. A failed renewal, whatever
+the error, is reported once per outage and retried on the next tick while retaining the claim.
 
 Work fetches the posted SHA from configured remotes in Git order until one supplies it,
 checks it out detached without force, and leaves HEAD there. Fetch or checkout failure is

@@ -139,7 +139,6 @@ export async function prepareOffer(
     return !current.declaration && key(job.task, task, current.tree, current.dirty).key === job.key;
   }
   const source = {
-    expired: claims.expired,
     observe: async () => {
       if (store.offline) fallback('this run has switched to local proofs');
       const localEvents = (): Observation[] =>

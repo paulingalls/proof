@@ -231,7 +231,6 @@ export async function work(args: string[]) {
         ),
         source: {
           worker: true,
-          expired: claims.expired,
           exclusive: () => runnable.find((job) => job.id === intent)?.task,
           refresh: async (ids, reconsider) => {
             try {

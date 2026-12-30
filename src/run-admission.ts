@@ -15,7 +15,6 @@ export type Observation =
   | { id: string; state: 'done'; result: TaskResult };
 
 export interface ClaimSource {
-  expired?: AbortSignal;
   observe?: () => Promise<Observation[]>;
   worker?: boolean;
   exclusive?: () => string | undefined;

@@ -15,11 +15,7 @@ test('a worker whose store goes silent keeps its claim and ends uncertain, never
   const f = await setup(postgres, { a: task(gated(control, 'a')) });
   expect(f.post().code).toBe(0);
   const proxy = counted(f.env.PROOF_STORE);
-  const run = launch(f.worker, ['work', '--once'], {
-    ...f.workerEnv,
-    PROOF_STORE: proxy.url,
-    FAST_CLOCK_MS: '20000',
-  });
+  const run = launch(f.worker, ['work', '--once'], { ...f.workerEnv, PROOF_STORE: proxy.url });
   try {
     await bounded(
       run,
