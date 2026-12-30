@@ -83,6 +83,18 @@ function residentBytes(pid: number) {
   if (!Number.isSafeInteger(bytes)) failure(`/proc/${pid}/status`, 'invalid resident bytes');
   return bytes;
 }
+function proportionalBytes(pid: number) {
+  try {
+    const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8');
+    const pss = Number(rollup.match(/^Pss:\s+(\d+) kB$/m)?.[1]);
+    const swap = Number(rollup.match(/^SwapPss:\s+(\d+) kB$/m)?.[1]);
+    const bytes = (pss + swap) * 1024;
+    if ([pss, swap, bytes].every(Number.isSafeInteger)) return bytes;
+  } catch {
+    // Resident accounting is a conservative fallback when rollup is unavailable.
+  }
+  return residentBytes(pid);
+}
 export function linuxMemoryRows(): MemoryRow[] {
   const rows: MemoryRow[] = [];
   const parent = process.ppid;
@@ -99,7 +111,7 @@ export function linuxMemoryRows(): MemoryRow[] {
             parent: row.parent,
             group: row.group,
             get bytes() {
-              return residentBytes(pid);
+              return proportionalBytes(pid);
             },
           },
     );
