@@ -336,9 +336,9 @@ export async function work(args: string[]) {
         }
       } finally {
         clearInterval(hostTimer);
-        budget?.close();
         for (const { signal, handler } of handlers) process.off(signal, handler);
         process.off('SIGUSR2', drain);
+        budget?.close();
       }
     }
   }

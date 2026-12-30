@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.80.5
+
+- A run that cannot clear its rows from the core budget's ledger, because the file stays locked for
+  about a minute, now ends with exit 2 and names the file. Before, a worker carried on, and its solo
+  turn could keep every worker on the host from taking jobs until it restarted.
+- A worker or offering run retries a failed claim renewal whatever the error. Before, any error but an
+  unreachable store stopped renewals while the tasks ran on, so another worker could take the jobs.
+
 ## 0.80.4
 
 - Removed the note about workers older than 0.76.0. Import assignments such as

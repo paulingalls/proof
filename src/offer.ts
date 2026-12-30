@@ -139,7 +139,6 @@ export async function prepareOffer(
   }
   const source = {
     observe: async () => {
-      claims.check();
       if (store.offline) fallback('this run has switched to local proofs');
       const localEvents = (): Observation[] =>
         [...byTask.values()]

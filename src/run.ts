@@ -475,13 +475,13 @@ export async function executeRun({
     try {
       await offering?.close();
     } finally {
-      budget?.close();
       reservation?.close();
       try {
         await store.close();
       } finally {
         await pool.close();
         processes.close();
+        budget?.close(processes.failure?.error);
       }
     }
   }

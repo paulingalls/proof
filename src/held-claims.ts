@@ -34,8 +34,8 @@ export function heldClaims({
   let closing = false;
   let renewalTimer: ReturnType<typeof setInterval> | undefined;
   let renewing: Promise<void> | undefined;
-  let renewalFailure: unknown;
   let renewalWarning = false;
+  let fatal: Error | undefined;
   function takeover(id: string) {
     if (held.delete(id))
       console.error(
@@ -51,27 +51,20 @@ export function heldClaims({
       for (const [id, token] of claims)
         if (!renewed.has(id) && held.get(id) === token) takeover(id);
     } catch (error) {
-      if (error instanceof UnreachableStore) {
-        if (unavailable) {
-          unavailable(error);
-          return;
-        }
-        if (!renewalWarning)
-          console.error(`renewal unavailable; retaining claims and retrying: ${error.message}`);
-        renewalWarning = true;
-      } else {
-        renewalFailure = error;
-        console.error(`renewal failed: ${error instanceof Error ? error.message : String(error)}`);
-      }
+      if (error instanceof UnreachableStore && unavailable) return unavailable(error);
+      if (!renewalWarning)
+        console.error(
+          `renewal unavailable; retaining claims and retrying: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      renewalWarning = true;
     }
   }
   function startRenewal() {
     if (closing || inactive() || renewalTimer) return;
     renewalTimer = setInterval(() => {
-      if (!renewing && renewalFailure === undefined)
-        renewing = renew().finally(() => {
-          renewing = undefined;
-        });
+      renewing ??= renew().finally(() => {
+        renewing = undefined;
+      });
     }, renewalMilliseconds);
   }
   async function stopRenewal() {
@@ -163,11 +156,11 @@ export function heldClaims({
     held,
     startRenewal,
     check() {
-      if (renewalFailure !== undefined) throw renewalFailure;
+      if (fatal) throw fatal;
     },
-    /** Ends the work at the next check, for a failure outside renewal. */
+    /** Ends the work at the next check. Renewal goes on until then: tasks are still running. */
     fail(error: Error) {
-      renewalFailure = error;
+      fatal = error;
       console.error(error.message);
     },
     complete(job: Job, result?: TaskResult) {

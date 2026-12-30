@@ -190,33 +190,34 @@ test('a working worker keeps both jobs beyond ninety seconds and finishes each o
   ]);
 });
 
-test('a renewal outage is reported and retried without surrendering the claim', async () => {
-  const f = await fixture();
-  await f.sql.unsafe(`CREATE FUNCTION fail_renewal() RETURNS trigger LANGUAGE plpgsql AS $$
-    BEGIN RAISE EXCEPTION 'injected renewal outage' USING ERRCODE = '57P01'; END $$`);
-  await f.sql.unsafe(`CREATE TRIGGER renewal_outage BEFORE UPDATE OF renewed_at ON jobs
-    FOR EACH ROW WHEN (NEW.renewed_at IS NOT NULL) EXECUTE FUNCTION fail_renewal()`);
-  const worker = f.work();
-  const [pid] = await f.started(1);
-  const deadline = Date.now() + 25_000;
-  while (!worker.stderr().includes('renewal unavailable') && Date.now() < deadline)
-    await Bun.sleep(50);
-  expect(worker.stderr()).toContain('renewal unavailable; retaining claims and retrying');
-  expect(worker.stderr()).not.toContain('ownership lost');
-  await f.sql.unsafe('DROP TRIGGER renewal_outage ON jobs');
-  const retry = Date.now() + 25_000;
-  while (
-    !(await f.sql`SELECT id FROM jobs WHERE renewed_at IS NOT NULL`).length &&
-    Date.now() < retry
-  )
-    await Bun.sleep(100);
-  expect(await f.sql`SELECT id FROM jobs WHERE renewed_at IS NOT NULL`).toHaveLength(1);
-  f.release(pid as number);
-  const result = await done(worker);
-  expect(result.code, result.err).toBe(0);
-  expect(result.err.match(/renewal unavailable/g)).toHaveLength(1);
-  expect(await f.sql`SELECT outcome FROM jobs`).toEqual([{ outcome: 'green' }]);
-}, 60_000);
+for (const code of ['57P01', 'P0001'])
+  test(`a renewal outage ${code} is reported and retried without surrendering the claim`, async () => {
+    const f = await fixture();
+    await f.sql.unsafe('CREATE SEQUENCE renewal_fail');
+    await f.sql.unsafe(`CREATE FUNCTION fail_renewal() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF nextval('renewal_fail') = 1 THEN
+          RAISE EXCEPTION 'injected renewal outage' USING ERRCODE = '${code}';
+        END IF;
+        RETURN NEW;
+      END $$`);
+    await f.sql.unsafe(`CREATE TRIGGER renewal_outage BEFORE UPDATE OF renewed_at ON jobs
+      FOR EACH ROW WHEN (NEW.renewed_at IS NOT NULL) EXECUTE FUNCTION fail_renewal()`);
+    const worker = f.work();
+    const [pid] = await f.started(1);
+    const [claimed] = await f.sql`SELECT claim_token FROM jobs`;
+    await waitFor(async () => worker.stderr().includes('injected renewal outage'));
+    expect(worker.stderr()).not.toContain('ownership lost');
+    await waitFor(
+      async () => (await f.sql`SELECT id FROM jobs WHERE renewed_at IS NOT NULL`).length === 1,
+    );
+    expect(await f.sql`SELECT claim_token FROM jobs`).toEqual([claimed]);
+    f.release(pid as number);
+    const result = await done(worker);
+    expect(result.code, result.err).toBe(0);
+    expect(result.err.match(/injected renewal outage/g)).toHaveLength(1);
+    expect(await f.sql`SELECT outcome FROM jobs`).toEqual([{ outcome: 'green' }]);
+  }, 60_000);
 
 test('a late ordinary result cannot finish the replacement claim', async () => {
   const f = await fixture();

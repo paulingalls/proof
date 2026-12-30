@@ -40,7 +40,7 @@ const represents: Record<string, string> = {
   'host-load': 'work-load workers previous-release',
   'host-usage': 'workers previous-release stats',
   'core-budget':
-    'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs provider-wait build-wait previous-release work-load jobs provider-revision',
+    'worker-books start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs provider-wait build-wait previous-release work-load jobs provider-revision',
   'host-room':
     'start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
   declarations:
@@ -53,10 +53,10 @@ const represents: Record<string, string> = {
   'shared-generation': 'shared-generation',
   git: 'staged since run-overhead why offer offer-recovery',
   heartbeat: 'workers previous-release work-load',
-  'heartbeat-thread': 'workers previous-release work-load',
+  'heartbeat-thread': 'worker-books workers previous-release work-load',
   help: '',
   'held-claims':
-    'offer offer-recovery work work-room work-recovery work-setup work-fresh workers previous-release job-logs',
+    'silent-worker offer offer-recovery work work-room work-recovery work-setup work-fresh workers previous-release job-logs',
   offer: 'run-on-platform offer offer-recovery offer-fresh',
   host: 'previous-release',
   'host-control': 'host-drain',
@@ -66,7 +66,7 @@ const represents: Record<string, string> = {
   'job-needs': 'job-needs offer offer-fresh',
   'jobs-schema':
     'background-runs job-needs workers previous-release work post offer stats store-round-trips job-logs',
-  jobs: 'stats run-on-platform work-fit background-runs job-needs workers previous-release work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips job-logs',
+  jobs: 'silent-worker stats run-on-platform work-fit background-runs job-needs workers previous-release work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips job-logs',
   'key-parts': 'version-key closure-manifests why unkeyed dimensions',
   key: 'generated-input version-key imports delivered generate unkeyed',
   lanes: 'lanes lane-providers',
@@ -94,7 +94,7 @@ const represents: Record<string, string> = {
   'run-process': 'provider-limits interrupt jobs-interrupt orphan reap task-memory timeout',
   'run-task':
     'start-room run-on-platform contested delivered job-logs rerun-red fresh-run provider-wait strict-inputs offer offer-recovery provider-cores host-core-budget build-wait previous-release jobs provider-revision',
-  run: 'provider-limits provider-wait offer-stop start-room run-on-platform job-needs work-room background-runs immediate-runs contested container-memory container-workers fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips provider-cores build-wait previous-release provider-revision',
+  run: 'silent-worker worker-books provider-limits provider-wait offer-stop start-room run-on-platform job-needs work-room background-runs immediate-runs contested container-memory container-workers fresh-run host-core-budget jobs provider-records providers rerun-red since strict-inputs offer offer-recovery store-round-trips provider-cores build-wait previous-release provider-revision',
   sandbox: 'sandbox sandbox-cleanup sandbox-pool workspace-sandbox symlinked-links delivered',
   scan: 'imports import-types',
   scratch: 'provider-records reap sandbox-cleanup',
@@ -113,7 +113,7 @@ const represents: Record<string, string> = {
   unkeyed: 'unkeyed super-only delivered',
   why: '',
   'worker-setup': 'work-setup',
-  work: 'work-fit background-runs work-recovery work-drain job-needs container-memory container-workers',
+  work: 'silent-worker worker-books work-fit background-runs work-recovery work-drain job-needs container-memory container-workers',
   workspaces: 'workspaces workspace-sandbox',
   'yaml-keys': 'declarations host-workers',
 };
