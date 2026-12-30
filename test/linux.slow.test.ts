@@ -53,46 +53,143 @@ test('unreadable own environment aborts after task without green', async () => {
   expect(f.rows('proofs')).toHaveLength(0);
 });
 
+const fake = {
+  rollupDenied: 2147483637,
+  rollupMissing: 2147483638,
+  rollupMalformed: 2147483639,
+  rollupReadable: 2147483640,
+  vanishedMember: 2147483641,
+  zombieMember: 2147483642,
+  unrelated: 2147483643,
+  exiting: 2147483644,
+  exitingZombie: 2147483645,
+  protectedZombie: 2147483646,
+  vanished: 2147483647,
+};
+// Unreadable rollups count VmRSS + VmSwap; the readable one counts Pss + SwapPss.
+const residentKb = {
+  [fake.rollupDenied]: [131072, 32768],
+  [fake.rollupMissing]: [262144, 65536],
+  [fake.rollupMalformed]: [524288, 131072],
+  [fake.rollupReadable]: [4194304, 262144],
+};
+const expectedMb = {
+  rollupDenied: 160,
+  rollupMissing: 320,
+  rollupMalformed: 640,
+  rollupReadable: 1280,
+};
+
 test('proc exit races, protected environments and command delimiters allow execution', async () => {
-  const f = fixture({ a: task(`echo yes > scratch/started; ${wait('sampled')}`) });
+  const f = fixture({ a: task(`echo $$ > scratch/leader; ${wait('sampled')}`) });
+  const root = JSON.stringify(`${f.repo.path}/scratch/`);
   const { child, output } = preloaded(
     f,
     `
     import { mock } from 'bun:test';
     const real = { ...(await import('node:fs')) };
+    const root = ${root}, fake = ${JSON.stringify(fake)}, residentKb = ${JSON.stringify(residentKb)};
+    real.writeFileSync(root + 'own', String(process.pid));
+    const gone = () => { throw Object.assign(new Error('exited'), { code: 'ENOENT' }); };
     mock.module('node:fs', () => ({ ...real,
       readdirSync(path, ...args) {
         const entries = real.readdirSync(path, ...args);
-        return path === '/proc' ? [...entries, '2147483644', '2147483645', '2147483646', '2147483647'] : entries;
+        return path === '/proc' ? [...entries, ...Object.values(fake).map(String)] : entries;
       },
       readFileSync(path, ...args) {
-        if (path === '/proc/2147483644/stat') return '2147483644 (exiting) X 0 -1';
-        if (path === '/proc/2147483645/stat') return '2147483645 (zombie) Z 0 -1';
-        if (/^\\/proc\\/214748364[45]\\/status$/.test(path))
-          throw new Error('exiting process reached memory accounting');
-        if (/^\\/proc\\/\\d+\\/status$/.test(path))
-          real.writeFileSync(${JSON.stringify(`${f.repo.path}/scratch/sampled`)}, 'yes');
-        if (path === '/proc/2147483646/environ')
-          throw Object.assign(new Error('protected'), { code: 'EACCES' });
-        if (path.startsWith('/proc/2147483647/'))
-          throw Object.assign(new Error('exited'), { code: 'ENOENT' });
-        if (path === '/proc/2147483646/stat') return '2147483646 (kernel) Z 0 1';
-        if (path === '/proc/2147483646/status') return 'Name: kernel\\n';
+        const match = /^\\/proc\\/(\\d+)\\/(.*)$/.exec(path);
+        const pid = Number(match?.[1]), file = match?.[2];
+        if (file === 'smaps_rollup') real.appendFileSync(root + 'reads', pid + '\\n');
+        if (Object.values(fake).includes(pid)) {
+          if (file === 'environ') {
+            if (pid === fake.protectedZombie) throw Object.assign(new Error('protected'), { code: 'EACCES' });
+            return gone();
+          }
+          if (!real.existsSync(root + 'leader') || pid === fake.vanished) return gone();
+          const leader = Number(real.readFileSync(root + 'leader', 'utf8'));
+          if (file === 'stat') return pid + ' (a command ) with ( spaces) ' +
+            ([fake.zombieMember, fake.exitingZombie, fake.protectedZombie].includes(pid) ? 'Z' : 'S') +
+            ' ' + (pid === fake.unrelated ? 0 : leader) + ' ' +
+            ([fake.exiting, fake.exitingZombie].includes(pid) ? -1 : pid === fake.unrelated ? 1 : leader);
+          if (pid === fake.vanishedMember) return gone();
+          if (!residentKb[pid]) throw new Error('unselected process reached memory accounting: ' + path);
+          if (file === 'smaps_rollup') {
+            if (pid === fake.rollupDenied) throw Object.assign(new Error('rollup denied'), { code: 'EACCES' });
+            if (pid === fake.rollupMissing) return gone();
+            if (pid === fake.rollupMalformed) return 'Pss: invalid kB\\nSwapPss: 0 kB\\n';
+            real.writeFileSync(root + 'sampled', 'yes');
+            return 'Pss: 1048576 kB\\nSwapPss: 262144 kB\\n';
+          }
+          if (file === 'status') {
+            if (pid === fake.rollupReadable) real.writeFileSync(root + 'sampled', 'yes');
+            return 'VmRSS: ' + residentKb[pid][0] + ' kB\\nVmSwap: ' + residentKb[pid][1] + ' kB\\n';
+          }
+        }
         const value = real.readFileSync(path, ...args);
-        if (/^\\/proc\\/\\d+\\/stat$/.test(path))
-          return value.replace(/\\(.*\\)/, '(a command ) with ( spaces)');
-        return value;
+        return file === 'stat' ? value.replace(/\\(.*\\)/, '(a command ) with ( spaces)') : value;
       },
     }));
   `,
   );
-  const code = await child.exited;
-  const [out, err] = await output;
-  expect(code, err + out).toBe(0);
-  expect(err).toBe('');
-  expect(f.has('started')).toBe(true);
-  expect(out).toContain('green a; proof published; peak');
-  expect(f.rows()).toMatchObject([{ outcome: 'green' }]);
+  try {
+    await until(() => child.exitCode !== null);
+    const [out, err] = await output;
+    expect(await child.exited, err + out).toBe(0);
+    expect(err).toBe('');
+    expect(out).toContain('green a; proof published; peak');
+    const results = f.rows() as unknown as { outcome: string; peak_gb: number }[];
+    expect(results).toMatchObject([{ outcome: 'green' }]);
+    const peak = Number(results[0]?.peak_gb) * 1024;
+    const detail = JSON.stringify({ expectedMb, peak, results, out, err });
+    expect(peak, detail).toBeGreaterThanOrEqual(2400);
+    expect(peak, detail).toBeLessThan(2480);
+    const reads = f.has('reads') ? f.read('reads').trim().split('\n').map(Number) : [];
+    const read = Object.entries({ ...fake, own: Number(f.read('own')) })
+      .filter(([, pid]) => reads.includes(pid))
+      .map(([role]) => role);
+    expect(read).toEqual([
+      'rollupDenied',
+      'rollupMissing',
+      'rollupMalformed',
+      'rollupReadable',
+      'vanishedMember',
+    ]);
+  } finally {
+    f.mark('sampled');
+    await stop(child);
+  }
+});
+
+test('unreadable own status aborts sampling and drains without green', async () => {
+  const f = fixture({ a: task(`echo $$ > scratch/leader; ${wait('sampled')}`) });
+  const { child, output } = preloaded(
+    f,
+    `
+    import { mock } from 'bun:test';
+    const real = { ...(await import('node:fs')) };
+    const root = ${JSON.stringify(`${f.repo.path}/scratch/`)};
+    mock.module('node:fs', () => ({ ...real, readFileSync(path, ...args) {
+      if (path === '/proc/' + process.pid + '/stat' && real.existsSync(root + 'leader'))
+        real.writeFileSync(root + 'sampled', 'yes');
+      if (path === '/proc/' + process.pid + '/status')
+        throw Object.assign(new Error('own status denied'), { code: 'EACCES' });
+      return real.readFileSync(path, ...args);
+    } }));
+  `,
+  );
+  try {
+    await until(() => child.exitCode !== null);
+    const [out, err] = await output;
+    expect(await child.exited, err + out).toBe(2);
+    expect(err).toContain('task-memory sampler: native process table');
+    expect(err).toContain('own status denied');
+    expect(out).not.toContain('green a;');
+    expect(f.rows('proofs')).toHaveLength(0);
+    expect(alive(Number(f.read('leader')))).toBe(false);
+  } finally {
+    f.mark('sampled');
+    await stop(child);
+  }
 });
 
 test('malformed process stat aborts with its cause in the incomplete line and kept log', async () => {

@@ -67,26 +67,46 @@ export function linuxGroupHasLiveMember(group: number) {
   }
   return false;
 }
+function residentBytes(pid: number) {
+  const status = read(pid, 'status') ?? '';
+  const rss = status.match(/^VmRSS:\s+(\d+) kB$/m);
+  // Kernel threads and zombies have no resident address space.
+  if (!rss && !/^VmRSS:/m.test(status) && pid !== process.pid) return 0;
+  if (!rss) failure(`/proc/${pid}/status`, 'cannot read resident bytes');
+  // Swapped pages leave VmRSS but still belong to the task. Kernels without swap omit the line.
+  const swap = status.match(/^VmSwap:\s+(\d+) kB$/m)?.[1] ?? '0';
+  const bytes =
+    (integer(rss[1], `/proc/${pid}/status`) + integer(swap, `/proc/${pid}/status`)) * 1024;
+  if (!Number.isSafeInteger(bytes)) failure(`/proc/${pid}/status`, 'invalid resident bytes');
+  return bytes;
+}
+function proportionalBytes(pid: number) {
+  try {
+    const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8');
+    const pss = Number(rollup.match(/^Pss:\s+(\d+) kB$/m)?.[1]);
+    const swap = Number(rollup.match(/^SwapPss:\s+(\d+) kB$/m)?.[1]);
+    const bytes = (pss + swap) * 1024;
+    if (Number.isSafeInteger(bytes)) return bytes;
+  } catch {
+    // Resident accounting is a conservative fallback when rollup is unavailable.
+  }
+  return residentBytes(pid);
+}
 export function linuxMemoryRows(): MemoryRow[] {
   const rows: MemoryRow[] = [];
   const parent = process.ppid;
   for (const pid of pids()) {
     const row = stat(pid);
-    if (row === undefined) continue;
-    const status = read(pid, 'status');
-    if (status === undefined) continue;
-    const rss = status.match(/^VmRSS:\s+(\d+) kB$/m);
-    if (!rss) {
-      // Kernel threads and zombies have no resident address space.
-      if (!/^VmRSS:/m.test(status) && pid !== process.pid) continue;
-      failure(`/proc/${pid}/status`, 'cannot read resident bytes');
-    }
-    // Swapped pages leave VmRSS but still belong to the task. Kernels without swap omit the line.
-    const swap = status.match(/^VmSwap:\s+(\d+) kB$/m)?.[1] ?? '0';
-    const bytes =
-      (integer(rss[1], `/proc/${pid}/status`) + integer(swap, `/proc/${pid}/status`)) * 1024;
-    if (!Number.isSafeInteger(bytes)) failure(`/proc/${pid}/status`, 'invalid resident bytes');
-    rows.push({ pid, parent: row.parent, group: row.group, bytes });
+    if (!row || row.state === 'Z') continue;
+    // Bytes are evaluated only after the sampler selects task members.
+    const member = {
+      pid,
+      ...row,
+      get bytes() {
+        return proportionalBytes(pid);
+      },
+    };
+    rows.push(pid === process.pid ? { pid, ...row, bytes: residentBytes(pid) } : member);
   }
   if (!ownRowPlausible(rows, parent))
     failure(`/proc/${process.pid}`, 'cannot read plausible own process');

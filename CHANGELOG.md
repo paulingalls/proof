@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.83.2
+
+- Linux task peaks and `max-gb` count proportional resident and swapped memory, splitting shared pages
+  among mapping processes. Only task members read `smaps_rollup`; unavailable or unusable rollups fall
+  back to resident plus swapped bytes. macOS physical footprint accounting is unchanged.
+- Linux admission prices fall as older, higher green peaks age out of the last ten results.
+
 ## 0.83.1
 
 - `scripts/linux-host.ts add` made clones and tools that only the `proof` user could read, so a container

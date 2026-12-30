@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   alive,
@@ -158,21 +158,53 @@ test('native memory agrees with ps and footprint for a stable task tree', async 
     {
       'hold.ts': `
       const allocation = Buffer.alloc(16 * 1024 * 1024, 1);
-      // Resident, but not this process's own memory: only resident size counts these pages.
       const mapped = Bun.mmap('scratch/pages');
       let sum = 0;
       for (let i = 0; i < mapped.length; i += 4096) sum += mapped[i];
-      if (!process.argv[2]) Bun.spawn([process.execPath, 'hold.ts', 'child']);
+      const children = !process.argv[2] ? [1, 2, 3].map(n =>
+        Bun.spawn([process.execPath, 'hold.ts', 'child' + n])) : [];
       await Bun.write('scratch/' + (process.argv[2] || 'leader'), String(process.pid));
-      setInterval(() => { if (allocation[0] !== 1 || mapped[0] !== 1 || !sum) process.exit(3); }, 1000);
+      while (!(await Bun.file('scratch/release').exists())) {
+        if (allocation[0] !== 1 || mapped[0] !== 1 || !sum) process.exit(3);
+        await Bun.sleep(10);
+      }
+      await Promise.all(children.map(child => child.exited));
     `,
     },
   );
   writeFileSync(join(f.repo.path, 'scratch/pages'), Buffer.alloc(64 * 1024 * 1024, 1));
-  const { child } = spawn(f);
+  const { child, output, text } = preloaded(
+    f,
+    `
+    import { mock } from 'bun:test';
+    import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+    const path = ${JSON.stringify(new URL('../src/process-table.ts', import.meta.url).pathname)};
+    const real = { ...(await import(path)) };
+    mock.module(path, () => ({ ...real, memoryRows() {
+      const start = performance.now();
+      return real.memoryRows().map(row => {
+        const names = ['leader', 'child1', 'child2', 'child3'];
+        const root = ${JSON.stringify(`${f.repo.path}/scratch/`)};
+        if (!names.every(name => existsSync(root + name)) ||
+            !names.some(name => Number(readFileSync(root + name, 'utf8')) === row.pid)) return row;
+        const descriptor = Object.getOwnPropertyDescriptor(row, 'bytes');
+        return { pid: row.pid, parent: row.parent, group: row.group, get bytes() {
+          const bytes = descriptor.get ? descriptor.get.call(row) : descriptor.value;
+          appendFileSync(root + 'samples', JSON.stringify({ pid: row.pid, ms: performance.now() - start }) + '\\n');
+          return bytes;
+        } };
+      });
+    } }));
+  `,
+  );
   try {
-    await until(() => f.has('leader') && f.has('child'));
-    const pids = ['leader', 'child'].map((name) => Number(f.read(name)));
+    const names = ['leader', 'child1', 'child2', 'child3'];
+    await until(() => names.every((name) => f.has(name)));
+    const pids = names.map((name) => Number(f.read(name)));
+    await until(() => {
+      if (child.exitCode !== null) throw new Error(text());
+      return f.has('samples') && pids.every((pid) => f.read('samples').includes(`"pid":${pid},`));
+    });
     const { memoryRows } = await import('../src/process-table');
     const native = memoryRows().filter((row) => pids.includes(row.pid));
     const ps = Bun.spawnSync(['/bin/ps', '-p', pids.join(','), '-o', 'pid=,ppid=,pgid=,rss=']);
@@ -182,25 +214,61 @@ test('native memory agrees with ps and footprint for a stable task tree', async 
       .trim()
       .split('\n')
       .map((line) => line.trim().split(/\s+/).map(Number));
-    expect(native).toHaveLength(2);
-    expect(rows).toHaveLength(2);
+    expect(native).toHaveLength(4);
+    expect(rows).toHaveLength(4);
     const footprint = (pid: number) => {
       const result = Bun.spawnSync(['/usr/bin/footprint', '-f', 'bytes', '-p', String(pid)]);
       const bytes = result.stdout.toString().match(/phys_footprint: (\d+) B/)?.[1];
       if (!bytes) throw new Error(`footprint: ${result.stdout}${result.stderr}`);
       return Number(bytes);
     };
-    for (const [pid, parent, group, rss] of rows) {
+    const proportional = (rollup: string) => {
+      return ['Pss', 'SwapPss'].reduce(
+        (sum, field) =>
+          sum + Number(rollup.match(new RegExp(`^${field}:\\s+(\\d+) kB$`, 'm'))?.[1]) * 1024,
+        0,
+      );
+    };
+    for (const [pid, parent, group] of rows) {
       const row = native.find((row) => row.pid === pid);
       expect(row).toMatchObject({ pid, parent, group });
       if (!row) throw new Error(`native process table omitted task pid ${pid}`);
       expect(row.bytes).toBeGreaterThan(0);
-      const expected =
-        process.platform === 'darwin' ? footprint(pid as number) : (rss as number) * 1024;
-      // A steady Bun runtime can still move its memory between the two snapshots.
-      expect(Math.abs(row.bytes - expected)).toBeLessThan(8 * 1024 * 1024);
+      // A steady Bun runtime can still move memory between snapshots.
+      if (process.platform === 'darwin')
+        expect(Math.abs(row.bytes - footprint(pid as number))).toBeLessThan(8 * 1024 * 1024);
+    }
+    const rollups =
+      process.platform === 'linux'
+        ? pids.map((pid) => readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8'))
+        : [];
+    const expected = rollups.reduce((sum, rollup) => sum + proportional(rollup), 0);
+    f.mark('release');
+    await until(() => child.exitCode !== null);
+    const [out, err] = await output;
+    expect(await child.exited, err + out).toBe(0);
+    if (process.platform === 'linux') {
+      const peak = Number((f.rows() as unknown as { peak_gb: number }[])[0]?.peak_gb) * 2 ** 30;
+      const rss = rows.reduce((sum, row) => sum + Number(row[3]) * 1024, 0);
+      const detail = JSON.stringify({
+        pids,
+        rows,
+        rollups,
+        expected,
+        peak,
+        samples: f.read('samples'),
+        out,
+        err,
+      });
+      expect(peak, detail).toBeGreaterThan(
+        Number(rows.find((row) => row[0] === pids[0])?.[3]) * 1024,
+      );
+      expect(Math.abs(peak - expected), detail).toBeLessThan(32 * 1024 * 1024);
+      expect(peak, detail).toBeLessThan(rss - 64 * 1024 * 1024);
+      console.log(`Linux task sample (4 mappers): ${f.read('samples')}`);
     }
   } finally {
+    f.mark('release');
     await stop(child);
   }
 }, 20000);

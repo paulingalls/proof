@@ -705,7 +705,9 @@ folder until the reused pid exits.
 On macOS and Linux, proof also kills processes a task command left behind that escaped its
 process group (Playwright's `webServer`, for one); see [run output](docs/commands.md#provider-environment).
 macOS uses native process reads through Bun's built-in FFI. Linux reads parent and group from
-`/proc/<pid>/stat`, resident and swapped bytes from `status`, and task markers from `environ`; neither uses `ps`.
+`/proc/<pid>/stat`, proportional resident and swapped bytes from `smaps_rollup`, and task markers
+from `environ`; neither uses `ps`. Only task members need rollup reads. Unavailable or unusable rollups
+fall back to resident plus swapped bytes from `status`, which can overstate shared memory.
 Processes that exit mid-read and unreadable non-own environments are skipped. Other users' and
 setuid descendants' environments may be hidden, letting those descendants escape marker cleanup.
 Failed enumeration, unreadable proof process data, and other Linux read errors fail loudly with
@@ -727,12 +729,13 @@ commands that outlive them. Like `lane`,
 its key by its bytes. See [run output](docs/commands.md) for progress and exit status.
 
 Tasks may also declare `max-gb: 1`, a positive whole number of binary GB (2^30 bytes),
-with no default cap. One shared sampler reads task process RSS once a second. Exceeding
+with no default cap. One shared sampler reads task memory once a second. Exceeding
 it uses the same kill, drain and escaped-process cleanup as timeout, recording red with
 `killed at 1 GB cap; peak <n.n> GB`. Every executed task reports `; peak <n.n> GB`,
-including short commands: the peak is the larger of sampled task RSS and the child's
+including short commands: the peak is the larger of sampled task memory and the child's
 `resourceUsage().maxRSS`, which includes waited grandchildren. Choose caps from these peaks.
-Peaks are printed, not stored, on every platform. Proven, unreached and refused tasks print no peak.
+Peaks are printed and stored on every platform; admission uses the highest of the last ten greens.
+Proven, unreached and refused tasks print no peak.
 A failed sampler aborts the run with exit 2.
 Executed tasks also print `; cores <n.n>` after peak memory: recorded CPU seconds divided
 by that attempt's wall seconds. CPU includes waited descendants; providers and Docker
@@ -741,7 +744,9 @@ cost in admission pricing; the measured summary stays unchanged. Host contention
 observed cores.
 `proof stats` reports the highest of these ratios in the last ten greens, rather than their median.
 
-RSS can miss compressed memory. Providers outlive tasks and are excluded; Docker containers
+On Linux, `Pss` plus `SwapPss` splits shared pages among their mapping processes, including pages
+shared with another task. macOS continues to use physical footprint. Sampling can miss brief peaks.
+Providers outlive tasks and are excluded; Docker containers
 are not descendants and are excluded. A process that leaves the group and loses its parent
 between samples can escape counting. Tracked live descendants continue counting after group
 changes and reparenting. `max-gb` stays out of keys, like `timeout`.
