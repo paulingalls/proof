@@ -71,7 +71,7 @@ test('check compares env declarations as sets with name-bearing entries', () => 
     { name: 'replace', from: refs[5], to: refs[6], expect: [] },
   ];
   repo.write('.git/cases.yaml', JSON.stringify(cases));
-  const out = success(repo.cli(['check', '.git/cases.yaml'], { ...state, MODE: 'a', OTHER: 'a' }));
+  const out = success(repo.checkFile('.git/cases.yaml', { ...state, MODE: 'a', OTHER: 'a' }));
   for (const c of cases) expect(out).toContain(`PASS ${c.name}`);
 });
 
@@ -125,7 +125,7 @@ test('recorded env values never reach store bytes or CLI output', () => {
   repo.write('.git/cases.yaml', JSON.stringify([{ name: 'same', from: ref, to: ref, expect: [] }]));
   const plain = repo.cli(['plan'], env);
   const json = repo.cli(['plan', '--json'], env);
-  const checked = repo.cli(['check', '.git/cases.yaml'], env);
+  const checked = repo.checkFile('.git/cases.yaml', env);
   expect(success(plain)).toContain('PROVEN lint');
   expect(JSON.parse(success(json))[0].state).toBe('PROVEN');
   expect(success(checked)).toContain('PASS same');

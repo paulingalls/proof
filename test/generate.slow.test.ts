@@ -101,7 +101,7 @@ test('generated unkeyed and coverage declarations participate in lint and check'
     '.git/cases.yaml',
     JSON.stringify([{ name: 'owner', from: a, to: b, expect: ['owner'] }]),
   );
-  const checked = r.cli(['check', '.git/cases.yaml'], env);
+  const checked = r.checkFile('.git/cases.yaml', env);
   expect(checked.code, checked.out + checked.err).toBe(0);
   r.commit({ declarations: 'tasks: {}\n', 'committed/base.yaml': 'tasks: {}\n' });
   const missing = r.cli(['lint'], env);

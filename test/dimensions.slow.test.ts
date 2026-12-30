@@ -80,7 +80,9 @@ test('dimension-only identity uses current values, stored hashes and each ref co
     { name: 'same value', from: b, to: c, expect: [] },
   ];
   f.repo.write('.git/cases.yaml', JSON.stringify(cases));
-  expect(f.cli(['check', '.git/cases.yaml'])).toContain('PASS same value');
+  const checked = f.repo.checkFile('.git/cases.yaml', f.env);
+  expect(checked.code, checked.out + checked.err).toBe(0);
+  expect(checked.out).toContain('PASS same value');
 });
 
 test('commands are lazy and cached throughout plan, run and stored-proof why', () => {

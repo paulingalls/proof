@@ -31,7 +31,7 @@ test('included artifacts declarations preserve keys and requirement-suite decisi
       '.git/cases.yaml',
       JSON.stringify([{ name: 'artifact edit', from, to, expect: [] }]),
     );
-    const checked = f.repo.cli(['check', '.git/cases.yaml'], f.env);
+    const checked = f.repo.checkFile('.git/cases.yaml', f.env);
     expect(checked.code, checked.out + checked.err).toBe(0);
     from = to;
   }

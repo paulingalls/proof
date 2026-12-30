@@ -106,7 +106,11 @@ export class Repo {
 
   check(cases: unknown) {
     this.write('.git/cases.yaml', JSON.stringify(cases));
-    return this.cli(['check', '.git/cases.yaml']);
+    return this.checkFile('.git/cases.yaml');
+  }
+
+  checkFile(path: string, overrides: Record<string, string | undefined> = {}) {
+    return this.cli(['check', path], overrides);
   }
 
   cliEnv(overrides: Record<string, string | undefined>) {
@@ -143,7 +147,16 @@ export class Repo {
     overrides: Record<string, string | undefined> = {},
     cwd = this.path,
   ): { code: number; out: string; err: string; maxRSS?: number } {
-    const result = Bun.spawnSync([process.execPath, cli, ...args], {
+    return this.invoke(cli, args, overrides, cwd);
+  }
+
+  private invoke(
+    script: string,
+    args: string[],
+    overrides: Record<string, string | undefined>,
+    cwd = this.path,
+  ): { code: number; out: string; err: string; maxRSS?: number } {
+    const result = Bun.spawnSync([process.execPath, '--no-env-file', script, ...args], {
       cwd,
       env: this.cliEnv(overrides),
     });
