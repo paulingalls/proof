@@ -126,7 +126,7 @@ export class CoreBudget {
       } else {
         count++;
         claimed += claim.price;
-        if (now - claim.claimed_at < cpuWindowMs) youngClaimed += claim.price;
+        youngClaimed += claim.price * Math.max(0, 1 - (now - claim.claimed_at) / cpuWindowMs);
         memory += claim.memory;
       }
     }

@@ -481,8 +481,15 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   Normal and background tasks fit beside the larger of the ledger's claimed cores and measured
   busy cores (one minus idle share over the existing ten-second window, times host CPU count)
   plus the cores of claims younger than that window. This covers the recorded burst before
-  new tasks appear in the measurement; ten seconds of double counting is accepted. Claim
-  times default to zero for older binaries, so the burst remains among older workers until
+  new tasks appear in the measurement; ten seconds of double counting is accepted.
+  **Amendment, Paul, 2026-12-29 (local) — count young claims once:** asked "Make the
+  double-counting fix, so new tests aren't counted twice?", Paul approved with "yes".
+  This supersedes the accepted double counting above: add only the unseen part,
+  `price × max(0, 1 - age / ten seconds)`, with the existing fixed ten-second window.
+  A task that uses no CPU for its first seconds and then bursts is under-counted for the rest
+  of its window, so a short overload is possible. Older versions sharing the ledger keep their
+  own rule. Claimed cores, memory, waiter order, classes, solo and `PROOF_CPUS` stay unchanged.
+  Claim times default to zero for older binaries, so the burst remains among older workers until
   they upgrade. Tasks taking more than ten seconds to begin using CPU outlive their stamps;
   the window is not widened without a measurement.
   An empty ledger admits one task whatever the measurement; immediate tasks still bypass holds

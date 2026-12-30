@@ -297,7 +297,7 @@ claims keep their separate process-liveness rules below. Ordering holds among v0
 runs only; v0.45.0 runs ignore the queue.
 
 A task starts when no earlier run is waiting and its price fits beside the larger of
-claimed cores and (measured busy cores plus claims younger than ten seconds), within capacity. A task larger than capacity starts when there are no claims and no earlier
+claimed cores and (measured busy cores plus the unseen fraction of claims younger than ten seconds), within capacity. A task larger than capacity starts when there are no claims and no earlier
 waiters, and runs alone.
 Jobs and lanes remain upper bounds. PROVEN tasks claim nothing.
 A task's startup claim follows the same admission rule and includes its providers' memory.
@@ -307,12 +307,15 @@ If a run dies, its claim remains until every process in the task's detached grou
 
 Measured busy cores are `(1 - idle share) × CPU count`, sampled over the existing rolling
 ten-second window (a quarter second on the first reading or after a gap). Claims cover work
-that has not started yet; measured use includes work outside proof. Claims younger than that
-window are added to measured busy cores before comparing with total claims, covering bursts
-before their CPU use appears. Double counting for those ten seconds is accepted. Older binaries
-write claims without a time; those read as old until the workers upgrade. A task that takes
-more than ten seconds to begin using CPU outlives its stamp. Taking the larger can
-under-count when claimed tasks use less than their price while outside work is heavy.
+that has not started yet; measured use includes work outside proof. Each claim adds only its
+unseen part: `price × max(0, 1 - age / ten seconds)`, using the fixed ten-second divisor even
+when the sampler has a shorter history. A new claim contributes its full price; at ten seconds
+it contributes zero beside the measurement. A task that uses no CPU for its first seconds and
+then bursts is under-counted for the rest of its window, so a short overload is possible.
+Older binaries write claims without a time; those read as old. Older versions sharing the
+ledger keep their own calculation. A task that takes more than ten seconds to begin using CPU
+outlives its stamp. Taking the larger can under-count when claimed tasks use less than their
+price while outside work is heavy.
 No per-claim CPU attribution is attempted.
 An empty ledger admits one task whatever the measurement. Immediate tasks bypass admission
 holds and retain claims. With `PROOF_CPUS` set, only the ledger counts.
@@ -329,7 +332,8 @@ finish, and other runs are not held. See [before you use `solo`](#before-you-use
 A hold prints `core budget: holding <task>; price <p> cores; claimed <c> of <capacity> cores`,
 with the held task's full price (including needed providers) and claimed cores to one decimal.
 When measurement applies it appends `; measured busy <b> on <capacity> CPUs`, also to one decimal,
-and then `; young claims <y>` while claims younger than ten seconds are counted beside the measurement.
+and then `; young claims <y>` for the sum of their unseen parts beside the measurement.
+`young claims 0.0` means a claim is in its last moments, rounded to one decimal.
 For example, a five-core task beside one claimed core and twelve measured busy on sixteen CPUs prints:
 
 ```text
@@ -1296,7 +1300,7 @@ verdict; merging null preserves an existing true or false verdict.
 
 For each idle beat, the heartbeat judges the jobs eligible at both beats against the host ledger
 at the later beat. It records `reserved` (claimed cores plus the job's price exceed capacity),
-`busy` (measured CPU plus young claims exceed it when reserved cores do not), `memory`,
+`busy` (measured CPU plus the unseen parts of young claims exceed it when reserved cores do not), `memory`,
 `containers`, `line` (a live waiter ahead), `solo`, or `unexplained` (the job would fit).
 These observations describe the ledger, rather than a recorded refusal, and do not change admission.
 A beat with less than 40% CPU free records no reasons. Waiters owned by the worker process are

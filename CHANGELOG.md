@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.82.1
+
+- `young claims` now means only the unseen part of each claim: its price times
+  `max(0, 1 - age / ten seconds)`. New claims count in full; expired claims add zero beside
+  measured CPU. The fixed window, total claimed cores and other admission rules stay the same.
+  A task that starts idle and then bursts can be under-counted for the rest of its window,
+  allowing a short overload. Older versions sharing the ledger keep their own calculation.
+
 ## 0.82.0
 
 - `proof stats` and `stats --json` report idle-while-waiting minutes per host for `reserved`,
