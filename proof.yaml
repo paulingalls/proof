@@ -11,6 +11,7 @@ generate:
   inputs: [scripts/generate-tasks.ts, test/*.slow.test.ts, src/**]
 inputs:
   code:
+    - examples/digitalocean/**
     - src/**
     - test/**
     - scripts/**
@@ -40,6 +41,7 @@ tasks:
     run: bun run test-fast
     keyed: [src/**]
     inputs:
+      - examples/digitalocean/**
       - scripts/**
       - src/**
       - test/**/*.test.ts
@@ -85,4 +87,4 @@ tasks:
       - scripts/test-linux
       - package.json
     sets: [merge]
-coverage: [src/**, scripts/**, test/**]
+coverage: [src/**, scripts/**, test/**, examples/digitalocean/**]

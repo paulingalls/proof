@@ -15,7 +15,7 @@ immediate`: that class is for a commit's own checks, and a held run waits or is 
 or fixing a card, push the branch after each commit and run slow tasks with `--offer --jobs 4`: an
 unpushed commit can only run on the host that made it.
 
-**Surfaces & acceptance**: CLI (`proof plan|run|post|work|host|why|status|record|flakes|
+**Surfaces & acceptance**: `examples/digitalocean/create-host.ts <name> --size <slug> --region <slug> --ssh-key <id> [--yes]` creates cloud resources, then delegates to `scripts/linux-host add`. CLI (`proof plan|run|post|work|host|why|status|record|flakes|
 stats|lint|doctor`, `plan --json`). Acceptance spawns the CLI as a
 subprocess against a synthetic git repo built in a temp directory and asserts on
 exit code, stdout and stderr. Store-backed acceptance uses `test/support/postgres.ts`,
