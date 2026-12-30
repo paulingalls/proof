@@ -407,9 +407,9 @@ The registry has nullable `price DOUBLE PRECISION`, `class TEXT`,
 `expected_seconds DOUBLE PRECISION`, `peak_gb DOUBLE PRECISION`,
 `task_container_gb DOUBLE PRECISION` and `container_gb DOUBLE PRECISION`; nothing is backfilled.
 Post and offer compute needs once from committed declarations and shared history:
-price is the ordinary core-budget price including needed providers; expected seconds is the
-median of the last ten timed greens by finish time (all when fewer), across keys and hosts,
-including dirty results; peak GB is the recent measured process peak alone; task container GB is
+price is the ordinary core-budget price including needed providers; `expected_seconds` remains
+nullable for existing stores and is no longer written. Peak GB is the recent measured process
+peak alone; task container GB is
 the task's own `container-gb`; container GB is the task's own plus one instance of each needed
 provider's declaration. Missing measurements or declarations remain NULL. The accepting host
 judges a job by the peak against process memory and `container_gb` against the container ledger

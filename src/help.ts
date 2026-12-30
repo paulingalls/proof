@@ -16,7 +16,7 @@ export const doctorUsage = 'usage: proof doctor';
 
 export const helpUsage = 'usage: proof help [<command>]';
 
-const commands: Record<string, [string, string]> = {
+export const commands: Record<string, [string, string]> = {
   check: [checkUsage, 'Check exact task selection against a requirement suite.'],
   plan: [
     planUsage,
@@ -67,7 +67,6 @@ Commands:
 ${Object.entries(commands)
   .map(([name, [, description]]) => `  ${name.padEnd(12)} ${description}`)
   .join('\n')}
-  help [<command>]   Show general help or one command's usage.
   --version          Print the installed version.
 
 proof.yaml root fields:
@@ -156,7 +155,6 @@ Installed references:
   Commands: ${fileURLToPath(new URL('../docs/commands.md', import.meta.url))}`;
 }
 
-// The host file, restart rules and service examples live in the manual; a second copy drifted.
 const hostHelp = () => `
   proof host                         keep one worker running per host.yaml entry
   proof host --drain [<worker>...]   finish running jobs, then start again

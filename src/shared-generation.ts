@@ -45,13 +45,7 @@ export async function fetchGenerated(backend: Backend, project: string, identity
     identity,
   );
   if (!row) return;
-  let content: string;
-  try {
-    content = Bun.zstdDecompressSync(Buffer.from(row.payload, 'base64')).toString();
-  } catch (error) {
-    const entry = `table 'generated', project '${project}', identity '${identity}'`;
-    throw new Error(`shared store: ${entry}: ${error}`);
-  }
+  const content = Bun.zstdDecompressSync(Buffer.from(row.payload, 'base64')).toString();
   cacheGenerated(identity, content);
   console.log('work: using the declarations its poster generated');
 }

@@ -53,7 +53,7 @@ test('offer without workers runs the mixed selection and closes its jobs', async
     expect(result.out).not.toContain('must-not-run');
     controls.push(result.out.match(/^summary: .+$/m)?.[0]);
     const rows =
-      await f.sql`SELECT task, outcome, class, expected_seconds, peak_gb, container_gb FROM jobs ORDER BY task`;
+      await f.sql`SELECT task, outcome, class, peak_gb, container_gb FROM jobs ORDER BY task`;
     expect(rows).toEqual(
       offer
         ? [
@@ -61,7 +61,6 @@ test('offer without workers runs the mixed selection and closes its jobs', async
               task: 'a',
               outcome: 'green',
               class: 'normal',
-              expected_seconds: 2,
               peak_gb: 1,
               container_gb: null,
             },
@@ -69,7 +68,6 @@ test('offer without workers runs the mixed selection and closes its jobs', async
               task: 'red',
               outcome: 'red',
               class: 'normal',
-              expected_seconds: null,
               peak_gb: null,
               container_gb: null,
             },

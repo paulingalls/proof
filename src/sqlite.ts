@@ -12,12 +12,7 @@ export function sqlite(): Backend {
   const base = statePath();
   mkdirSync(base, { recursive: true });
   const db = new Database(sqlitePath());
-  try {
-    db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
-  } catch (error) {
-    db.close();
-    throw error;
-  }
+  db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
   const query: Query = async <T>(sql: string, ...values: Value[]) =>
     db.query(sql).all(...values) as T[];
   let transactions = Promise.resolve();

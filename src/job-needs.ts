@@ -3,12 +3,10 @@ import type { Provider, Task } from './declarations';
 import { hostPeak } from './host-room';
 import { localDay, type Store } from './store';
 import { startPrice, taskPrices } from './task-prices';
-import { median } from './timing';
 
 export type JobNeeds = {
   price?: number;
   class?: 'normal' | 'background';
-  expected_seconds?: number | null;
   /** The measured peak and its providers' `memory-gb`. */
   peak_gb?: number | null;
   /** Kept for older workers, which add this to process memory on Linux. */
@@ -39,7 +37,6 @@ export async function jobNeeds(
         {
           // A worker needs room to start the task's providers before it can run the task.
           price: Math.max(price, startPrice(task.needs ?? [], providers)),
-          expected_seconds: median(rows),
           peak_gb: hostPeak(rows, task, providers),
           task_container_gb: task.containerGb ?? null,
           container_gb: containerNeed(task, providers) ?? null,

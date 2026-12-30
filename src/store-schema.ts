@@ -42,9 +42,6 @@ export async function initialize(backend: Backend) {
           cpu_seconds DOUBLE PRECISION, held_seconds DOUBLE PRECISION, peak_gb DOUBLE PRECISION,
           platform TEXT
         )`);
-    // A new column is added by an ALTER after its table's statement, never inside it: that
-    // statement skips a table that exists. The ALTER is applied once per store, because the
-    // stamp changes with this text.
     await query('CREATE INDEX IF NOT EXISTS results_task_key ON results (project, task, key)');
     await query(`CREATE TABLE IF NOT EXISTS proofs (
           project TEXT NOT NULL, task TEXT NOT NULL, key TEXT NOT NULL,

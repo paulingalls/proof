@@ -59,7 +59,7 @@ function inertRanges(text: string) {
   return ranges;
 }
 export type Loader = 'ts' | 'tsx' | 'jsx' | 'js';
-function supplement(text: string, loader: Loader, types: boolean) {
+function supplement(text: string, loader: Loader) {
   const edges: Edge[] = [];
   let reason: string | undefined;
   const call = () => new RegExp(String.raw`\b(?:import|require)${gap}\(${gap}`, 'g');
@@ -83,18 +83,8 @@ function supplement(text: string, loader: Loader, types: boolean) {
       reason ??= `ambiguous import ${value}`;
     else edges.push({ specifier, kind });
   }
-  // Type-only import assignments erase even though their require() looks like a literal call.
-  const erased = new Set<number>();
-  if (!types) {
-    const assignment = new RegExp(
-      String.raw`\bimport\b${gap}type\b${gap}${name}${gap}=${gap}(?=require${gap}\()`,
-      'g',
-    );
-    for (const match of text.matchAll(assignment)) erased.add(match.index + match[0].length);
-  }
   let ranges: [number, number][] | undefined;
   for (const match of text.matchAll(call())) {
-    if (erased.has(match.index)) continue;
     ranges ??= inertRanges(text);
     if (ranges.some(([start, end]) => start <= match.index && match.index < end)) continue;
     const tail = text.slice((match.index ?? 0) + match[0].length);
@@ -111,7 +101,7 @@ export function scan(text: string, loader: Loader, types = false) {
   if (!result) {
     try {
       text = text.replace(/^#!/, '//');
-      const extra = supplement(text, loader, types);
+      const extra = supplement(text, loader);
       result = {
         edges: [
           ...new Map(
