@@ -167,8 +167,7 @@ for (const terminal of [true, false])
     const r = await f.run(terminal ? { args: flags, answer: 'yes' } : {});
     expect(r.code, r.out).toBe(0);
     if (terminal) {
-      expect(r.question).toContain('0.01786');
-      expect(r.question).toContain('12');
+      expect(r.question).toContain('$0.01786/hour, $12/month');
     }
     const events = f.events();
     const create = events.filter((e) => e.args.slice(0, 3).join(' ') === 'compute droplet create');
