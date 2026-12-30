@@ -32,11 +32,9 @@ export class MachineRepository {
     this.address = address;
     cpSync(new URL('../../src', import.meta.url), join(source.path, 'src'), { recursive: true });
     cpSync(new URL('../../package.json', import.meta.url), join(source.path, 'package.json'));
-    mkdirSync(join(source.path, 'scripts'));
-    cpSync(
-      new URL('../../scripts/linux-host-settings.ts', import.meta.url),
-      join(source.path, 'scripts/linux-host-settings.ts'),
-    );
+    cpSync(new URL('../../scripts', import.meta.url), join(source.path, 'scripts'), {
+      recursive: true,
+    });
     this.head = source.commit({
       'proof.yaml': JSON.stringify({
         version: 1,
