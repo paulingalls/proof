@@ -169,7 +169,8 @@ A task takes its lane slot and one core claim before starting providers. The cla
 larger of the task price and the highest `start-cores` it must start, through the last start's
 end, then shrinks to the task price in place. Above one job, startup releases only its job slot;
 the task retains its lane slot, core claim and solo role. Before its command it waits only for
-this run's command capacity. A dependent of the same starting instance stays unclaimed.
+this run's command capacity. A dependent of the same starting or still-stopping instance stays
+unclaimed. After teardown ends, admission resumes and the provider can restart.
 Independent starts can overlap. At most N task commands run concurrently with `--jobs N`.
 `--jobs 1` preserves serial execution and live output. An explicit `start-cores: 0` starts before
 task admission, holds no job slot, core or memory claim, solo turn or store claim, and retains
