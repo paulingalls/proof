@@ -138,17 +138,32 @@ test('unsupported OS and mismatched login refuse before provisioning', async () 
     other.settings({});
     writeFileSync(join(other.scratch, 'config/proof/store-owner'), fixture.pg.url);
     const original = other.exec(['cat', '/etc/os-release']);
-    other.put('/etc/os-release', 'ID=debian\nVERSION_ID=12\n');
-    expect((await other.run()).err).toContain('os: machine must be Ubuntu 24.04');
+    for (const [id, version] of [
+      ['ubuntu', '24.10'],
+      ['debian', '24.04'],
+    ]) {
+      other.put('/etc/os-release', `ID=${id}\nVERSION_ID=${version}\n`);
+      const refused = await other.run();
+      expect(refused.code, JSON.stringify(refused)).not.toBe(0);
+      expect(refused.err).toContain('os: machine must be Ubuntu 24.04');
+      expect(other.exec(['sh', '-c', 'getent passwd proof || true'])).toBe('');
+    }
     other.put('/etc/os-release', original);
-    other.put(
-      '/home/proof/.config/proof/store',
-      'postgres://user:synthetic-login-marker@wrong:5432/database\n',
-    );
-    const mismatch = await other.run();
-    expect(mismatch.err).toContain('/home/proof/.config/proof/store');
-    expect(mismatch.err + mismatch.out).not.toContain('synthetic-login-marker');
-    expect(other.exec(['sh', '-c', 'getent passwd proof || true'])).toBe('');
+    for (const [user, endpoint] of [
+      ['proof_test', 'wrong:5432'],
+      ['wrong', 'store.invalid:5432'],
+    ]) {
+      const store = `postgres://${user}:synthetic-login-marker@${endpoint}/database\n`;
+      other.put('/home/proof/.config/proof/store', store);
+      const mismatch = await other.run();
+      expect(mismatch.code, JSON.stringify(mismatch)).not.toBe(0);
+      expect(mismatch.err).toContain(
+        'login: missing or mismatched /home/proof/.config/proof/store',
+      );
+      expect(mismatch.err + mismatch.out).not.toContain('synthetic-login-marker');
+      expect(other.exec(['cat', '/home/proof/.config/proof/store'])).toBe(store.trim());
+      expect(other.exec(['sh', '-c', 'getent passwd proof || true'])).toBe('');
+    }
   } finally {
     other.close();
   }
