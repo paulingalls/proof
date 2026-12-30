@@ -52,7 +52,7 @@ function repository(value: unknown): Repository {
     host = url.hostname.toLowerCase();
     user = url.username || 'git';
     port = url.port;
-    path = url.pathname.replace(/^\//, '');
+    path = url.pathname;
   } else {
     const match = /^(?:([a-zA-Z0-9_-]+)@)?([a-zA-Z0-9.-]+):([a-zA-Z0-9_./-]+)$/.exec(value);
     if (!match) throw new Error('repository must be https or ssh');
@@ -76,6 +76,90 @@ function repository(value: unknown): Repository {
     path,
     id: new Bun.CryptoHasher('sha256').update(canonical).digest('hex').slice(0, 24),
   };
+}
+
+async function command() {
+  const [mode, selected] = process.argv.slice(2);
+  const config = settings(await Bun.stdin.text());
+  if (mode === 'names') {
+    for (const worker of config.workers) console.log(worker.name);
+    return;
+  }
+  const worker = config.workers.find((entry) => entry.name === selected);
+  if (mode === 'ready') {
+    const deadline = Date.now() + 15000;
+    for (;;) {
+      let ready = true;
+      for (const entry of config.workers) {
+        const result = Bun.spawnSync(
+          [
+            'runuser',
+            '-u',
+            'proof',
+            '--',
+            process.execPath,
+            '--no-env-file',
+            `${stable}/src/cli.ts`,
+            'doctor',
+          ],
+          {
+            cwd: `/home/proof/workers/${entry.name}`,
+            env: { PATH: process.env.PATH, HOME: '/home/proof', ...entry.env },
+          },
+        );
+        const out = result.stdout.toString();
+        console.log(out);
+        console.error(result.stderr.toString());
+        ready &&=
+          result.exitCode === 0 &&
+          out.includes(`://${config.store}`) &&
+          out.includes('Reachability: reachable') &&
+          out
+            .split('\n')
+            .some(
+              (line) =>
+                line.startsWith('Worker: ') &&
+                line.includes(`; ${entry.fresh ? 'fresh' : 'ordinary'} jobs;`) &&
+                line.includes('; live;'),
+            );
+      }
+      if (ready) return;
+      if (Date.now() > deadline) throw new Error('workers did not become live');
+      await Bun.sleep(200);
+    }
+  }
+  if (!worker) throw new Error('unknown worker');
+  const repo = worker.repo;
+  const alias = `proof-repo-${repo.id}`;
+  const url = repo.host ? `${alias}:${repo.path}` : repo.url;
+  if (mode === 'spec')
+    console.log(
+      [url, repo.host ?? '', alias, repo.id, repo.user ?? '', repo.port || '22'].join('\n'),
+    );
+  else if (mode === 'matches') process.exitCode = existing(worker) ? 0 : 1;
+  else if (mode === 'key')
+    console.log(
+      `key: ${JSON.stringify({ repo: repo.url, host: repo.host, path: repo.path, publicKey: readFileSync(`/home/proof/.ssh/proof-${repo.id}.pub`, 'utf8').trim() })}`,
+    );
+  else if (mode === 'add') {
+    const args = ['host', 'add', worker.name, url, `/home/proof/workers/${worker.name}`];
+    if (worker.fresh) args.push('--fresh');
+    if (worker.tools) args.push('--tools', worker.tools);
+    for (const key of Object.keys(worker.env)) args.push('--env', key);
+    const child = Bun.spawn([process.execPath, '--no-env-file', `${stable}/src/cli.ts`, ...args], {
+      env: { PATH: process.env.PATH, HOME: '/home/proof', ...worker.env },
+      stdio: ['ignore', 'inherit', 'inherit'],
+    });
+    process.exitCode = await child.exited;
+  } else throw new Error('unknown settings command');
+}
+if (import.meta.main) {
+  try {
+    await command();
+  } catch {
+    console.error('machine settings command failed');
+    process.exitCode = 1;
+  }
 }
 export function settings(source: string): Settings {
   refuseDuplicateKeys(source);
