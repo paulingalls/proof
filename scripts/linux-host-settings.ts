@@ -88,6 +88,41 @@ function repository(value: unknown): Repository {
 
 const alias = (repo: Repository) => `proof-repo-${repo.id}`;
 const origin = (repo: Repository) => (repo.host ? `${alias(repo)}:${repo.path}` : repo.url);
+function live(entry: MachineWorker, store: string) {
+  const result = Bun.spawnSync(
+    [
+      // Its folder is seldom in a worker's PATH, which this runs with.
+      '/usr/sbin/runuser',
+      '-u',
+      'proof',
+      '--',
+      process.execPath,
+      '--no-env-file',
+      `${stable}/src/cli.ts`,
+      'doctor',
+    ],
+    {
+      cwd: `/home/proof/workers/${entry.name}`,
+      env: { PATH: process.env.PATH, HOME: '/home/proof', ...entry.env },
+    },
+  );
+  const out = result.stdout.toString();
+  console.log(out);
+  console.error(result.stderr.toString());
+  // Not the exit status: doctor also fails for a dimension only a Mac can answer.
+  return (
+    out.includes(`://${storeEndpoint(store)}`) &&
+    out.includes('Reachability: reachable') &&
+    out
+      .split('\n')
+      .some(
+        (line) =>
+          line.startsWith(`Worker: ${hostname()};`) &&
+          line.includes(`; ${entry.fresh ? 'fresh' : 'ordinary'} jobs;`) &&
+          line.includes('; live;'),
+      )
+  );
+}
 async function command() {
   const [mode, selected] = process.argv.slice(2);
   const config = settings(await Bun.stdin.text());
@@ -116,47 +151,16 @@ async function command() {
         stdio: ['ignore', 'inherit', 'inherit'],
       },
     );
-    const deadline = Date.now() + 15000;
-    for (;;) {
-      let ready = true;
-      for (const entry of config.workers) {
-        const result = Bun.spawnSync(
-          [
-            // Its folder is seldom in a worker's PATH, which this runs with.
-            '/usr/sbin/runuser',
-            '-u',
-            'proof',
-            '--',
-            process.execPath,
-            '--no-env-file',
-            `${stable}/src/cli.ts`,
-            'doctor',
-          ],
-          {
-            cwd: `/home/proof/workers/${entry.name}`,
-            env: { PATH: process.env.PATH, HOME: '/home/proof', ...entry.env },
-          },
-        );
-        const out = result.stdout.toString();
-        console.log(out);
-        console.error(result.stderr.toString());
-        ready &&=
-          result.exitCode === 0 &&
-          out.includes(`://${storeEndpoint(config.store)}`) &&
-          out.includes('Reachability: reachable') &&
-          out
-            .split('\n')
-            .some(
-              (line) =>
-                line.startsWith(`Worker: ${hostname()};`) &&
-                line.includes(`; ${entry.fresh ? 'fresh' : 'ordinary'} jobs;`) &&
-                line.includes('; live;'),
-            );
+    // One worker at a time, each with its own wait: doctor reads the project's dimensions, which
+    // can take seconds.
+    for (const entry of config.workers) {
+      const deadline = Date.now() + 15000;
+      while (!live(entry, config.store)) {
+        if (Date.now() > deadline) throw new Error(`worker ${entry.name} did not become live`);
+        await Bun.sleep(200);
       }
-      if (ready) return;
-      if (Date.now() > deadline) throw new Error('workers did not become live');
-      await Bun.sleep(200);
     }
+    return;
   }
   if (!worker) throw new Error('unknown worker');
   const repo = worker.repo;

@@ -124,6 +124,7 @@ else { console.error('unexpected launchctl command'); process.exit(1); }
       '/srv/second.git/proof.yaml',
       JSON.stringify({
         version: 1,
+        dimensions: { simulator: 'exit 1' },
         project: 'machine-two',
         tasks: { check: { run: 'true', inputs: ['input'] } },
       }),
