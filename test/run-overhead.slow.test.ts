@@ -100,6 +100,7 @@ test('ignored literals are missing while extglobs remain unmatched globs', () =>
   const rows = JSON.parse(repo.cli(['plan', '--json'], env).out);
   expect(rows[0]).toEqual({
     task: 'literal',
+    run: 'test ! -e cache/input.txt',
     state: 'RUN',
     reason: "undecidable: missing input 'cache/input.txt'",
   });

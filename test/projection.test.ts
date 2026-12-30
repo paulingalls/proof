@@ -106,7 +106,7 @@ function state(r: Repo, ids: string[]) {
 function plan(r: Repo, env: Record<string, string>) {
   const result = r.cli(['plan', '--json'], env);
   expect(result.code, result.err).toBe(0);
-  return JSON.parse(result.out) as { task: string; state: string; reason: string }[];
+  return JSON.parse(result.out) as { task: string; run: string; state: string; reason: string }[];
 }
 
 test('unreadable projections run with reasons while other tasks are judged normally', () => {
@@ -129,6 +129,7 @@ test('unreadable projections run with reasons while other tasks are judged norma
     const rows = plan(r, env);
     expect(rows[0]).toEqual({
       task: 'deps',
+      run: 'true',
       state: 'RUN',
       reason: expect.stringMatching(/undecidable:.*projected\.json/),
     });
@@ -145,6 +146,7 @@ test('dirty projected paths are undecidable even when only an unselected member 
   const rows = plan(r, env);
   expect(rows[0]).toEqual({
     task: 'deps',
+    run: 'true',
     state: 'RUN',
     reason: "undecidable: dirty input 'package.json'",
   });

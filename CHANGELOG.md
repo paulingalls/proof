@@ -11,6 +11,16 @@
   Merging null preserves an existing verdict. `judgedMinutes` and `judgedWaitingMinutes` exclude
   these unjudged readings. The nullable additive column keeps older workers compatible.
 
+## 0.81.3
+
+- `plan --json` and `status --json` rows include `run`, the declared command string,
+  regardless of state. Status reads the requested ref's declarations.
+
+## 0.81.2
+
+- No change to proof itself. In this repository, an edit to `src/plan.ts` or `src/record.ts` reruns the
+  slow tests that check it, 9 and 3, instead of every slow test that calls the command, 48 and 36.
+
 ## 0.81.1
 
 - `plan --json` and `status --json` rows include declared `platforms` in declared order,

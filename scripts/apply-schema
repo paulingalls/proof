@@ -1,0 +1,10 @@
+#!/bin/sh
+# The shared store's tables belong to an owner role, and everyday roles cannot change them: a
+# branch's setup statements once reached the live store before review. Run this from the tree
+# whose statements should be applied, on a machine that keeps the owner URL.
+owner="${XDG_CONFIG_HOME:-$HOME/.config}/proof/store-owner"
+[ -r "$owner" ] || {
+  echo "apply-schema: $owner is not on this machine; run it where the owner URL is kept" >&2
+  exit 2
+}
+PROOF_STORE="$(head -1 "$owner")" exec bun --no-env-file "$(dirname "$0")/../src/cli.ts" doctor
