@@ -126,7 +126,7 @@ test('young claims count only the part the CPU window has not seen', async () =>
   expect(d.out()).toContain('young claims 5.4');
   set(11);
   await settled('expired: fourth admitted', () => has('d'));
-  set(11, 0.0625);
+  set(12, 0.0625);
   const e = launch(f.poster, ['run', '--tasks', 'e'], env);
   runs.push(e);
   await settled('expired: busy host holds fifth', () => has('e') || e.out().includes('holding'));
@@ -134,7 +134,7 @@ test('young claims count only the part the CPU window has not seen', async () =>
   expect(e.out()).toContain('claimed 12.0 of 16 cores; measured busy 15.0 on 16 CPUs');
   expect(e.out()).not.toContain('young claims');
   writeFileSync(join(host.control, 'release-all'), '');
-  set(11, 1);
+  set(12, 1);
   await settled('released: fifth admitted', () => has('e'));
   for (const run of runs) expect((await run.done).code).toBe(0);
 });
