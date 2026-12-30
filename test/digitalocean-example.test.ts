@@ -96,6 +96,7 @@ else if(op==='compute droplet create') {
 } else if(op==='compute firewall create' || op==='compute firewall update') {
   if(state.fail==='firewall') { console.error('firewall failed'); process.exit(5); }
   if(op.endsWith('create')) state.firewalls.push({id:'fw-1',name:'proof-test'});
+  else if(!state.firewalls.some(firewall=>firewall.id===args[3])) { console.error('unknown firewall '+args[3]); process.exit(6); }
   save(); console.log(JSON.stringify(state.firewalls));
 } else { console.error('unexpected fake command '+args.join(' ')); process.exit(99); }
 `;
@@ -260,6 +261,7 @@ test('reuses a droplet and reconciles its firewall across retries and replacemen
   const firewalls = events.filter((e) => e.args[1] === 'firewall' && e.args[2] !== 'list');
   expect(firewalls.map((e) => e.args[2])).toEqual(['create', 'update', 'update']);
   for (const [index, e] of firewalls.entries()) {
+    if (e.args[2] === 'update') expect(e.args[3]).toBe('fw-1');
     const value = (flag: string) => e.args[e.args.indexOf(flag) + 1];
     expect(value('--name')).toBe('proof-test');
     expect(value('--droplet-ids')).toBe(index === 2 ? '84' : '42');
