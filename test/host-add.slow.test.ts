@@ -182,6 +182,22 @@ test('store lists keep their bytes and url-only, absent and already listed files
   }
 });
 
+test('worker env cannot redirect the invoking host file or store list', () => {
+  const f = fixture();
+  f.r.write('.git/config-home/proof/store', 'postgres://localhost/proof\nother\n');
+  const result = f.add([
+    '--env',
+    'HOME=',
+    '--env',
+    'XDG_CONFIG_HOME=',
+    '--env',
+    'PROOF_STORE=postgres://localhost/other',
+  ]);
+  expect(result.code, result.err).toBe(0);
+  expect(f.read(f.store)).toBe('postgres://localhost/proof\nother\ndeclared-project\n');
+  expect(existsSync(f.file)).toBe(true);
+});
+
 test('a killed clone resumes from its command-owned sibling', async () => {
   const f = fixture();
   const git = Bun.spawnSync(['which', 'git']).stdout.toString().trim();

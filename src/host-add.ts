@@ -86,8 +86,7 @@ export function checkClone(path: string) {
       throw new Error('.env must be an empty regular file or absent');
   }
 }
-export function workers(source?: string): Worker[] {
-  const file = configPath('host.yaml');
+export function workers(source?: string, file = configPath('host.yaml')): Worker[] {
   if (!file) throw new Error('host.yaml: set XDG_CONFIG_HOME or HOME');
   try {
     if (source === undefined) {
@@ -161,7 +160,8 @@ export async function hostAdd(args: string[]) {
   const proposed = workers(JSON.stringify({ workers: { [name]: entry } }))[0] as Worker;
   const file = configPath('host.yaml') as string;
   const read = () => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
-  const entries = (source: string | undefined) => (source === undefined ? [] : workers(source));
+  const entries = (source: string | undefined) =>
+    source === undefined ? [] : workers(source, file);
   const previous = entries(read()).find((worker) => worker.name === name);
   for (const key of ['path', 'fresh', 'env'] as const)
     if (previous && !Bun.deepEquals(previous[key], proposed[key]))
@@ -216,7 +216,10 @@ export async function hostAdd(args: string[]) {
       const addition = `${indent}${JSON.stringify(name)}: ${JSON.stringify(entry)}\n`;
       const candidate = `${source ?? 'workers:\n'}${source && !source.endsWith('\n') ? '\n' : ''}${addition}`;
       try {
-        if (JSON.stringify(workers(candidate)) !== JSON.stringify([...entries(source), proposed]))
+        if (
+          JSON.stringify(workers(candidate, file)) !==
+          JSON.stringify([...entries(source), proposed])
+        )
           throw new Error('entry did not append');
       } catch {
         throw new Error(
