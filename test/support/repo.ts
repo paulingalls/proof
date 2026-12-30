@@ -21,14 +21,15 @@ export function isolatedEnv() {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')),
   );
-  // Background gc can write pack temp files while a template's .git is being copied.
+  // Background maintenance repacks objects while a template's .git is being copied. gc.auto=0 does
+  // not stop it: git 2.54 repacks by another task.
   return {
     ...env,
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_COUNT: '1',
-    GIT_CONFIG_KEY_0: 'gc.auto',
-    GIT_CONFIG_VALUE_0: '0',
+    GIT_CONFIG_KEY_0: 'maintenance.auto',
+    GIT_CONFIG_VALUE_0: 'false',
   };
 }
 

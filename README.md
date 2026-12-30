@@ -1306,20 +1306,80 @@ bin starts with `env -S`, which BusyBox (Alpine) lacks.
 
 - [Commands](docs/commands.md): every flag, output line and exit code.
 - [Shared store](docs/store.md): Postgres over Tailscale, executed by the test suite.
+- [Ubuntu worker machines](docs/machines.md): root SSH provisioning, deploy keys and the host service.
 - [Requirements](docs/2026-10-30-proof-requirements.md): the owner's decisions. Where the other docs conflict with these, these win.
 - [Design](docs/2026-10-29-test-proof-design.md): inventory, measurements, model, CLI, and build-vs-adopt.
 - [Adversarial review](docs/2026-10-29-test-proof-design-answers.md): answers to the design's open questions.
 
 
+### Ubuntu worker machines
+
+`bun --no-env-file scripts/linux-host.ts add <name> [--proof-ref <ref>]` provisions Ubuntu 24.04
+over root SSH from `~/.config/proof/machines/<name>.yaml` (or `$XDG_CONFIG_HOME/proof/machines/`).
+It installs system tools, the tested Bun, repository deploy keys and a boot-enabled `proof-host`
+service, then uses `host add` for new workers. Matching existing workers are left alone.
+With the owner's URL in `~/.config/proof/store-owner`, it creates a restricted store login
+for the machine. `store: tunnel` installs a separate reverse SSH tunnel on a Mac whose store
+listens on loopback. `scripts/linux-host.ts remove <name> [--gone]` finishes running jobs and
+revokes the machine's access; it leaves the machine and its clones. See
+[machine setup](docs/machines.md) for the settings, prerequisites and installed-package path.
+
+To create a DigitalOcean machine first, install and authenticate `doctl`, prepare those settings
+with `ssh: machine`, and run the optional example with your size, region and SSH key ID:
+
+```sh
+bun --no-env-file examples/digitalocean/create-host.ts test --size s-2vcpu-2gb --region nyc1 --ssh-key 123
+```
+
+It shows hourly and monthly prices and asks before creating resources (`--yes` for nonterminal
+use), manages the `proof-test` SSH firewall, writes the public address and calls `linux-host add`.
+Retries reuse the named droplet; a new allocation clears only its old host-key pin. Follow
+[the example's removal and resize guidance](docs/machines.md#digitalocean-example) before
+replacing or deleting a billed droplet. Other clouds need only an Ubuntu machine and SSH address.
+
 ### Keeping a host's workers running
 
-Run `proof host` from any directory, using an install no worker checks out. Clone and
-install each project once first; supply keys, tunnels and system packages yourself.
-The command neither fetches nor follows branches. Each worker already checks out the
-posted commit and runs its declared setup.
+Run `proof host` from any directory, using an install no worker checks out. Add a project's
+worker with that install, supplying its repository URL and an absolute clone path:
 
-Create `$XDG_CONFIG_HOME/proof/host.yaml`, or `$HOME/.config/proof/host.yaml` when
-XDG_CONFIG_HOME is unset or empty, beside the store file:
+```sh
+proof host add new "$REPO_URL" "$CLONE_PATH" --tools scripts/worker-tools --fresh --env TOKEN --env EMPTY=
+```
+
+Omit `--fresh` for an ordinary worker and `--tools` when the project needs no tools script.
+`--branch <name>` clones that branch when the default one lacks the tools script or `worker.setup`;
+it applies until the worker is added; after that, jobs check out their own commits.
+`--env TOKEN` takes TOKEN from the command's environment, keeping its value out of the command
+line; an unset variable fails. `--env EMPTY=` supplies an empty string. These values are saved
+in `host.yaml` (mode 600) and used for tools, setup and the worker. On Ubuntu 24.04,
+[linux-host](docs/machines.md) supplies keys and system packages. Otherwise supply them yourself;
+git uses your existing git and ssh settings. `linux-host` also supplies the store login and optional
+tunnel; for a by-hand `host add`, supply store connectivity yourself.
+
+`host add` clones, runs the named tools script in the clone, runs the project's declared
+`worker.setup` from `proof.yaml`, checks for installed proof, updates the store's project list,
+and appends the host entry last. Declare `worker.setup` to install proof at
+`node_modules/.bin/proof`. Proof's own source checkout uses its source CLI.
+The tools script runs every time it is named, so it must be safe to run again. Retry the same
+command to finish missing steps, including an interrupted clone; `<absolute-path>.proof-add` is
+reserved for its temporary clone. Setup reuses its success record. Existing paths must be checkout
+roots with the exact requested origin URL. A used worker name with a different path, `fresh` or
+`env` fails; edit an existing entry by hand to change its options.
+
+The command adds the declared project name to the store file beside `host.yaml` when that file
+already lists projects, and announces the addition. It leaves missing files and URL-only store
+files untouched, regardless of `PROOF_STORE`. Existing host bytes and comments are preserved.
+Only an indented `workers` block can be appended to: JSON and flow maps stay unchanged, with an
+entry printed to add by hand. Env values are never printed; fill those named values locally.
+A missing host file is created at `$XDG_CONFIG_HOME/proof/host.yaml`, or
+`$HOME/.config/proof/host.yaml` when XDG_CONFIG_HOME is unset or empty.
+
+A running host reads entries only at startup. After adding one, run `proof host --drain`:
+it finishes jobs and exits, so its service manager starts it with the new file. Adding does not
+signal any worker. The running host neither clones nor installs, fetches or follows branches.
+Each worker checks out the posted commit and runs its declared setup.
+
+The host file beside the store file has this shape:
 
 ```yaml
 workers:

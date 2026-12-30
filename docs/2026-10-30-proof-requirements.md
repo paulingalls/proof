@@ -335,6 +335,10 @@ The package has its own tests for its own behaviour, on synthetic repos it build
     `host all all samenet scram-sha-256`. Tailscale and the loopback publish enforce tailnet membership
     (Docker Desktop hides client addresses); Postgres always enforces the password.
   - **Connection string:** from the environment or user config, never in the repo.
+  - **Amendment, lead proof-mini, 2026-12-30:** a worker machine outside the tailnet may reach
+    the store through an SSH reverse tunnel that `scripts/linux-host.ts` sets up (Paul agreed to
+    that sprint the same day). Postgres is still published only on `127.0.0.1`, and still
+    checks a password: one restricted login per machine.
   - **Moving hosts** is `pg_dump`/restore, or starting empty: it's a cache, so loss costs time, never
     correctness.
 - **R13. Metadata only:** task, key, outcome, host, commit, seconds, timestamps,
@@ -660,6 +664,14 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   - **Amendment, Paul, 2026-12-27:** `proof host` reads `host.yaml` beside the store
     configuration and keeps one `proof work` (or `work --fresh`) running per listed clone, restarting it on
     exit, including version changes. It does not clone, install, fetch or follow branches.
+  - **Amendment, Paul, 2026-12-30:** Only the explicit `proof host add <worker> <repo-url>
+    <absolute-path> [--fresh] [--tools <script>] [--env NAME[=VALUE]]...` clones and installs:
+    it runs optional project tools before the declared worker setup, includes the project in an
+    existing store project list, and appends the host entry. The running host still does not
+    clone, install, fetch or follow branches. Adding prints the drain/restart instruction without
+    stopping workers itself.
+  - **Amendment, lead proof-mini, 2026-12-30:** `host add --branch <name>` picks the branch a
+    worker is set up from, for a project whose default branch has no worker setup yet.
   - **Amendment, lead proof-mini, 2026-12-27:** `run --offer` is opt-in. It posts only
     selected keyed RUN tasks declaring `platforms` and contributes local cores through ordinary
     admission; exact originating-run claims ignore platform restrictions, worker discovery does not.

@@ -15,11 +15,14 @@ immediate`: that class is for a commit's own checks, and a held run waits or is 
 or fixing a card, push the branch after each commit and run slow tasks with `--offer --jobs 4`: an
 unpushed commit can only run on the host that made it.
 
-**Surfaces & acceptance**: CLI only (`proof plan|run|post|work|host|why|status|record|flakes|
+**Surfaces & acceptance**: `examples/digitalocean/create-host.ts <name> --size <slug> --region <slug> --ssh-key <id> [--yes]` creates cloud resources, then delegates to `scripts/linux-host.ts add`. CLI (`proof plan|run|post|work|host|why|status|record|flakes|
 stats|lint|doctor`, `plan --json`). Acceptance spawns the CLI as a
 subprocess against a synthetic git repo built in a temp directory and asserts on
 exit code, stdout and stderr. Store-backed acceptance uses `test/support/postgres.ts`,
 which starts and removes its own labelled container; those tests are `*.slow.test.ts`.
+Machine setup: `scripts/linux-host.ts add <name> [--proof-ref <ref>]` and
+`scripts/linux-host.ts remove <name> [--gone]`. Its subprocess acceptance
+drives root SSH against a labelled Ubuntu 24.04 container, using the installed host CLI.
 
 **Distribution**: consumers depend on
 `git+https://github.com/paulingalls/proof.git#vX.Y.Z` and call the `proof` bin

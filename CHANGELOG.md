@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.83.0
+
+- `proof host add <worker> <repo-url> <absolute-path>` puts one project's worker on this machine: it
+  clones (`--branch` picks the branch), runs an optional tools script and the project's `worker.setup`,
+  adds the project to the store's project list and the worker to `host.yaml`. An interrupted add
+  continues when repeated.
+  A running host reads the new entry after `proof host --drain`.
+- `scripts/linux-host.ts add <name>` turns a clean Ubuntu 24.04 machine, reached over SSH as root, into a
+  host with its workers: Docker, Bun, an SSH-only firewall that also covers ports containers publish, a
+  service, read-only deploy keys, and its own restricted store login. `store: tunnel` reaches a store
+  that listens only on this Mac. `remove <name>` finishes running jobs and revokes the access.
+  See `docs/machines.md`.
+- `examples/digitalocean/create-host.ts` creates a droplet after showing its price and asking, then runs
+  the same command.
+- `docs/store.md`: the grants for `proof_client` no longer name two tables that are gone.
+- Nothing changes for existing hosts, and the store needs no schema change.
+
 ## 0.82.2
 
 - Workers prefer fitting jobs no live worker of the same project and kind on another
