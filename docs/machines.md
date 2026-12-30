@@ -92,8 +92,10 @@ output, so keep them private.
 The command installs git, curl, unzip, certificates, build tools, procps, sudo and Ubuntu's Docker,
 compose and buildx packages. It installs the exact Bun minimum from proof's `engines.bun`, which
 is also the Linux test runner's version. It closes the firewall to everything
-inbound but SSH, keeping any rule you added yourself. It turns IPv6 off for existing and new
-links, and keeps it off after a restart.
+inbound but SSH, keeping any rule you added yourself. That covers ports your containers publish,
+which Docker otherwise opens past ufw; they stay reachable on the machine itself. To open one, add
+a rule above the last `DOCKER-USER` line in `/etc/ufw/after.rules`. New network links get no IPv6
+address; the links the machine already has keep theirs.
 
 The stable proof checkout uses this package version's `v<version>` tag. It is separate from every
 worker checkout and requires no runtime dependency installation. To try an unreleased version:
@@ -108,8 +110,8 @@ instead of being overwritten.
 
 Repeat a failed command to continue. Failed tools reuse their clone and key. A worker whose
 existing path, `fresh` and `env` match is skipped entirely: its tools, setup, clone and entry are
-unchanged. A conflicting `fresh` or `env` is refused by `host add`. Changes to `repo` or `tools`
-for an already matching entry are not applied. Removing a worker from settings does not remove
+unchanged. A conflicting `fresh` or `env` is refused by `host add`. So is a changed
+`repo`. A change to `tools` for a matching entry is not applied. Removing a worker from settings does not remove
 its existing host entry. Repairing a missing existing clone is also outside this command.
 
 Adding workers or moving the supervisor checkout drains an active host so its service can start

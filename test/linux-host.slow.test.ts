@@ -238,6 +238,11 @@ test('a second repository on the same SSH host gets its own identity and alias',
   green(await machine.run());
   expect(read(hostfile)).toStartWith(before[0] as string);
   expect(snapshot().slice(4)).toEqual(before.slice(4));
+  configure({ ...workers, ordinary: { ...workers.ordinary, repo: extra.samehost.repo } });
+  const moved = await machine.run();
+  expect(moved.code).not.toBe(0);
+  expect(moved.out).toContain('worker ordinary tools/setup failed');
+  configure({ ...workers, ...extra });
   expect(machine.exec(['sh', '-c', 'ls /home/proof/.ssh/proof-repositories | wc -l'])).toBe('2');
 });
 

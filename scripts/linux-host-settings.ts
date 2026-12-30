@@ -83,6 +83,8 @@ function repository(value: unknown): Repository {
   };
 }
 
+const alias = (repo: Repository) => `proof-repo-${repo.id}`;
+const origin = (repo: Repository) => (repo.host ? `${alias(repo)}:${repo.path}` : repo.url);
 async function command() {
   const [mode, selected] = process.argv.slice(2);
   const config = settings(await Bun.stdin.text());
@@ -154,11 +156,10 @@ async function command() {
   }
   if (!worker) throw new Error('unknown worker');
   const repo = worker.repo;
-  const alias = `proof-repo-${repo.id}`;
-  const url = repo.host ? `${alias}:${repo.path}` : repo.url;
+  const url = origin(repo);
   if (mode === 'spec')
     console.log(
-      [url, repo.host ?? '', alias, repo.id, repo.user ?? '', repo.port || '22'].join('\n'),
+      [url, repo.host ?? '', alias(repo), repo.id, repo.user ?? '', repo.port || '22'].join('\n'),
     );
   else if (mode === 'matches') process.exitCode = existing(worker) ? 0 : 1;
   else if (mode === 'key')
@@ -245,10 +246,15 @@ export function existing(worker: MachineWorker) {
   const old = existsSync(file)
     ? workers(readFileSync(file, 'utf8'), file).find((entry) => entry.name === worker.name)
     : undefined;
-  return (
-    old &&
-    old.path === `/home/proof/workers/${worker.name}` &&
-    old.fresh === worker.fresh &&
-    Bun.deepEquals(old.env, worker.env)
-  );
+  if (
+    !old ||
+    old.path !== `/home/proof/workers/${worker.name}` ||
+    old.fresh !== worker.fresh ||
+    !Bun.deepEquals(old.env, worker.env)
+  )
+    return false;
+  // The host file does not hold the repository. A different one goes to host add, which refuses it.
+  const git = ['git', '-C', old.path, 'config', '--get', 'remote.origin.url'];
+  const found = Bun.spawnSync(['runuser', '-u', 'proof', '--', ...git]);
+  return found.stdout.toString().trim() === origin(worker.repo);
 }

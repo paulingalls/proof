@@ -30,6 +30,10 @@ settings() { /usr/local/bin/bun --no-env-file "$stable/scripts/linux-host-settin
 drain() {
   if systemctl is-active --quiet proof-host; then cli host --drain; fi
 }
+# Before Docker makes its first link. Existing links keep IPv6: this SSH session may be using it.
+runstep ipv6
+printf 'net.ipv6.conf.default.disable_ipv6 = 1\n' > /etc/sysctl.d/90-proof-ipv6.conf
+sysctl -p /etc/sysctl.d/90-proof-ipv6.conf
 runstep packages
 packages=(git curl unzip ca-certificates build-essential procps sudo docker.io docker-compose-v2 docker-buildx ufw util-linux)
 missing=()
@@ -73,9 +77,6 @@ if [ ! -x /usr/local/bin/bun ] || [ "$(/usr/local/bin/bun --version)" != "$versi
   rm -rf "$directory"
 fi
 [ "$(/usr/local/bin/bun --version)" = "$version" ]
-runstep ipv6
-printf 'net.ipv6.conf.all.disable_ipv6 = 1\nnet.ipv6.conf.default.disable_ipv6 = 1\n' > /etc/sysctl.d/90-proof-ipv6.conf
-sysctl -p /etc/sysctl.d/90-proof-ipv6.conf
 runstep firewall
 # SSH may listen on a nonstandard port; keep precisely those TCP ports reachable.
 ports=$(/usr/sbin/sshd -T | awk '$1 == "port" {print $2}')
@@ -83,7 +84,19 @@ ports=$(/usr/sbin/sshd -T | awk '$1 == "port" {print $2}')
 ufw default deny incoming
 ufw default allow outgoing
 for port in $ports; do ufw allow "$port/tcp"; done
+# Docker admits its published ports ahead of ufw's chains; only its DOCKER-USER chain comes first.
+if ! grep -q '^:DOCKER-USER' /etc/ufw/after.rules; then
+  cat >> /etc/ufw/after.rules <<'RULES'
+*filter
+:DOCKER-USER - [0:0]
+-A DOCKER-USER -i docker0 -j RETURN
+-A DOCKER-USER -i br-+ -j RETURN
+-A DOCKER-USER -m conntrack --ctstate NEW -j DROP
+COMMIT
+RULES
+fi
 ufw --force enable
+ufw reload
 runstep proof
 if [ -e "$stable" ]; then
   [ "$(asproof git -C "$stable" config --get remote.origin.url)" = "$url" ]
