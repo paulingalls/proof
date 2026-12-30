@@ -139,6 +139,7 @@ export async function decide(
         : ''),
     ...(decision.state === 'RUN' && decl.needs?.length ? { providers: decl.needs } : {}),
     ...(decl.platforms ? { platforms: decl.platforms } : {}),
+    run: decl.run,
   };
   async function decideProof() {
     if (declaration)

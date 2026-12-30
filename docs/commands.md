@@ -1002,7 +1002,8 @@ UNREACHED state. `status --ref` is unchanged: without proof it still reads RUN. 
 ref flag, `stats --since` and `flakes --since` accept a day window such as `7d`.
 
 `plan --json` and `status --ref <ref> --json` return arrays of task decisions.
-Each row has `task`, `state` and `reason`. A decidable row also has `key`, the
+Each row has `task`, `state`, `reason` and `run`, the declared command string.
+Status reads `run` from the requested ref's declarations. A decidable row also has `key`, the
 64-character lowercase hexadecimal key that `run` records, even when no proof exists.
 An undecidable row omits `key` and explains the cause in `reason`.
 RUN rows with `needs` also include `providers`, the names a run would start;

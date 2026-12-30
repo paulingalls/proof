@@ -106,6 +106,7 @@ test('validates root providers and included needs; lifecycle declarations never 
   expect(JSON.parse(included.out)).toEqual([
     {
       task: 'included',
+      run: f.task().run,
       key: expect.stringMatching(/^[a-f0-9]{64}$/),
       state: 'RUN',
       reason: 'no proof for key',
