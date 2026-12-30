@@ -41,14 +41,14 @@ const represents: Record<string, string> = {
   'blob-pool': 'sandbox-pool sandbox-memory',
   cli: 'sets jobs',
   'container-memory':
-    'worker-beats workers work-load work-fit background-runs container-memory container-workers work-room job-needs offer-recovery',
+    'worker-beats workers work-load work-fit work-intent background-runs container-memory container-workers work-room job-needs offer-recovery',
   config: 'postgres host-workers',
   'host-load': 'work-load worker-beats workers previous-release',
   'host-usage': 'worker-beats workers previous-release stats',
   'core-budget':
-    'worker-beats workers worker-books start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs provider-wait build-wait previous-release work-load jobs provider-revision',
+    'worker-beats workers worker-books start-room overload-order work-fit work-intent background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs provider-wait build-wait previous-release work-load jobs provider-revision',
   'host-room':
-    'worker-beats workers work-load start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
+    'worker-beats workers work-load start-room overload-order work-fit work-intent background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs',
   declarations:
     'provider-limits provider-cores container-memory container-workers declarations generate lanes providers sets unkeyed jobs provider-revision',
   dimensions: 'dimensions',
@@ -68,11 +68,11 @@ const represents: Record<string, string> = {
   'host-control': 'host-drain',
   imports: 'imports import-types workspaces closure-manifests',
   'job-logs': 'job-logs offer offer-recovery',
-  'job-choice': 'worker-beats workers work-load work-fit background-runs',
+  'job-choice': 'worker-beats workers work-load work-fit work-intent background-runs',
   'job-needs': 'job-needs offer offer-fresh',
   'jobs-schema':
     'work-load background-runs job-needs worker-beats workers previous-release work post offer stats store-round-trips job-logs',
-  jobs: 'silent-worker stats run-on-platform work-fit background-runs job-needs worker-beats workers previous-release work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips job-logs',
+  jobs: 'silent-worker stats run-on-platform work-fit work-intent background-runs job-needs worker-beats workers previous-release work-load work post work-recovery work-fresh work-room offer offer-recovery store-round-trips job-logs',
   'key-parts': 'version-key closure-manifests why unkeyed dimensions',
   key: 'generated-input version-key imports delivered generate unkeyed',
   lanes: 'lanes lane-providers',
@@ -93,7 +93,7 @@ const represents: Record<string, string> = {
   python: 'python-imports',
   record: 'contested rerun-red generate-refusals',
   'run-admission':
-    'worker-beats workers work-load start-room overload-order work-fit immediate-runs admission container-memory container-workers core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-stop offer-recovery host-core-budget build-wait previous-release jobs provider-revision',
+    'worker-beats workers work-load start-room overload-order work-fit work-intent immediate-runs admission container-memory container-workers core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-stop offer-recovery host-core-budget build-wait previous-release jobs provider-revision',
   'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
   'run-options':
     'run-on-platform background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
@@ -112,14 +112,14 @@ const represents: Record<string, string> = {
     'replica rerun-red stats why why-postgres store-round-trips postgres doctor job-needs worker-beats workers previous-release',
   store: 'contested replica fresh-run stats store-list offer offer-recovery flakes why',
   'task-prices':
-    'worker-beats workers work-load start-room overload-order work-fit background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs offer offer-fresh provider-wait build-wait previous-release jobs provider-revision',
+    'worker-beats workers work-load start-room overload-order work-fit work-intent background-runs immediate-runs core-budget-lock core-budget-turns host-core-budget provider-cores work-room job-needs offer offer-fresh provider-wait build-wait previous-release jobs provider-revision',
   'task-memory': 'task-memory',
   'task-options': 'run-on-platform container-memory container-workers declarations jobs',
   timing: 'provider-times provider-cores task-cores work-room',
   unkeyed: 'unkeyed super-only delivered',
   why: '',
   'worker-setup': 'work-setup',
-  work: 'silent-worker worker-books work-fit background-runs work-recovery work-drain job-needs container-memory container-workers',
+  work: 'silent-worker worker-books work-fit work-intent background-runs work-recovery work-drain job-needs container-memory container-workers',
   workspaces: 'workspaces workspace-sandbox',
   'yaml-keys': 'declarations host-workers',
 };
@@ -149,7 +149,7 @@ for (const file of [...new Bun.Glob('test/*.slow.test.ts').scanSync('.')].sort()
     )
       sources.add(`src/${command}.ts`);
   }
-  const split = name === 'work-fit';
+  const split = name === 'work-fit' || name === 'work-intent';
   const mac = split || macCases.test(text) || bothPlatforms.includes(name);
   const declaration = {
     run: `scripts/guarded --timeout 600 --max-gb 8 -- bun test --timeout=60000 ${file}`,
