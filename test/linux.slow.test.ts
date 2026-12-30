@@ -116,7 +116,8 @@ test('proc exit races, protected environments and command delimiters allow execu
     expect(peak, JSON.stringify({ results, out, err })).toBeGreaterThanOrEqual(2400);
     expect(peak, JSON.stringify({ results, out, err })).toBeLessThan(2480);
     const reads = f.has('reads') ? f.read('reads').trim().split('\n').map(Number) : [];
-    expect(reads).toContain(2147483640);
+    for (const pid of [2147483637, 2147483638, 2147483639, 2147483640, 2147483641])
+      expect(reads).toContain(pid);
     for (const pid of [
       2147483642,
       2147483643,
@@ -133,13 +134,16 @@ test('proc exit races, protected environments and command delimiters allow execu
 });
 
 test('unreadable own status aborts sampling and drains without green', async () => {
-  const f = fixture({ a: task(`echo $$ > scratch/leader; ${wait('release')}`) });
+  const f = fixture({ a: task(`echo $$ > scratch/leader; ${wait('sampled')}`) });
   const { child, output } = preloaded(
     f,
     `
     import { mock } from 'bun:test';
     const real = { ...(await import('node:fs')) };
+    const root = ${JSON.stringify(`${f.repo.path}/scratch/`)};
     mock.module('node:fs', () => ({ ...real, readFileSync(path, ...args) {
+      if (path === '/proc/' + process.pid + '/stat' && real.existsSync(root + 'leader'))
+        real.writeFileSync(root + 'sampled', 'yes');
       if (path === '/proc/' + process.pid + '/status')
         throw Object.assign(new Error('own status denied'), { code: 'EACCES' });
       return real.readFileSync(path, ...args);
@@ -156,7 +160,7 @@ test('unreadable own status aborts sampling and drains without green', async () 
     expect(f.rows('proofs')).toHaveLength(0);
     expect(alive(Number(f.read('leader')))).toBe(false);
   } finally {
-    f.mark('release');
+    f.mark('sampled');
     await stop(child);
   }
 });

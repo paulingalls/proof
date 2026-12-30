@@ -222,8 +222,7 @@ test('native memory agrees with ps and footprint for a stable task tree', async 
       if (!bytes) throw new Error(`footprint: ${result.stdout}${result.stderr}`);
       return Number(bytes);
     };
-    const proportional = (pid: number) => {
-      const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8');
+    const proportional = (rollup: string) => {
       return ['Pss', 'SwapPss'].reduce(
         (sum, field) =>
           sum + Number(rollup.match(new RegExp(`^${field}:\\s+(\\d+) kB$`, 'm'))?.[1]) * 1024,
@@ -239,8 +238,11 @@ test('native memory agrees with ps and footprint for a stable task tree', async 
       if (process.platform === 'darwin')
         expect(Math.abs(row.bytes - footprint(pid as number))).toBeLessThan(8 * 1024 * 1024);
     }
-    const expected =
-      process.platform === 'linux' ? pids.reduce((sum, pid) => sum + proportional(pid), 0) : 0;
+    const rollups =
+      process.platform === 'linux'
+        ? pids.map((pid) => readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8'))
+        : [];
+    const expected = rollups.reduce((sum, rollup) => sum + proportional(rollup), 0);
     f.mark('release');
     await until(() => child.exitCode !== null);
     const [out, err] = await output;
@@ -251,6 +253,7 @@ test('native memory agrees with ps and footprint for a stable task tree', async 
       const detail = JSON.stringify({
         pids,
         rows,
+        rollups,
         expected,
         peak,
         samples: f.read('samples'),

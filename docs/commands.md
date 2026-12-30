@@ -794,10 +794,12 @@ An optional `max-gb: 1` caps task memory at one binary GB (2^30 bytes). It accep
 whole numbers, has no default, and does not enter keys. A shared
 sampler runs once a second only while task commands run. On macOS it reads parent and process
 group with `proc_pidinfo(PROC_PIDTASKALLINFO)` and the physical footprint with
-`proc_pid_rusage`; on Linux, `/proc/<pid>/stat`, and `VmRSS` plus `VmSwap` in
-`/proc/<pid>/status` (kB converted to bytes). Both count memory the system has compressed or
-swapped out: resident size alone falls as memory runs short, when a cap matters most. It spawns
-no subprocess. It sums process-group members and descendants and retains
+`proc_pid_rusage`; on Linux, `/proc/<pid>/stat` identifies task members before reading their
+`Pss` plus `SwapPss` from `/proc/<pid>/smaps_rollup` (kB converted to bytes). Shared pages, including
+pages shared with another task, are split among mapping processes. An unavailable or unusable rollup
+falls back to `VmRSS` plus `VmSwap` in `status`, which can overstate shared memory. Physical footprint
+includes compressed memory; Linux totals include swapped pages. The sampler spawns no subprocess.
+It sums process-group members and descendants and retains
 live tracked PIDs even after group changes or reparenting. Exceeding the cap takes the same
 SIGKILL, drain and marker cleanup path as timeout. The task records red, siblings continue,
 and the result says `; killed at 1 GB cap; peak <n.n> GB`. After an interrupt the cap still kills a command that exceeds it,
@@ -811,7 +813,8 @@ Each executed task's result includes `; peak <n.n> GB; cores <n.n>` before diagn
 It describes the attempt whose log is printed, including on retries. It is the larger of
 the highest sampled total memory and the child's `resourceUsage().maxRSS` in bytes (including
 waited grandchildren), so commands shorter than a sampling interval still report a peak.
-Peaks are printed, not stored, on every platform. Proven, unreached and refused tasks have none.
+Peaks are printed and stored on every platform; admission uses the highest of the last ten greens.
+Proven, unreached and refused tasks have none.
 Use the printed peaks to choose caps.
 Cores are that attempt's CPU seconds divided by its positive wall seconds, to one decimal.
 CPU covers the command and its waited descendants, excluding providers and Docker workloads
@@ -822,7 +825,7 @@ For a task `nap` running `sleep 2`, `proof run --jobs 1` printed:
 green nap; proof published; peak 0.0 GB; cores 0.0
 ```
 
-RSS can miss compressed memory. Providers and Docker containers are excluded, as is a
+Sampling can miss brief peaks. Providers and Docker containers are excluded, as is a
 process that leaves the group and loses its parent between two samples.
 
 After a red at an unchanged key, increasing either `timeout` or `max-gb` needs an explicit
