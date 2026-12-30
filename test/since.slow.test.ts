@@ -209,7 +209,7 @@ test('run, links and dimension declarations enter the comparison', () => {
   }
 });
 
-test('unreached tasks start no provider and earn no savings, including prior red only', () => {
+test('unreached tasks start no provider or attempt, including prior red only', () => {
   const s = scene();
   s.repo.commit({
     'proof.yaml': s.document({

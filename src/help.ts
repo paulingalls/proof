@@ -89,7 +89,6 @@ Task fields:
   max-gb: optional positive whole binary GB of task RSS; no default; does not enter keys.
   artifacts: sandbox-relative file globs retained beside red/incomplete logs; never enter keys.
   platforms: nonempty list of darwin/linux without repeats; scheduling only, never enters keys.
-  logs: optional local; disables posted-job tails; does not enter keys.
   needs: list of provider names; sets: list of task selection groups.
   lane: declared lane name, or reserved solo (no root declaration needed).
   dimensions: list of root dimension names; keyed: file patterns restoring key contribution.

@@ -104,7 +104,6 @@ export async function work(args: string[]) {
       jobs = new Jobs(store.shared);
     },
     fresh,
-    logs: (task) => prepared?.document.tasks.get(task)?.logs,
     declined: (id) => declined.push(id),
     stopping: () => interrupted !== 0,
     failed: () => {

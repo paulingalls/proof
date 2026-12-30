@@ -125,7 +125,6 @@ export async function prepareOffer(
     verifyKey: true,
     inactive: () => local,
     unavailable: (error) => fallback(error.message),
-    logs: (id) => view.tasks.get(id)?.logs,
     declined: () => {},
     failed: () => {},
   });
