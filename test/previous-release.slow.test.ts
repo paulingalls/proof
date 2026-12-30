@@ -17,13 +17,18 @@ test('previous-release workers and waiting posters keep working on a current sto
   const f = await setup(postgres);
   // The store is created by this version: one created by the older worker is not migrated.
   expect(f.poster.cli(['plan'], f.env).code).toBe(0);
-  await f.sql`DROP TABLE host_minutes`;
+  await f.sql`ALTER TABLE host_minutes DROP COLUMN hold_reasons`;
+  await f.sql`INSERT INTO host_minutes (host, minute, busy, cpus, depth, waiting) VALUES ('legacy', date_trunc('minute', clock_timestamp()), 0, 2, 1, true)`;
   await f.sql`DELETE FROM schema_stamps`;
   const current = launch(f.worker, ['work'], { ...f.workerEnv, FAST_CLOCK_MS: '20000' });
   await waitFor(async () => current.out().includes('waiting for jobs'));
   await waitFor(async () => (await f.sql`SELECT 1 FROM host_minutes`).length > 0);
   current.child.kill('SIGTERM');
   await exited(current.child, current.done);
+  expect(await f.sql`SELECT hold_reasons FROM host_minutes WHERE host = 'legacy'`).toEqual([
+    { hold_reasons: null },
+  ]);
+  expect(f.poster.cli(['stats', '--json'], f.env).code).toBe(0);
   const oldCli = new URL('../node_modules/proof-previous/src/cli.ts', import.meta.url).pathname;
   const old = (repo: typeof f.worker, args: string[], env: typeof f.env) =>
     Bun.spawn([process.execPath, '--no-env-file', oldCli, ...args], {

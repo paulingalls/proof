@@ -1,9 +1,12 @@
 import { cpus, hostname } from 'node:os';
 import pkg from '../package.json';
+import { containerSnapshot } from './container-memory';
 import { CoreBudget } from './core-budget';
 import type { Beat, BeatEvent } from './heartbeat';
 import { hostBusySeconds } from './host-load';
-import { Jobs } from './jobs';
+import type { HoldReason } from './host-room';
+import { jobShortages } from './job-choice';
+import { type EligibleJob, Jobs } from './jobs';
 import { postgres, UnreachableStore } from './postgres';
 
 const send = (event: BeatEvent) => postMessage(event);
@@ -12,21 +15,39 @@ async function run({ url, project, capacity, kind, every }: Beat, stopped: Promi
   const backend = postgres(url);
   const budget = new CoreBudget(capacity);
   const jobs = new Jobs(backend);
-  let previous = { busy: hostBusySeconds(), at: performance.now(), waiting: [] as string[] };
+  let previous = { busy: hostBusySeconds(), at: performance.now() };
+  let waiting: EligibleJob[] | undefined;
   let warned = false;
   let beating: Promise<void> | undefined;
   async function beat() {
-    const current = { busy: hostBusySeconds(), at: performance.now(), waiting: [] as string[] };
+    const current = { busy: hostBusySeconds(), at: performance.now() };
     const figure = {
       busy: (current.busy - previous.busy) / ((current.at - previous.at) / 1000),
       cpus: cpus().length,
-      waiting: previous.waiting,
+      waiting: waiting && ({} as Record<string, HoldReason[]>),
     };
+    const prior = waiting;
+    waiting = undefined;
     // A failed write leaves a gap; recovery must not average across it.
     previous = current;
     try {
       const usage = budget.placement();
-      current.waiting = await jobs.registerWorker(
+      if (prior?.length) {
+        const holds = budget.holds();
+        const room = prior.some((job) => job.container_gb !== null)
+          ? containerSnapshot()
+          : undefined;
+        figure.waiting = Object.fromEntries(
+          prior.map((job) => {
+            const reasons = jobShortages(job, usage, room);
+            if (holds.solo) reasons.push('solo');
+            if (holds.line || (job.class === 'background' && holds.background))
+              reasons.push('line');
+            return [job.id, reasons.length ? reasons : ['unexplained']];
+          }),
+        );
+      }
+      waiting = await jobs.registerWorker(
         project,
         hostname(),
         process.platform,

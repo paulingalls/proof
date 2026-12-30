@@ -289,6 +289,32 @@ export class CoreBudget {
       .run(this.run, id, process.pid, price, this.memoryOf(id), Date.now());
   }
 
+  private liveWaiters(table: 'waiters' | 'background_waiters') {
+    return this.db
+      .query<Waiter & { asked: number }, []>(`SELECT * FROM ${table} ORDER BY sequence`)
+      .all()
+      .filter((row) => {
+        if (Date.now() - row.requested < 2000 && processAlive(row.owner)) return true;
+        this.db.query(`DELETE FROM ${table} WHERE run = ?`).run(row.run);
+        return false;
+      });
+  }
+
+  holds() {
+    return this.write('reading holds', () => {
+      const ahead = (table: 'waiters' | 'background_waiters') => {
+        const rows = this.liveWaiters(table),
+          own = rows.findIndex((row) => row.owner === process.pid);
+        return rows.slice(0, own < 0 ? rows.length : own).some((row) => row.owner !== process.pid);
+      };
+      return {
+        solo: this.soloElsewhere(),
+        line: ahead('waiters'),
+        background: ahead('background_waiters'),
+      };
+    });
+  }
+
   private reserve(
     id: string,
     price: number,
@@ -298,26 +324,12 @@ export class CoreBudget {
   ) {
     const now = Date.now();
     const usage = { ...this.liveUsage(), measuredBusy };
-    const live: Waiter[] = [];
-    for (const waiter of this.db
-      .query<Waiter, []>('SELECT * FROM waiters ORDER BY sequence')
-      .all()) {
-      if (now - waiter.requested >= 2000 || !processAlive(waiter.owner))
-        this.db.query('DELETE FROM waiters WHERE run = ?').run(waiter.run);
-      else live.push(waiter);
-    }
+    const live = this.liveWaiters('waiters');
     // Older binaries read only waiters: putting background rows there would deadlock both lines.
     let background =
       priority === 'background' && (posted || !live.some((row) => row.run === this.run));
-    const waiting: (Waiter & { asked: number })[] = [];
+    const waiting = background ? this.liveWaiters('background_waiters') : [];
     if (background) {
-      for (const row of this.db
-        .query<Waiter & { asked: number }, []>('SELECT * FROM background_waiters ORDER BY sequence')
-        .all()) {
-        if (now - row.requested >= 2000 || !processAlive(row.owner))
-          this.db.query('DELETE FROM background_waiters WHERE run = ?').run(row.run);
-        else waiting.push(row);
-      }
       const mine = waiting.find((row) => row.run === this.run);
       if (!posted && mine && now - mine.asked >= backgroundPromotionMs) {
         this.db.query('DELETE FROM background_waiters WHERE run = ?').run(this.run);

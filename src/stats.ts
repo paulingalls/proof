@@ -72,10 +72,14 @@ export async function stats(args: string[]) {
     const percentage = (value: number | null) =>
       value === null ? 'unavailable' : `${format(value)}%`;
     const usage = await store.hostUsage(start, now);
-    for (const host of usage?.hosts ?? [])
+    for (const host of usage?.hosts ?? []) {
       lines.push(
         `${host.host}: busy ${format(host.busyCores)} of ${format(host.cpus)} CPUs; idle while waiting ${host.idleWhileWaitingMinutes}/${host.judgedMinutes} judged minutes (${percentage(host.judgedMinutes ? (100 * host.idleWhileWaitingMinutes) / host.judgedMinutes : null)}); waiting ${host.waitingMinutes} minutes (${percentage(host.judgedWaitingMinutes ? (100 * host.idleWhileWaitingMinutes) / host.judgedWaitingMinutes : null)} idle of ${host.judgedWaitingMinutes} judged waiting minutes); coverage ${percentage(host.coverage)}`,
       );
+      lines.push(
+        `${host.host}: reasons ${host.reasonMinutes ? host.reasons.map(({ reason, minutes }) => `${reason} ${minutes} minutes`).join('; ') : 'unavailable'}; counts overlap; minutes without reasons are left out`,
+      );
+    }
     if (!usage?.hosts.length) lines.push('hosts: unavailable');
     const queue = usage?.queue;
     lines.push(
