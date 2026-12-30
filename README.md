@@ -949,7 +949,14 @@ state directory for local runs and workers to share host accounting.
 
 The worker chooses among this host's open jobs: jobs ranking as normal, including the one
 background job qualifying for promotion above, precede the remaining background jobs. Within
-that class it chooses the oldest commit with a fitting job, otherwise the oldest commit. Posted needs guide placement through the host budget and container
+that class it first chooses the oldest commit with a fitting own job, then the oldest
+commit with any fitting job, otherwise the oldest commit. A job is own when no live worker
+of this project and kind on another platform can run it; liveness lasts 90 seconds.
+Ordinary and fresh workers are considered separately. Within the run, admission tries own
+jobs first within each class, retaining pending solo precedence and falling back to shared
+jobs when own jobs cannot start. This adds no price rule or restriction on Macs taking
+shared work, and never interrupts a running commit for another commit's own job.
+Posted needs guide placement through the host budget and container
 capacity; each unknown dimension is unconstrained. An empty core ledger admits one oversized
 job. Only a job ranking as normal and older than ten minutes takes precedence over fit.
 That worker starts nothing newer until the old job starts, is taken, or loses its normal
