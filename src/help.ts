@@ -8,7 +8,6 @@ import { statsUsage } from './stats';
 import { whyUsage } from './why';
 import { workUsage } from './work';
 
-export const checkUsage = 'usage: proof check <cases.yaml>';
 export const planUsage = 'usage: proof plan [--since <ref>] [--set <name>] [--json]';
 export const statusUsage = 'usage: proof status --ref <ref> [--set <name>] [--json]';
 export const lintUsage = 'usage: proof lint';
@@ -17,7 +16,6 @@ export const doctorUsage = 'usage: proof doctor';
 export const helpUsage = 'usage: proof help [<command>]';
 
 export const commands: Record<string, [string, string]> = {
-  check: [checkUsage, 'Check exact task selection against a requirement suite.'],
   plan: [
     planUsage,
     'Show which tests and gates must run and why, ending with totals and estimated minutes.',
@@ -48,7 +46,7 @@ export const commands: Record<string, [string, string]> = {
   flakes: [flakesUsage, 'Report tasks ranked by contradictions.'],
   stats: [
     statsUsage,
-    'Report timings, recent peak cores, host utilization, sampled queue depth and time saved; held time is task time, not elapsed; supports JSON. Generation hits, runs and median are local to this machine, independent of --set; failed runs count.',
+    'Report timings, recent peak cores, host utilization, sampled queue depth; supports JSON. Generation hits, runs and median are local to this machine, independent of --set; failed runs count.',
   ],
   why: [whyUsage, 'Explain current key parts and changes since the newest proof.'],
   help: [helpUsage, 'Show general help or help for one command.'],
@@ -144,7 +142,7 @@ Supplied environment (not configuration switches):
 
 Exit codes:
   0: successful operation/help; plan may report RUN or REFUSED and still exit 0.
-  1: run red/incomplete/refused/provider failure, status with RUN or REFUSED, failed check/lint/doctor, post refusals or --wait with any non-green job, work with any non-green/unconfirmed outcome.
+  1: run red/incomplete/refused/provider failure, status with RUN or REFUSED, failed lint/doctor, post refusals or --wait with any non-green job, work with any non-green/unconfirmed outcome.
   2: usage/configuration/declaration/store/log error.
   129: SIGHUP or lost parent during run; SIGHUP during work.
   130: SIGINT during run/work/host/post --wait; 143: SIGTERM during run/work/host/post --wait.

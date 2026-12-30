@@ -21,18 +21,8 @@ test('lane declaration errors reach every declaration reader', () => {
     [{}, '', 'lane: expected a nonempty string', false],
   ] as const) {
     f.repo.commit({ 'proof.yaml': declaration({ t: { ...task('true'), lane } }, extra) });
-    f.repo.write('.git/cases.yaml', '[{"name":"same","from":"HEAD","to":"HEAD","expect":[]}]');
     for (const command of all
-      ? [
-          'plan',
-          'run',
-          'record t --outcome green',
-          'why t',
-          'status --ref HEAD',
-          'lint',
-          'doctor',
-          'check .git/cases.yaml',
-        ]
+      ? ['plan', 'run', 'record t --outcome green', 'why t', 'status --ref HEAD', 'lint', 'doctor']
       : ['lint']) {
       const result = f.repo.cli(command.split(' '), f.env);
       expect(result.code, command + result.err).toBe(2);
@@ -56,7 +46,6 @@ test('provider lanes and reserved slot env reach every reader', () => {
     'status --ref HEAD',
     'lint',
     'doctor',
-    'check .git/cases.yaml',
   ];
   for (const [providerLane, lane, env, message] of [
     ['ios', undefined, [], "requires lane 'ios'"],
@@ -84,7 +73,6 @@ test('provider lanes and reserved slot env reach every reader', () => {
         },
       }),
     });
-    f.repo.write('.git/cases.yaml', '[{"name":"same","from":"HEAD","to":"HEAD","expect":[]}]');
     for (const command of commands) {
       const result = f.repo.cli(command.split(' '), f.env);
       expect(result.code, command + result.err).toBe(2);

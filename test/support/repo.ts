@@ -110,7 +110,7 @@ export class Repo {
   }
 
   checkFile(path: string, overrides: Record<string, string | undefined> = {}) {
-    return this.cli(['check', path], overrides);
+    return this.invoke(new URL('./check.ts', import.meta.url).pathname, [path], overrides);
   }
 
   cliEnv(overrides: Record<string, string | undefined>) {
