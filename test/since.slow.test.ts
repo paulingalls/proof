@@ -98,7 +98,9 @@ test('current proof wins even across changed or absent historical tasks; contest
   expect(s.rows()[0]?.state).toBe('PROVEN');
   const ordinary = JSON.parse(s.cli('plan', '--json').out);
   expect(s.rows()[0]).toEqual(ordinary[0]);
-  expect(s.cli('run', '--since', s.base).code).toBe(0);
+  const run = s.cli('run', '--since', s.base);
+  expect(run.code).toBe(0);
+  expect(run.out).toMatch(/^PROVEN reached:/m);
   expect(s.cli('record', 'reached', '--outcome', 'red').code).toBe(0);
   const head = s.repo.git('rev-parse', 'HEAD');
   expect(s.cli('run', '--since', head).out).toContain('RUN reached: contested:');
