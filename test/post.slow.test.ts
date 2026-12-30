@@ -56,7 +56,7 @@ test('platform scheduling metadata parses without changing a proven key', () => 
     const plan = repo.cli(['plan', '--json'], env);
     expect(plan.err).toBe('');
     expect(plan.code).toBe(0);
-    expect(JSON.parse(plan.out)).toEqual(before);
+    expect(JSON.parse(plan.out)).toEqual(before.map((row: object) => ({ ...row, platforms })));
   }
   for (const logs of ['local', 'remote', true]) {
     const decl = JSON.parse(document(['linux']));

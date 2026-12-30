@@ -1,9 +1,17 @@
 #!/bin/sh
 # A mutated src run directly opens this machine's real stores: one once dropped a table in the
-# shared store for every project. Here it gets empty ones, and no core ledger shared with the host.
+# shared store for every project. Here it gets an empty store, ledgers and temp folder of its own.
+# Not isolated: Docker, and the processes a mutant may signal. Its tasks are invisible to the
+# host's core ledger, so run one task at a time.
 dir=$(mktemp -d)
-env -u PROOF_STORE XDG_CONFIG_HOME="$dir/config" PROOF_STATE_DIR="$dir/state" \
+trap 'rm -rf "$dir"' EXIT
+trap 'exit 143' TERM INT HUP
+mkdir "$dir/tmp"
+env -u PROOF_STORE XDG_CONFIG_HOME="$dir/config" PROOF_STATE_DIR="$dir/state" TMPDIR="$dir/tmp" \
   bun --no-env-file "$(dirname "$0")/../src/cli.ts" "$@"
 code=$?
-rm -rf "$dir"
+if [ $code -ne 0 ]; then
+  trap - EXIT
+  echo "mutant: exit $code; logs kept in $dir" >&2
+fi
 exit $code

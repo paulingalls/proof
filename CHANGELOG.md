@@ -11,6 +11,12 @@
   Merging null preserves an existing verdict. `judgedMinutes` and `judgedWaitingMinutes` exclude
   these unjudged readings. The nullable additive column keeps older workers compatible.
 
+## 0.81.1
+
+- `plan --json` and `status --json` rows include declared `platforms` in declared order,
+  regardless of state, and omit the field when undeclared. Status reads the requested ref's
+  declarations.
+
 ## 0.81.0
 
 - **A `proof.yaml` setting `logs:` now fails as an unknown field; `stats --json` no longer

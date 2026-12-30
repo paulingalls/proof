@@ -1007,6 +1007,8 @@ Each row has `task`, `state` and `reason`. A decidable row also has `key`, the
 An undecidable row omits `key` and explains the cause in `reason`.
 RUN rows with `needs` also include `providers`, the names a run would start;
 PROVEN, REFUSED and UNREACHED rows and tasks without needs omit `providers`.
+Rows with declared `platforms` include that list in declared order, regardless of state;
+tasks without it omit the field. Status reads `platforms` from the requested ref's declarations.
 
 Plain `plan` ends with RUN, PROVEN, UNREACHED and REFUSED counts and an estimate for only the
 selected RUN tasks. It uses the same medians as `stats`: the last ten timed greens by finish
