@@ -220,7 +220,8 @@ if(args.includes('DELETE')) {
   process.exit(0);
 }
 if(input) { (state[endpoint]??=[]).push({id:1+Math.max(0,...Object.values(state).flat().map(key=>key.id)),...input}); writeFileSync(file,JSON.stringify(state)); const child=Bun.spawn(['docker','--config',${JSON.stringify(process.env.DOCKER_CONFIG || join(process.env.HOME || '', '.docker'))},'exec','-i',${JSON.stringify(machine.id)},'sh','-c','cat >> /home/git/.ssh/authorized_keys'],{stdin:new Blob(['\\n'+input.key+'\\n'])}); process.exit(await child.exited); }
-const keys=state[endpoint]||[]; console.log(JSON.stringify([keys.slice(0,1),keys.slice(1)]));\n`,
+const keys=state[endpoint]||[], pages=args.includes('--paginate') ? [keys.slice(0,1),keys.slice(1)] : [keys.slice(0,1)];
+console.log(args.includes('--slurp') ? JSON.stringify(pages) : pages.map(page=>JSON.stringify(page)).join('\\n'));\n`,
     );
     chmodSync(gh, 0o755);
     machine.env.PATH = `${machine.scratch}/bin:${process.env.PATH}`;

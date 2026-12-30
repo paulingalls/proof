@@ -389,6 +389,14 @@ test('remove deletes GitHub keys by exact title across pages, keeps unrelated ke
   expect(JSON.parse(readFileSync(keys, 'utf8'))['repos/fixture/second/keys']).toEqual([
     { id: 9, title: 'proof another-machine', key: 'unrelated' },
   ]);
+  const calls = readFileSync(join(machine.scratch, 'gh-calls'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  for (const call of calls.filter((call) => !call.args.includes('--method'))) {
+    expect(call.args).toContain('--paginate');
+    expect(call.args).toContain('--slurp');
+  }
   const repeated = await machine.run([], 'remove');
   green(repeated);
   expect(repeated.out).toContain('nothing to do');
