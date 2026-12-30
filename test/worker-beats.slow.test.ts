@@ -116,6 +116,10 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
     writeFileSync(burning, '0.9');
     await beat();
     await verdict('later busy beat');
+    // Busy, it judged no reason: the one this minute already has stays.
+    expect((await f.sql`SELECT hold_reasons FROM host_minutes`)[0].hold_reasons).toEqual({
+      unexplained: true,
+    });
     writeFileSync(burning, '0.4');
     const other = clone(f.source);
     other.commit({
@@ -212,35 +216,60 @@ test('a worker blocked planning a commit still shows as live and stops cleanly',
       ['line', 0, 0],
       ['solo', 0, 0],
       ['reserved+memory', 2, 4],
+      ['own waiter first', 0, 0],
+      ['background waiter, normal job', 0, 0],
+      ['background waiter, background job', 0, 0],
     ] as const) {
-      ledger.exec('DELETE FROM claims; DELETE FROM waiters; DELETE FROM solos');
+      ledger.exec(
+        'DELETE FROM claims; DELETE FROM waiters; DELETE FROM background_waiters; DELETE FROM solos',
+      );
       ledger
         .query(
           'INSERT INTO claims (run, task, owner, price, memory, claimed_at) VALUES (?, ?, ?, ?, ?, ?)',
         )
         .run('holder', 'task', process.pid, cores, memory, Date.now());
-      if (reason === 'line')
+      const wait = ledger.query('INSERT INTO waiters (run, owner, requested) VALUES (?, ?, ?)');
+      if (reason === 'own waiter first') wait.run('own', child.pid as number, Date.now() + 60_000);
+      if (reason === 'line' || reason === 'own waiter first')
+        wait.run('other', process.pid, Date.now() + 60_000);
+      if (reason.startsWith('background'))
         ledger
-          .query('INSERT INTO waiters (run, owner, requested) VALUES (?, ?, ?)')
-          .run('ahead', process.pid, Date.now());
+          .query(
+            'INSERT INTO background_waiters (run, owner, requested, asked) VALUES (?, ?, ?, ?)',
+          )
+          .run('other', process.pid, Date.now() + 60_000, Date.now());
       if (reason === 'solo')
         ledger.query('INSERT INTO solos VALUES (?, ?)').run('solo', process.pid);
-      await f.sql`UPDATE jobs SET container_gb = ${reason === 'containers' ? 4 : null}`;
+      await f.sql`UPDATE jobs SET container_gb = ${reason === 'containers' ? 4 : null},
+        class = ${reason.endsWith('background job') ? 'background' : 'normal'}`;
       await beat(); // Read the changed eligible job dimensions.
       await f.sql`UPDATE host_minutes SET hold_reasons = NULL`;
       await beat();
       observed.push({ reason, rows: await f.sql`SELECT hold_reasons FROM host_minutes` });
     }
     expect(unexplained, JSON.stringify(observed)).toEqual({ unexplained: true });
+    const expected: Record<string, string[]> = {
+      'reserved+memory': ['reserved', 'memory'],
+      'own waiter first': ['unexplained'],
+      'background waiter, normal job': ['unexplained'],
+      'background waiter, background job': ['line'],
+    };
     expect(observed).toEqual(
-      ['reserved', 'busy', 'memory', 'containers', 'line', 'solo', 'reserved+memory'].map(
-        (reason) => ({
-          reason,
-          rows: [{ hold_reasons: Object.fromEntries(reason.split('+').map((key) => [key, true])) }],
-        }),
-      ),
+      observed.map(({ reason }) => ({
+        reason,
+        rows: [
+          {
+            hold_reasons: Object.fromEntries(
+              (expected[reason] ?? [reason]).map((key) => [key, true]),
+            ),
+          },
+        ],
+      })),
     );
-    ledger.exec('DELETE FROM claims; DELETE FROM waiters; DELETE FROM solos');
+    ledger.exec(
+      'DELETE FROM claims; DELETE FROM waiters; DELETE FROM background_waiters; DELETE FROM solos',
+    );
+    await f.sql`UPDATE host_minutes SET hold_reasons = '{"reserved": true, "memory": true}'`;
     await beat();
     expect((await f.sql`SELECT hold_reasons FROM host_minutes`)[0].hold_reasons).toEqual({
       reserved: true,
