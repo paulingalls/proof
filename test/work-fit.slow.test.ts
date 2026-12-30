@@ -16,10 +16,14 @@ afterAll(async () => {
 const shared = { platforms: ['darwin', 'linux'] };
 async function peer(sql: Awaited<ReturnType<typeof setup>>['sql'], mode = 'live') {
   if (mode === 'absent') return;
-  const platform =
-    mode === 'same' ? process.platform : process.platform === 'darwin' ? 'linux' : 'darwin';
-  await sql`INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at)
-    VALUES ('work', 'peer', ${platform}, 4, 0, '0.82.1', clock_timestamp() - ${mode === 'stale' ? '1 hour' : '0 seconds'}::interval)`;
+  const other = process.platform === 'darwin' ? 'linux' : 'darwin';
+  // `both` is the ordinary fleet, two Macs and a Linux host: a same-platform peer must not make
+  // this platform's work shared, as a per-host rule would.
+  const platforms =
+    mode === 'same' ? [process.platform] : mode === 'both' ? [process.platform, other] : [other];
+  for (const platform of platforms)
+    await sql`INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at)
+      VALUES ('work', ${`peer-${platform}`}, ${platform}, 4, 0, '0.82.1', clock_timestamp() - ${mode === 'stale' ? '1 hour' : '0 seconds'}::interval)`;
 }
 
 async function pair(
@@ -109,12 +113,12 @@ test('a job is judged by the memory this host will claim for it', async () => {
   expect((await worker.done).code).toBe(0);
 });
 
-for (const mode of ['oversized', 'live', 'absent', 'stale', 'same']) {
+for (const mode of ['oversized', 'live', 'both', 'absent', 'stale', 'same']) {
   test(`commit choice prefers fitting own work with another live platform; peer=${mode}`, async () => {
     const f = await pair(mode === 'oversized' ? {} : { own: 'small', peer: mode });
     const worker = launch(f.worker, ['work', '--once'], f.env);
     await waitFor(async () => f.has('large') || f.has('small'));
-    const first = mode === 'live' ? 'small' : 'large';
+    const first = mode === 'live' || mode === 'both' ? 'small' : 'large';
     const second = first === 'small' ? 'large' : 'small';
     expect({ first, large: f.has('large'), small: f.has('small') }).toEqual({
       first,
