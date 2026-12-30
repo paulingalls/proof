@@ -5,6 +5,7 @@ import type { Backend, Outcome, Query } from './store';
 import { supportedPlatforms } from './task-options';
 
 const leaseSeconds = 90;
+const liveWorker = `seen_at > clock_timestamp() - interval '${leaseSeconds} seconds'`;
 export const renewalMilliseconds = 20_000;
 
 export class LostClaim extends Error {
@@ -222,7 +223,7 @@ export class Jobs {
   async liveVersions() {
     const rows = await this.query<{ proof_version: string }>(
       `SELECT DISTINCT proof_version FROM workers
-       WHERE seen_at > clock_timestamp() - interval '${leaseSeconds} seconds'`,
+       WHERE ${liveWorker}`,
     );
     return rows.map((row) => row.proof_version);
   }
@@ -230,7 +231,7 @@ export class Jobs {
   async workers(project: string) {
     const rows = await this.query<StoredWorker>(
       `SELECT project, host, platform, capacity::double precision AS capacity, claimed, proof_version, no_room, seen_at::text AS seen_at,
-       seen_at > clock_timestamp() - interval '${leaseSeconds} seconds' AS live
+       ${liveWorker} AS live
        FROM workers WHERE project = ? ORDER BY host`,
       project,
     );
@@ -365,16 +366,19 @@ export class Jobs {
     return this.backend.transaction(JSON.stringify(['jobs', project]), async (query) => {
       await this.expire(query, 'project = ?', [project]);
       const { predicate, values } = eligibility(project, platform, declined, kind);
-      const rows = await query<StoredJob & { last_background_start: string | null }>(
+      const rows = await query<StoredJob & { own: boolean; last_background_start: string | null }>(
         `SELECT ${columns}, (SELECT max(claimed_at::timestamptz)::text FROM jobs
           WHERE project = ? AND class = 'background' AND claimed_at IS NOT NULL)
-          AS last_background_start
+          AS last_background_start, NOT EXISTS (SELECT 1 FROM workers
+          WHERE workers.project = jobs.project AND workers.platform <> ? AND ${liveWorker}
+          AND jobs.platforms::jsonb @> jsonb_build_array(workers.platform)) AS own
          FROM jobs WHERE ${predicate} ORDER BY posted_at, jobs.id`,
         project,
+        encode(platform, kind),
         ...values,
       );
       return {
-        jobs: rows.map(decodeJob),
+        jobs: rows.map((row) => ({ ...decodeJob(row), own: row.own })),
         lastBackgroundStart: rows[0]?.last_background_start ?? null,
       };
     });

@@ -1762,8 +1762,17 @@ eligible listing ranks as normal after ten minutes since the later of its postin
 project's latest retained background start, across commits and hosts, completions included.
 Released or lapsed claims cease to count as starts. All other background jobs keep yielding;
 without normal contention they start as fast as room allows. Within the preferred class
-it chooses the oldest commit with a fitting job, otherwise the oldest commit, breaking posting-time ties by numeric job ID. A commit's age comes from its
+it first chooses the oldest commit with a fitting own job, then the oldest commit with any
+fitting job, otherwise the oldest commit, breaking posting-time ties by numeric job ID. A commit's age comes from its
 oldest eligible job in the preferred class; its full eligible list shares providers.
+
+A job is own when no live worker of the same project and kind on another platform can run
+it. A registration is live for 90 seconds; ordinary and fresh kinds are independent. Peer
+capacity and `no_room` do not affect this classification. Within the selected commit,
+admission tries own jobs before shared jobs of the same class, while pending solos retain
+precedence. If own work cannot start, shared work that fits can start. Age, background
+trickle and class precedence still apply. Prices are unchanged; Macs may take shared work.
+A running commit keeps its checkout even when another commit has own work.
 
 Posted core, peak-memory and container needs guide placement using the resource owners'
 pruned snapshots, including measured CPU use. NULL dimensions are unconstrained. An empty core ledger

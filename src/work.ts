@@ -194,7 +194,7 @@ export async function work(args: string[]) {
         prepared = { commit, ...committedTree() };
       }
       const { tree, document } = prepared;
-      const runnable: Job[] = [];
+      const runnable: typeof candidates = [];
       for (const job of [...candidates].sort((a, b) => Number(!!b.target) - Number(!!a.target))) {
         if (runnable.some((other) => other.task === job.task)) continue;
         const task = document.tasks.get(job.task);
@@ -277,6 +277,11 @@ export async function work(args: string[]) {
             if (!job) throw new Error(`missing candidate '${id}'`);
             return priority(job);
           },
+          onlyHere: (id) => {
+            const job = byTask.get(id);
+            if (!job) throw new Error(`missing candidate '${id}'`);
+            return job.own;
+          },
           draining: () => draining,
           claim: async (id) => {
             const candidate = byTask.get(id);
@@ -296,7 +301,7 @@ export async function work(args: string[]) {
               if (candidate.id === intent) intent = undefined;
               if (!job) return { state: 'taken' };
               claims.held.set(job.id, job.claim_token as string);
-              byTask.set(id, job);
+              byTask.set(id, { ...job, own: candidate.own });
               claims.startRenewal();
               running.add(id);
               return { state: 'claimed', rerunReason: job.rerun_reason ?? undefined };

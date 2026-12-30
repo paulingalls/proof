@@ -475,7 +475,14 @@ publish proof through the existing result store.
 
 Workers list all eligible open jobs under the backend's project transaction lock, in
 `posted_at, id` order, assigning no token. Selection prefers normal work (background becomes
-normal after ten minutes), then the oldest commit with a fitting job, then the oldest commit.
+normal under the background-trickle rule), then the oldest commit with a fitting own job,
+then the oldest commit with any fitting job, then the oldest commit. The listing query marks
+a job own when no worker of this project and kind on another platform, seen within the last
+90 seconds, has a platform the job lists. Encoded platforms distinguish ordinary and fresh
+work. Nothing is stored for this rank; older workers choose as before. Within a run, own jobs
+precede shared jobs of the same class, retaining pending solo precedence and falling back
+when own work cannot start. Class, ten-minute intent and background trickle keep precedence.
+This changes no prices, forbids no shared work on Macs, and never interrupts a running commit.
 Commit age is its oldest eligible job in that class. Fit uses a pruned core-budget snapshot
 including measured busy cores and its empty-ledger oversized exception, plus the container owner's
 capacity and reservations. NULL dimensions impose no constraint. Published `no_room` is a

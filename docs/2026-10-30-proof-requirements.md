@@ -576,6 +576,19 @@ The package has its own tests for its own behaviour, on synthetic repos it build
   oversized job on an empty ledger, and the existing container capacity owner. Unknown
   dimensions are unconstrained. Posted needs guide placement; current history and provider
   costs still control admission.
+  **Amendment, Paul, 2026-12-29 — own platform first:** "Can each machine first take the
+  jobs no other machine type can run?"; jobs waiting over ten minutes still go first:
+  "yes, lets try to get more stuff on linux". A job is own when no live worker of the same
+  project and kind on another platform can run it, using the existing 90-second liveness
+  interval. Within a class choose the oldest commit with a fitting own job, then the
+  existing fitting-commit order. Within that run offer own jobs to admission first in the
+  same class, retaining pending solo precedence. An own job that cannot start does not
+  block shared work that fits. Normal/background classes, background trickle and ten-minute
+  intent retain precedence. Ordinary and fresh kinds remain independent. No prices change
+  and no rule forbids Macs taking shared work. Never leave a running commit for another
+  commit's own job: "if a worker is busy wiht a commit, its busy with a commit. why would we
+  stop it?" Older workers' job choice is unchanged.
+
   **Amendment, Paul, 2026-12-28 — a job is judged by what the accepting host will claim:**
   approved. The row carries the measured peak GB and the task's own container GB apart, replacing
   the combined peak above; each host adds the containers by its own rule, on Linux only, through

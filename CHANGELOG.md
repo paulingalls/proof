@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.82.2
+
+- Workers prefer fitting jobs no live worker of the same project and kind on another
+  platform can run, both when choosing a commit and admitting jobs within it. Shared work
+  still starts when own work cannot fit. Ten-minute intent, background trickle, classes and
+  pending solos keep precedence. Running commits are not interrupted; Macs may still take
+  shared work, prices are unchanged, and older workers keep their existing choice.
+
 ## 0.82.1
 
 - `young claims` now means only the unseen part of each claim: its price times
