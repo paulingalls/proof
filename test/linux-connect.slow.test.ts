@@ -449,21 +449,23 @@ mac(
           ])
         : '';
       expect(removed.code, JSON.stringify({ ...removed, diagnostics })).toBe(0);
-      expect(
-        machine.exec([
-          'sh',
-          '-c',
-          'test -f /home/proof/job-finished && test ! -f /home/proof/second-started && echo finished',
-        ]),
-      ).toBe('finished');
+      const files = machine.exec([
+        'sh',
+        '-c',
+        'for file; do if test -f "$file"; then state=present; else state=absent; fi; printf "%s: %s\\n" "$file" "$state"; done',
+        '--',
+        '/home/proof/job-finished',
+        '/home/proof/second-started',
+        '/run/fixture-service.disabled',
+        '/home/proof/.config/proof/store',
+      ]);
+      expect(files.split('\n')).toEqual([
+        '/home/proof/job-finished: present',
+        '/home/proof/second-started: absent',
+        '/run/fixture-service.disabled: present',
+        '/home/proof/.config/proof/store: absent',
+      ]);
       expect(machine.exec(['cat', '/run/fixture-service.events'])).toBe(events);
-      expect(
-        machine.exec([
-          'sh',
-          '-c',
-          'test -f /run/fixture-service.disabled && test ! -f /home/proof/.config/proof/store && echo disabled',
-        ]),
-      ).toBe('disabled');
       const sql = fixture.pg.connect(fixture.pg.url);
       expect((await sql`SELECT outcome FROM jobs WHERE task = 'first'`)[0]?.outcome).toBe('green');
       expect((await sql`SELECT outcome FROM jobs WHERE task = 'second'`)[0]?.outcome).toBeNull();
