@@ -24,7 +24,7 @@ runstep() {
   step=$1
   printf 'step: %s\n' "$step" >&3
 }
-asproof() { runuser -u proof -- "$@"; }
+asproof() { runuser -u proof -- "$@" 3>&- 9>&-; }
 cli() { asproof /usr/local/bin/bun --no-env-file "$stable/src/cli.ts" "$@"; }
 settings() { /usr/local/bin/bun --no-env-file "$stable/scripts/linux-host-settings.ts" "$@" < "$input"; }
 drain() {
@@ -153,6 +153,7 @@ while IFS= read -r worker; do
     chown proof:proof "$config/${spec[3]}"
     if ! asproof git ls-remote -- "$repo" HEAD; then
       settings key "$worker" >&3
+      printf 'step: worker %s access failed; log: %s\n' "$worker" "$log" >&3
       exit 75
     fi
   elif ! asproof git -c credential.helper= -c core.askPass= ls-remote -- "$repo" HEAD; then
@@ -160,7 +161,7 @@ while IFS= read -r worker; do
     exit 1
   fi
   runstep "worker $worker tools/setup"
-  runuser -u proof -g proof -G docker -G proof-tools -- /usr/local/bin/bun --no-env-file "$stable/scripts/linux-host-settings.ts" add "$worker" < "$input"
+  runuser -u proof -g proof -G docker -G proof-tools -- /usr/local/bin/bun --no-env-file "$stable/scripts/linux-host-settings.ts" add "$worker" < "$input" 3>&- 9>&-
   changed=true
 done < <(settings names)
 if $changed; then drain; fi

@@ -73,6 +73,11 @@ function remove(id: string, owner?: string) {
     throw new Error('machine remains after removal');
 }
 export class Machine {
+  private static readonly active = new Set<Machine>();
+  private static readonly interrupt = () => {
+    for (const machine of Machine.active) machine.close();
+    process.exit(1);
+  };
   id = '';
   port = 0;
   readonly owner = crypto.randomUUID();
@@ -148,11 +153,9 @@ export class Machine {
       break;
     }
     if (!this.id) throw new Error('no free machine SSH port');
-    for (const signal of ['SIGINT', 'SIGTERM'] as const)
-      process.once(signal, () => {
-        this.close();
-        process.exit(1);
-      });
+    if (!Machine.active.size)
+      for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, Machine.interrupt);
+    Machine.active.add(this);
     checked(['ssh-keygen', '-t', 'ed25519', '-N', '', '-f', join(this.scratch, '.ssh/id_ed25519')]);
     this.put(
       '/root/.ssh/authorized_keys',
@@ -245,5 +248,8 @@ export class Machine {
       remove(this.id, this.owner);
       this.id = '';
     }
+    Machine.active.delete(this);
+    if (!Machine.active.size)
+      for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, Machine.interrupt);
   }
 }

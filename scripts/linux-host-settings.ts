@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { workers } from '../src/host-add';
 import { refuseDuplicateKeys } from '../src/yaml-keys';
 
@@ -19,7 +20,6 @@ export type MachineWorker = {
 };
 export type Settings = { ssh: string; store: string; workers: MachineWorker[] };
 export const stable = '/home/proof/proof-host';
-export const proofUrl = 'https://github.com/paulingalls/proof.git';
 export function name(value: string) {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value))
     throw new Error('expected lowercase letters, digits and hyphens');
@@ -67,6 +67,7 @@ function repository(value: unknown): Repository {
       path?.split('/').includes('..'))
   )
     throw new Error('invalid ssh repository');
+  if (host === 'github.com') path = path?.replace(/^\//, '');
   const canonical = host ? `${user}@${host}:${port || '22'}/${path?.replace(/\.git$/, '')}` : value;
   return {
     url: value,
@@ -118,7 +119,7 @@ async function command() {
             .split('\n')
             .some(
               (line) =>
-                line.startsWith('Worker: ') &&
+                line.startsWith(`Worker: ${hostname()};`) &&
                 line.includes(`; ${entry.fresh ? 'fresh' : 'ordinary'} jobs;`) &&
                 line.includes('; live;'),
             );

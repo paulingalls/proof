@@ -14,8 +14,9 @@ const workers = {
     tools: 'scripts/tools',
     env: { TOKEN: secret },
   },
-  fresh: { repo: 'git@localhost:/srv/candidate.git', fresh: true },
+  fresh: { repo: 'ssh://git@localhost/srv/candidate.git', fresh: true },
 };
+const extra = { samehost: { repo: 'git@localhost:/srv/second.git' } };
 const proof = '/home/proof/proof-host';
 const hostfile = '/home/proof/.config/proof/host.yaml';
 const events = '/run/fixture-service.events';
@@ -68,6 +69,18 @@ test('an unreachable machine fails at connect before provisioning', async () => 
   expect(result.err).toContain('connect');
 });
 
+test.each(['https', 'ssh'])('%s credentials are rejected before SSH', async (scheme) => {
+  const offline = new Machine(mkdtempSync(join(tmpdir(), 'linux-host-')));
+  offline.settings({ bad: { repo: `${scheme}://git:url-marker@example.invalid/repo` } });
+  writeFileSync(
+    join(offline.scratch, '.ssh/config'),
+    'Host machine\n  HostName 127.0.0.1\n  Port 1\n',
+  );
+  const result = await offline.run();
+  expect(result.err).toContain('settings');
+  expect(result.out + result.err).not.toContain('url-marker');
+});
+
 test('unsupported OS and absent or mismatched login refuse before provisioning', async () => {
   const other = new Machine(mkdtempSync(join(tmpdir(), 'linux-host-')));
   try {
@@ -114,23 +127,26 @@ test('failed tools have scoped sudo, protect output and argv, and publish no wor
   machine.put('/home/proof/tools-fail', 'fail');
   machine.put('/home/proof/tools-pause', 'pause');
   const pending = machine.run();
-  await until(
-    () =>
-      machine.exec(['sh', '-c', 'test -f /home/proof/tools-started && echo ready || true']) ===
-      'ready',
-  );
-  noSudo();
-  expect(read('/home/proof/tools-uid')).toBe(asproof(['id', '-u']));
-  expect(read('/var/lib/proof-tools-root')).toBe('0');
-  for (const argv of [
-    machine.exec(['ps', '-eo', 'args=']),
-    Bun.spawnSync(['ps', '-axo', 'command=']).stdout.toString(),
-  ]) {
-    expect(argv).not.toContain(secret);
-    expect(argv).not.toContain('synthetic-login-marker');
-    expect(argv).not.toContain('BEGIN OPENSSH PRIVATE KEY');
+  try {
+    await until(
+      () =>
+        machine.exec(['sh', '-c', 'test -f /home/proof/tools-started && echo ready || true']) ===
+        'ready',
+    );
+    noSudo();
+    expect(read('/home/proof/tools-uid')).toBe(asproof(['id', '-u']));
+    expect(read('/var/lib/proof-tools-root')).toBe('0');
+    for (const argv of [
+      machine.exec(['ps', '-eo', 'args=']),
+      Bun.spawnSync(['ps', '-axo', 'command=']).stdout.toString(),
+    ]) {
+      expect(argv).not.toContain(secret);
+      expect(argv).not.toContain('synthetic-login-marker');
+      expect(argv).not.toContain('BEGIN OPENSSH PRIVATE KEY');
+    }
+  } finally {
+    machine.exec(['unlink', '/home/proof/tools-pause']);
   }
-  machine.exec(['unlink', '/home/proof/tools-pause']);
   const failed = await pending;
   expect(failed.code).not.toBe(0);
   expect(failed.out).toContain('worker ordinary tools/setup failed');
@@ -140,8 +156,25 @@ test('failed tools have scoped sudo, protect output and argv, and publish no wor
   noSudo();
 });
 
-test('retry provisions live workers; real systemd, Docker/firewall and reboot need the sprint droplet', async () => {
+test('readiness refuses foreign live workers when this machine cannot start its own', async () => {
   machine.exec(['unlink', '/home/proof/tools-fail']);
+  machine.put('/home/proof/dirty-workers', 'yes');
+  const sql = fixture.pg.connect(fixture.pg.url);
+  for (const host of ['elsewhere', 'fresh:elsewhere'])
+    await sql`INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at)
+      VALUES ('machine-one', ${host}, 'linux', 1, 0, '0.0.0', clock_timestamp())`;
+  let result: Awaited<ReturnType<typeof machine.run>>;
+  try {
+    result = await machine.run();
+  } finally {
+    machine.exec(['unlink', '/home/proof/workers/ordinary/untracked-blocker']);
+    machine.exec(['unlink', '/home/proof/dirty-workers']);
+  }
+  expect(result.code).not.toBe(0);
+  expect(result.out).toContain('readiness failed');
+});
+
+test('retry provisions live workers; real systemd, Docker/firewall and reboot need the sprint droplet', async () => {
   green(await machine.run());
   expect(asproof(['git', '-C', proof, 'rev-parse', 'HEAD'])).toBe(fixture.head);
   expect(read('/home/proof/tools-count').split('\n')).toHaveLength(2);
@@ -157,10 +190,11 @@ test('retry provisions live workers; real systemd, Docker/firewall and reboot ne
     expect(doctor).toContain('Reachability: reachable');
     expect(doctor).toMatch(/Worker: .*; live;/);
   }
+  const host = machine.exec(['hostname']);
   expect(
     await fixture.pg.connect(
       fixture.pg.url,
-    )`SELECT host FROM workers WHERE project = 'machine-one'`,
+    )`SELECT host FROM workers WHERE project = 'machine-one' AND host IN (${host}, ${`fresh:${host}`})`,
   ).toHaveLength(2);
   noSudo();
 });
@@ -186,9 +220,34 @@ test('unchanged settings preserve existing workers, keys, tools and host process
   expect(snapshot()).toEqual(before);
 });
 
+test('a second repository on the same SSH host gets its own identity and alias', async () => {
+  fixture.second();
+  configure({ ...workers, ...extra });
+  const before = snapshot();
+  const denied = await machine.run();
+  expect(denied.code).not.toBe(0);
+  const request = JSON.parse(
+    denied.out
+      .split('\n')
+      .find((line) => line.startsWith('key: '))
+      ?.slice(5) ?? '{}',
+  );
+  expect(request.publicKey).not.toBe(publicKey);
+  fixture.authorize(request.publicKey);
+  green(await machine.run());
+  expect(read(hostfile)).toStartWith(before[0] as string);
+  expect(snapshot().slice(4)).toEqual(before.slice(4));
+  expect(machine.exec(['sh', '-c', 'ls /home/proof/.ssh/proof-repositories | wc -l'])).toBe('2');
+});
+
 test('GitHub registration adds only the new repository and requests a read-only deploy key', async () => {
   fixture.github();
-  configure({ ...workers, third: { repo: 'git@github.com:fixture/second.git' } });
+  configure({
+    ...workers,
+    ...extra,
+    third: { repo: 'git@github.com:fixture/second.git' },
+    fourth: { repo: 'ssh://git@github.com/fixture/second.git', fresh: true },
+  });
   const before = snapshot();
   green(await machine.run());
   const calls = readFileSync(join(machine.scratch, 'gh-calls'), 'utf8')
@@ -196,13 +255,16 @@ test('GitHub registration adds only the new repository and requests a read-only 
     .split('\n')
     .map((line) => JSON.parse(line));
   const registration = calls.find((call) => call.input?.key);
+  expect(calls.filter((call) => call.input?.key)).toHaveLength(1);
   expect(registration.args).toContain('repos/fixture/second/keys');
   expect(registration.input.read_only).toBe(true);
   expect(registration.input.key).toStartWith('ssh-ed25519 ');
   expect(calls.flatMap((call) => call.args)).not.toContain('--allow-write');
   expect(snapshot().slice(1, 2)).toEqual(before.slice(1, 2));
+  expect(read(hostfile)).toStartWith(before[0] as string);
+  expect(snapshot().slice(4)).toEqual(before.slice(4));
   expect(read(hostfile)).toContain('third');
-  expect(machine.exec(['sh', '-c', 'ls /home/proof/.ssh/proof-repositories | wc -l'])).toBe('2');
+  expect(machine.exec(['sh', '-c', 'ls /home/proof/.ssh/proof-repositories | wc -l'])).toBe('3');
   const registrations = readFileSync(join(machine.scratch, 'gh-calls'), 'utf8');
   green(await machine.run());
   expect(readFileSync(join(machine.scratch, 'gh-calls'), 'utf8')).toBe(registrations);

@@ -28,7 +28,7 @@ export class MachineRepository {
     const address = pg.exec([], ['hostname', '-i']).toString().trim();
     this.address = address;
     const login = `postgres://machine:synthetic-login-marker@${address}:5432/postgres`;
-    machine.put('/home/proof/.config/proof/store', `${login}\n`);
+    machine.put('/home/proof/.config/proof/store', login);
     cpSync(new URL('../../src', import.meta.url), join(source.path, 'src'), { recursive: true });
     cpSync(new URL('../../package.json', import.meta.url), join(source.path, 'package.json'));
     mkdirSync(join(source.path, 'scripts'));
@@ -44,7 +44,7 @@ export class MachineRepository {
       }),
       input: 'one',
       'scripts/tools':
-        '#!/bin/sh\nset -eu\nid -u > /home/proof/tools-uid\nsudo -n sh -c "id -u > /var/lib/proof-tools-root"\necho tools >> /home/proof/tools-count\ntouch /home/proof/tools-started\nwhile [ -f /home/proof/tools-pause ]; do sleep 0.1; done\nif [ -f /home/proof/tools-fail ]; then printf "%s\\n" "$TOKEN"; exit 17; fi\n',
+        '#!/bin/sh\nset -eu\nid -u > /home/proof/tools-uid\nsudo -n sh -c "id -u > /var/lib/proof-tools-root"\necho tools >> /home/proof/tools-count\ntouch /home/proof/tools-started\nwhile [ -f /home/proof/tools-pause ]; do sleep 0.1; done\nif [ -f /home/proof/dirty-workers ]; then touch untracked-blocker; fi\nif [ -f /home/proof/tools-fail ]; then printf "%s\\n" "$TOKEN"; exit 17; fi\n',
     });
     chmodSync(join(source.path, 'scripts/tools'), 0o755);
     source.git('add', 'scripts/tools');
@@ -87,6 +87,35 @@ export class MachineRepository {
   authorize(key: string) {
     this.machine.exec(['sh', '-c', 'cat >> /home/git/.ssh/authorized_keys'], `\n${key}\n`);
   }
+  second() {
+    const { machine } = this;
+    machine.exec(['sh', '-c', 'cp -a /srv/candidate.git /srv/second.git']);
+    machine.put(
+      '/srv/second.git/proof.yaml',
+      JSON.stringify({
+        version: 1,
+        project: 'machine-two',
+        tasks: { check: { run: 'true', inputs: ['input'] } },
+      }),
+    );
+    machine.exec(['chown', '-R', 'git:git', '/srv/second.git']);
+    machine.exec([
+      'runuser',
+      '-u',
+      'git',
+      '--',
+      'git',
+      '-C',
+      '/srv/second.git',
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.invalid',
+      'commit',
+      '-qam',
+      'second project',
+    ]);
+  }
   github() {
     const { machine } = this;
     machine.exec([
@@ -122,7 +151,7 @@ export class MachineRepository {
       '/home/git/fixture/second.git/proof.yaml',
       JSON.stringify({
         version: 1,
-        project: 'machine-two',
+        project: 'machine-three',
         tasks: { check: { run: 'true', inputs: ['input'] } },
       }),
     );
