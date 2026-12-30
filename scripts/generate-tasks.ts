@@ -65,6 +65,7 @@ const represents: Record<string, string> = {
     'silent-worker offer offer-recovery work work-room work-recovery work-setup work-fresh worker-beats workers previous-release job-logs',
   offer: 'run-on-platform offer offer-recovery offer-fresh',
   host: 'previous-release',
+  'host-add': 'host-workers host-drain previous-release',
   'host-control': 'host-drain',
   imports: 'imports import-types workspaces closure-manifests',
   'job-logs': 'job-logs offer offer-recovery',
