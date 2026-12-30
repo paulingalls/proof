@@ -170,12 +170,14 @@ test('JSON emits the same decisions as plain plan with exactly the public fields
   const repo = fixture();
   const doc = JSON.parse(repo.git('show', 'HEAD:proof.yaml'));
   doc.tasks.lint.platforms = ['linux', 'darwin'];
+  doc.tasks.lint.run = "echo 'lint ok'; exit 99";
   repo.commit({ 'proof.yaml': JSON.stringify(doc) });
   const env = state();
   const unproven = JSON.parse(repo.cli(['plan', '--json'], env).out);
   expect(unproven[0].state).toBe('RUN');
   expect(unproven[0].platforms).toEqual(['linux', 'darwin']);
   expect(unproven[1]).not.toHaveProperty('platforms');
+  for (const row of unproven) expect(row.run).toBe(doc.tasks[row.task].run);
   expect(record(repo, env).code).toBe(0);
   const plain = repo.cli(['plan'], env);
   const json = repo.cli(['plan', '--json'], env);
@@ -186,10 +188,11 @@ test('JSON emits the same decisions as plain plan with exactly the public fields
   expect(rows[0].platforms).toEqual(['linux', 'darwin']);
   expect(rows.map((row: { task: string }) => row.task)).toEqual(['lint', 'docs-check']);
   for (const row of rows) {
+    expect(row.run).toBe(doc.tasks[row.task].run);
     expect(Object.keys(row).sort()).toEqual(
       row.task === 'lint'
-        ? ['key', 'platforms', 'reason', 'state', 'task']
-        : ['key', 'reason', 'state', 'task'],
+        ? ['key', 'platforms', 'reason', 'run', 'state', 'task']
+        : ['key', 'reason', 'run', 'state', 'task'],
     );
     expect(row.key).toMatch(/^[a-f0-9]{64}$/);
   }
@@ -276,6 +279,7 @@ test('empty-store JSON distinguishes input changes from unrelated dirt and tags'
   repo.write('src/a.ts', 'changed');
   expect(rows()[0]).toEqual({
     task: 'lint',
+    run: 'exit 99',
     state: 'RUN',
     reason: "undecidable: dirty input 'src/a.ts'",
   });
@@ -315,7 +319,12 @@ test('shared globs keep dirty selection and negation task-local in either order'
     expect(rows()).toEqual(
       clean.map((row: { task: string }) =>
         row.task === 'all'
-          ? { task: 'all', state: 'RUN', reason: "undecidable: dirty input 'src/gen/x.ts'" }
+          ? {
+              task: 'all',
+              run: 'true',
+              state: 'RUN',
+              reason: "undecidable: dirty input 'src/gen/x.ts'",
+            }
           : row,
       ),
     );
@@ -324,14 +333,24 @@ test('shared globs keep dirty selection and negation task-local in either order'
     expect(rows()).toEqual(
       clean.map((row: { task: string }) =>
         row.task === 'all'
-          ? { task: 'all', state: 'RUN', reason: "undecidable: dirty input 'src/gen/new.ts'" }
+          ? {
+              task: 'all',
+              run: 'true',
+              state: 'RUN',
+              reason: "undecidable: dirty input 'src/gen/new.ts'",
+            }
           : row,
       ),
     );
     rmSync(join(r.path, 'src/gen/new.ts'));
     r.write('src/a.ts', 'edited');
     expect(rows()).toEqual(
-      order.map((task) => ({ task, state: 'RUN', reason: "undecidable: dirty input 'src/a.ts'" })),
+      order.map((task) => ({
+        task,
+        run: 'true',
+        state: 'RUN',
+        reason: "undecidable: dirty input 'src/a.ts'",
+      })),
     );
     r.git('restore', 'src/a.ts');
     expect(rows()).toEqual(clean);

@@ -54,12 +54,14 @@ test('historical declarations and proofs, aggregate exit, tags and unknown refs'
   expect(JSON.parse(first.out)).toEqual([
     {
       task: 'gate',
+      run: 'touch executed; exit 99',
       key: expect.stringMatching(/^[a-f0-9]{64}$/),
       state: 'PROVEN',
       reason: expect.stringMatching(new RegExp(`^proven at ${a} on ${hostname()} .+Z$`)),
     },
     {
       task: 'extra',
+      run: 'touch executed; exit 99',
       key: expect.stringMatching(/^[a-f0-9]{64}$/),
       state: 'RUN',
       reason: 'no proof for key',
@@ -80,6 +82,7 @@ test('historical declarations and proofs, aggregate exit, tags and unknown refs'
   expect(later.code).toBe(1);
   expect(JSON.parse(later.out)[0]).toEqual({
     task: 'gate',
+    run: 'touch executed; exit 99',
     key: expect.stringMatching(/^[a-f0-9]{64}$/),
     state: 'RUN',
     reason: 'no proof for key',

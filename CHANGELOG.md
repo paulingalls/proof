@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.81.3
+
+- `plan --json` and `status --json` rows include `run`, the declared command string,
+  regardless of state. Status reads the requested ref's declarations.
+
 ## 0.81.2
 
 - No change to proof itself. In this repository, an edit to `src/plan.ts` or `src/record.ts` reruns the
