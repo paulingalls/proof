@@ -240,7 +240,7 @@ export class Machine {
       JSON.stringify({ ssh, store, workers }),
     );
   }
-  async run(args: string[] = [], verb = 'add', machine = 'test') {
+  async run(args: string[] = [], verb = 'add', machine = 'test', signal?: AbortSignal) {
     const child = Bun.spawn(
       [
         process.execPath,
@@ -253,6 +253,7 @@ export class Machine {
       {
         cwd: this.scratch,
         env: this.env,
+        signal,
         stdout: 'pipe',
         stderr: 'pipe',
       },

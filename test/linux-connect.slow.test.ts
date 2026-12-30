@@ -401,60 +401,80 @@ mac(
     const secondPost = fixture.source.cli(['post', '--tasks', 'second'], env);
     expect(secondPost.code, JSON.stringify(secondPost)).toBe(0);
     const events = machine.exec(['cat', '/run/fixture-service.events']);
+    const serviceLog = machine.exec(['cat', '/var/log/fixture-service.log']);
+    const control = new AbortController();
     let finished = false;
-    const removing = machine.run([], 'remove').then((result) => {
+    let removalLog = '';
+    const removing = machine.run([], 'remove', 'test', control.signal).then((result) => {
       finished = true;
       return result;
     });
     try {
-      await waitFor(async () =>
-        machine.exec(['cat', '/var/log/fixture-service.log']).includes('[ordinary] draining'),
-      );
-      expect(finished).toBe(false);
-      expect(
-        await fixture.pg.connect(
-          fixture.pg.url,
-        )`SELECT 1 FROM pg_roles WHERE rolname = 'proof_test'`,
-      ).toHaveLength(1);
-      expect(
-        machine.exec(['sh', '-c', 'test -f /home/proof/.config/proof/store && echo present']),
-      ).toBe('present');
-    } finally {
-      machine.put('/home/proof/job-release', 'release');
-    }
-    const removed = await removing;
-    const diagnostics = removed.code
-      ? machine.exec([
+      try {
+        await waitFor(async () =>
+          machine
+            .exec(['cat', '/var/log/fixture-service.log'])
+            .slice(serviceLog.length)
+            .includes('[ordinary] draining'),
+        );
+        removalLog = machine.exec([
           'sh',
           '-c',
-          'cat /var/log/proof-linux-host/* /var/log/fixture-service.log 2>/dev/null || true',
-        ])
-      : '';
-    expect(removed.code, JSON.stringify({ ...removed, diagnostics })).toBe(0);
-    expect(
-      machine.exec([
-        'sh',
-        '-c',
-        'test -f /home/proof/job-finished && test ! -f /home/proof/second-started && echo finished',
-      ]),
-    ).toBe('finished');
-    expect(machine.exec(['cat', '/run/fixture-service.events'])).toBe(events);
-    expect(machine.exec(['sh', '-c', 'cat /var/log/proof-linux-host/*'])).toContain(
-      'stopped until proof host --start or a host restart',
-    );
-    expect(
-      machine.exec([
-        'sh',
-        '-c',
-        'test -f /run/fixture-service.disabled && test ! -f /home/proof/.config/proof/store && echo disabled',
-      ]),
-    ).toBe('disabled');
-    const sql = fixture.pg.connect(fixture.pg.url);
-    expect((await sql`SELECT outcome FROM jobs WHERE task = 'first'`)[0]?.outcome).toBe('green');
-    expect((await sql`SELECT outcome FROM jobs WHERE task = 'second'`)[0]?.outcome).toBeNull();
-    expect(await sql`SELECT 1 FROM pg_roles WHERE rolname = 'proof_test'`).toHaveLength(0);
-    const repeated = await machine.run([], 'remove');
-    expect(repeated.code, JSON.stringify(repeated)).toBe(0);
-    expect(repeated.out).toContain('nothing to do');
+          'ls -t /var/log/proof-linux-host/run.* | head -n 1',
+        ]);
+        expect(finished).toBe(false);
+        expect(
+          await fixture.pg.connect(
+            fixture.pg.url,
+          )`SELECT 1 FROM pg_roles WHERE rolname = 'proof_test'`,
+        ).toHaveLength(1);
+        expect(
+          machine.exec(['sh', '-c', 'test -f /home/proof/.config/proof/store && echo present']),
+        ).toBe('present');
+      } finally {
+        machine.put('/home/proof/job-release', 'release');
+      }
+      await waitFor(async () => machine.exec(['cat', removalLog]).includes('drained:'));
+      const reply = machine
+        .exec(['cat', removalLog])
+        .split('\n')
+        .find((line) => line.startsWith('drained:'));
+      expect(reply).toContain('stopped until proof host --start or a host restart');
+      const removed = await removing;
+      const diagnostics = removed.code
+        ? machine.exec([
+            'sh',
+            '-c',
+            'cat /var/log/proof-linux-host/* /var/log/fixture-service.log 2>/dev/null || true',
+          ])
+        : '';
+      expect(removed.code, JSON.stringify({ ...removed, diagnostics })).toBe(0);
+      expect(
+        machine.exec([
+          'sh',
+          '-c',
+          'test -f /home/proof/job-finished && test ! -f /home/proof/second-started && echo finished',
+        ]),
+      ).toBe('finished');
+      expect(machine.exec(['cat', '/run/fixture-service.events'])).toBe(events);
+      expect(
+        machine.exec([
+          'sh',
+          '-c',
+          'test -f /run/fixture-service.disabled && test ! -f /home/proof/.config/proof/store && echo disabled',
+        ]),
+      ).toBe('disabled');
+      const sql = fixture.pg.connect(fixture.pg.url);
+      expect((await sql`SELECT outcome FROM jobs WHERE task = 'first'`)[0]?.outcome).toBe('green');
+      expect((await sql`SELECT outcome FROM jobs WHERE task = 'second'`)[0]?.outcome).toBeNull();
+      expect(await sql`SELECT 1 FROM pg_roles WHERE rolname = 'proof_test'`).toHaveLength(0);
+      const repeated = await machine.run([], 'remove');
+      expect(repeated.code, JSON.stringify(repeated)).toBe(0);
+      expect(repeated.out).toContain('nothing to do');
+    } finally {
+      machine.put('/home/proof/job-release', 'release');
+      control.abort();
+      await Promise.race([removing.catch(() => {}), Bun.sleep(1000)]);
+    }
   },
 );
