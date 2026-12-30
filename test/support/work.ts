@@ -135,12 +135,12 @@ export function loaded(host?: string, count = 16) {
        return [{ times: { user: busy, nice: 0, sys: 0, irq: 0, idle } }];
      };
      const read = () => readFileSync(${JSON.stringify(reading)}, 'utf8').split(' ').map(Number);
-     Date.now = () => now() + read()[1] * 60_000;
+     Date.now = () => (read()[3] || now()) + read()[1] * 60_000;
      mock.module('node:os', () => ({ ...real, cpus, availableParallelism: () => ${count}, hostname: () => ${JSON.stringify(host)} ?? real.hostname(), loadavg: () => { sampled(); return [read()[0] * real.availableParallelism(), 0, 0]; } }));`,
   );
   // Renamed into place: a worker reading a half-written file would see no load.
-  const set = (perCpu: number, minutes = 0, idle = 0) => {
-    writeFileSync(`${reading}.new`, `${perCpu} ${minutes} ${idle}`);
+  const set = (perCpu: number, minutes = 0, idle = 0, at = 0) => {
+    writeFileSync(`${reading}.new`, `${perCpu} ${minutes} ${idle} ${at}`);
     renameSync(`${reading}.new`, reading);
   };
   set(0);

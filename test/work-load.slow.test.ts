@@ -78,9 +78,9 @@ for (const [claimed, idle, price, fitting] of [
   });
 }
 
-test('young claims cover a four-process burst before CPU measurement catches up', async () => {
+test('young claims count only the part the CPU window has not seen', async () => {
   const host = loaded();
-  const ids = ['a', 'b', 'c', 'd'];
+  const ids = ['a', 'b', 'c', 'd', 'e'];
   const f = await setup(
     postgres,
     Object.fromEntries(ids.map((id) => [id, task(gated(host.control, id, 'all'))])),
@@ -89,12 +89,18 @@ test('young claims cover a four-process burst before CPU measurement catches up'
   for (const id of ids)
     await f.sql`INSERT INTO results (project, task, key, outcome, seconds, cpu_seconds, host, "commit", dirty, finished_at)
       VALUES ('work', ${id}, 'history', 'green', 1, 3, 'host', 'old', 0, ${new Date().toISOString()})`;
-  // 9.6 cores busy: at exactly 16 of 16, rounding refuses a run now and then.
-  host.set(0, 0, 0.4);
-  const runs = ids.map((id) => launch(f.poster, ['run', '--tasks', id], { ...f.env, ...host.env }));
+  const at = Date.now();
+  let minutes = 0;
+  const set = (step: number, idle = 0.4) => {
+    minutes = step;
+    host.set(0, minutes, idle, at);
+  };
+  set(0);
+  const env = { ...f.env, ...host.env };
+  const runs = ids.slice(0, 3).map((id) => launch(f.poster, ['run', '--tasks', id], env));
   const has = (id: string) => existsSync(join(host.control, id));
   const started = () => ids.filter(has).length;
-  const settled = async (check: () => boolean) => {
+  const settled = async (phase: string, check: () => boolean) => {
     try {
       await waitFor(async () => check());
     } catch (error) {
@@ -102,21 +108,34 @@ test('young claims cover a four-process burst before CPU measurement catches up'
       ledger.exec('PRAGMA busy_timeout = 5000');
       const rows = ledger.query('SELECT task, price, claimed_at FROM claims').all();
       throw new Error(
-        `${error}\nstarted ${started()} at ${Date.now()}; ${JSON.stringify(rows)}\n${runs.map((run) => `${run.child.exitCode} ${run.out()}${run.err()}`).join('\n')}`,
+        `${error}\n${phase}: started ${started()} at ${at + minutes * 60_000}; ${JSON.stringify(rows)}\n${runs.map((run) => `${run.child.exitCode} ${run.out()}${run.err()}`).join('\n')}`,
       );
     }
   };
-  await settled(
-    () =>
-      (started() === 2 &&
-        runs.every((run, at) => has(ids[at] as string) || run.out().includes('holding'))) ||
-      started() === 4,
+  await settled('instant burst', () =>
+    runs.every((run, i) => has(ids[i] as string) || run.out().includes('holding')),
   );
   expect(started()).toBe(2);
-  expect(runs.filter((run) => run.out().includes('; young claims ')).length).toBe(2);
-  host.set(0, 11, 0.4);
-  await settled(() => started() === 4);
+  expect(runs.find((run) => run.out().includes('holding'))?.out()).toContain('young claims 6.0');
+  set(0.1);
+  await settled('six seconds: unseen portion admits third', () => started() === 3);
+  const d = launch(f.poster, ['run', '--tasks', 'd'], env);
+  runs.push(d);
+  await settled('six seconds: fourth held', () => has('d') || d.out().includes('holding'));
+  expect(has('d')).toBe(false);
+  expect(d.out()).toContain('young claims 5.4');
+  set(11);
+  await settled('expired: fourth admitted', () => has('d'));
+  set(11, 0.0625);
+  const e = launch(f.poster, ['run', '--tasks', 'e'], env);
+  runs.push(e);
+  await settled('expired: busy host holds fifth', () => has('e') || e.out().includes('holding'));
+  expect(has('e')).toBe(false);
+  expect(e.out()).toContain('claimed 12.0 of 16 cores; measured busy 15.0 on 16 CPUs');
+  expect(e.out()).not.toContain('young claims');
   writeFileSync(join(host.control, 'release-all'), '');
+  set(11, 1);
+  await settled('released: fifth admitted', () => has('e'));
   for (const run of runs) expect((await run.done).code).toBe(0);
 });
 
