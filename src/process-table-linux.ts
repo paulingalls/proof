@@ -86,7 +86,7 @@ function proportionalBytes(pid: number) {
     const pss = Number(rollup.match(/^Pss:\s+(\d+) kB$/m)?.[1]);
     const swap = Number(rollup.match(/^SwapPss:\s+(\d+) kB$/m)?.[1]);
     const bytes = (pss + swap) * 1024;
-    if ([pss, swap, bytes].every(Number.isSafeInteger)) return bytes;
+    if (Number.isSafeInteger(bytes)) return bytes;
   } catch {
     // Resident accounting is a conservative fallback when rollup is unavailable.
   }

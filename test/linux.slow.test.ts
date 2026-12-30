@@ -53,6 +53,33 @@ test('unreadable own environment aborts after task without green', async () => {
   expect(f.rows('proofs')).toHaveLength(0);
 });
 
+const fake = {
+  rollupDenied: 2147483637,
+  rollupMissing: 2147483638,
+  rollupMalformed: 2147483639,
+  rollupReadable: 2147483640,
+  vanishedMember: 2147483641,
+  zombieMember: 2147483642,
+  unrelated: 2147483643,
+  exiting: 2147483644,
+  exitingZombie: 2147483645,
+  protectedZombie: 2147483646,
+  vanished: 2147483647,
+};
+// Unreadable rollups count VmRSS + VmSwap; the readable one counts Pss + SwapPss.
+const residentKb = {
+  [fake.rollupDenied]: [131072, 32768],
+  [fake.rollupMissing]: [262144, 65536],
+  [fake.rollupMalformed]: [524288, 131072],
+  [fake.rollupReadable]: [4194304, 262144],
+};
+const expectedMb = {
+  rollupDenied: 160,
+  rollupMissing: 320,
+  rollupMalformed: 640,
+  rollupReadable: 1280,
+};
+
 test('proc exit races, protected environments and command delimiters allow execution', async () => {
   const f = fixture({ a: task(`echo $$ > scratch/leader; ${wait('sampled')}`) });
   const root = JSON.stringify(`${f.repo.path}/scratch/`);
@@ -61,41 +88,41 @@ test('proc exit races, protected environments and command delimiters allow execu
     `
     import { mock } from 'bun:test';
     const real = { ...(await import('node:fs')) };
-    const root = ${root};
+    const root = ${root}, fake = ${JSON.stringify(fake)}, residentKb = ${JSON.stringify(residentKb)};
     real.writeFileSync(root + 'own', String(process.pid));
     const gone = () => { throw Object.assign(new Error('exited'), { code: 'ENOENT' }); };
     mock.module('node:fs', () => ({ ...real,
       readdirSync(path, ...args) {
         const entries = real.readdirSync(path, ...args);
-        return path === '/proc' ? [...entries, ...Array.from({length: 11}, (_, i) => String(2147483637 + i))] : entries;
+        return path === '/proc' ? [...entries, ...Object.values(fake).map(String)] : entries;
       },
       readFileSync(path, ...args) {
         const match = /^\\/proc\\/(\\d+)\\/(.*)$/.exec(path);
         const pid = Number(match?.[1]), file = match?.[2];
         if (file === 'smaps_rollup') real.appendFileSync(root + 'reads', pid + '\\n');
-        if (pid >= 2147483637) {
+        if (Object.values(fake).includes(pid)) {
           if (file === 'environ') {
-            if (pid === 2147483646) throw Object.assign(new Error('protected'), { code: 'EACCES' });
+            if (pid === fake.protectedZombie) throw Object.assign(new Error('protected'), { code: 'EACCES' });
             return gone();
           }
-          if (!real.existsSync(root + 'leader') || pid === 2147483647) return gone();
+          if (!real.existsSync(root + 'leader') || pid === fake.vanished) return gone();
           const leader = Number(real.readFileSync(root + 'leader', 'utf8'));
           if (file === 'stat') return pid + ' (a command ) with ( spaces) ' +
-            (pid === 2147483642 || pid === 2147483645 || pid === 2147483646 ? 'Z' : 'S') +
-            ' ' + (pid === 2147483643 ? 0 : leader) + ' ' +
-            (pid === 2147483644 || pid === 2147483645 ? -1 : pid === 2147483643 ? 1 : leader);
-          if (pid === 2147483641) return gone();
-          if (pid >= 2147483642) throw new Error('unselected process reached memory accounting: ' + path);
-          const n = pid - 2147483637;
+            ([fake.zombieMember, fake.exitingZombie, fake.protectedZombie].includes(pid) ? 'Z' : 'S') +
+            ' ' + (pid === fake.unrelated ? 0 : leader) + ' ' +
+            ([fake.exiting, fake.exitingZombie].includes(pid) ? -1 : pid === fake.unrelated ? 1 : leader);
+          if (pid === fake.vanishedMember) return gone();
+          if (!residentKb[pid]) throw new Error('unselected process reached memory accounting: ' + path);
           if (file === 'smaps_rollup') {
-            if (n < 2) throw Object.assign(new Error('rollup unavailable'), {code: n ? 'ENOENT' : 'EACCES'});
-            if (n === 2) return 'Pss: invalid kB\\nSwapPss: 0 kB\\n';
+            if (pid === fake.rollupDenied) throw Object.assign(new Error('rollup denied'), { code: 'EACCES' });
+            if (pid === fake.rollupMissing) return gone();
+            if (pid === fake.rollupMalformed) return 'Pss: invalid kB\\nSwapPss: 0 kB\\n';
             real.writeFileSync(root + 'sampled', 'yes');
             return 'Pss: 1048576 kB\\nSwapPss: 262144 kB\\n';
           }
           if (file === 'status') {
-            if (n === 3) real.writeFileSync(root + 'sampled', 'yes');
-            return 'VmRSS: ' + (n === 3 ? 4194304 : 131072 * 2 ** n) + ' kB\\nVmSwap: ' + (32768 * 2 ** n) + ' kB\\n';
+            if (pid === fake.rollupReadable) real.writeFileSync(root + 'sampled', 'yes');
+            return 'VmRSS: ' + residentKb[pid][0] + ' kB\\nVmSwap: ' + residentKb[pid][1] + ' kB\\n';
           }
         }
         const value = real.readFileSync(path, ...args);
@@ -113,20 +140,20 @@ test('proc exit races, protected environments and command delimiters allow execu
     const results = f.rows() as unknown as { outcome: string; peak_gb: number }[];
     expect(results).toMatchObject([{ outcome: 'green' }]);
     const peak = Number(results[0]?.peak_gb) * 1024;
-    expect(peak, JSON.stringify({ results, out, err })).toBeGreaterThanOrEqual(2400);
-    expect(peak, JSON.stringify({ results, out, err })).toBeLessThan(2480);
+    const detail = JSON.stringify({ expectedMb, peak, results, out, err });
+    expect(peak, detail).toBeGreaterThanOrEqual(2400);
+    expect(peak, detail).toBeLessThan(2480);
     const reads = f.has('reads') ? f.read('reads').trim().split('\n').map(Number) : [];
-    for (const pid of [2147483637, 2147483638, 2147483639, 2147483640, 2147483641])
-      expect(reads).toContain(pid);
-    for (const pid of [
-      2147483642,
-      2147483643,
-      2147483644,
-      2147483645,
-      2147483646,
-      Number(f.read('own')),
-    ])
-      expect(reads).not.toContain(pid);
+    const read = Object.entries({ ...fake, own: Number(f.read('own')) })
+      .filter(([, pid]) => reads.includes(pid))
+      .map(([role]) => role);
+    expect(read).toEqual([
+      'rollupDenied',
+      'rollupMissing',
+      'rollupMalformed',
+      'rollupReadable',
+      'vanishedMember',
+    ]);
   } finally {
     f.mark('sampled');
     await stop(child);
