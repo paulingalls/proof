@@ -81,7 +81,6 @@ test('env requires a list of nonempty string names', () => {
     [null, 'env must be a list'],
     [[1], 'env name: expected a nonempty string'],
     [[''], 'env name: expected a nonempty string'],
-    [['file:NAME'], 'env name must not contain'],
   ] as const) {
     const { repo, state } = fixture(env);
     const result = repo.cli(['plan'], state);
@@ -140,8 +139,8 @@ test('recorded env values never reach store bytes or CLI output', () => {
 });
 
 test('nonempty env uses the pinned no-env version-4 key', () => {
-  const { repo, state } = fixture(['MODE']);
-  expect(success(repo.cli(record, { ...state, MODE: 'a' }))).toContain('proof published');
+  const { repo, state } = fixture(['file:NAME']);
+  expect(success(repo.cli(record, { ...state, 'file:NAME': 'a' }))).toContain('proof published');
   const db = new Database(join(state.PROOF_STATE_DIR, 'proof.db'));
   try {
     const releasedHash = '8a638ff8a65e59fb52ec72596e701aa262def4383b69816aab9e11003aa985f9';

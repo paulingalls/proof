@@ -3,7 +3,7 @@ import { declarations, selectTasks } from './declarations';
 import { dirtyPaths, RefTree, remoteContains, resolveRef } from './git';
 import { logPublicKey, readAndDecryptJobTail } from './job-logs';
 import { jobNeeds } from './job-needs';
-import { type Job, type JobKind, Jobs, targetedFrom, type Worker } from './jobs';
+import { type Job, type JobKind, Jobs, type Worker } from './jobs';
 import { decide, linkInspector } from './plan';
 import { takePriority, takeTarget, validateRerunReason, validateTarget } from './run-options';
 import { shareGenerated } from './shared-generation';
@@ -12,28 +12,14 @@ import { Store } from './store';
 export const postUsage =
   'usage: proof post [--set <name> | --tasks <id> ...] [--wait] [--priority normal|background] [--fresh | --on <platform>] [--rerun-red <reason>]';
 
-export function matchingWorkers(
-  workers: Worker[],
-  kind: JobKind,
-  platforms: string[],
-  target?: string,
-) {
+export function matchingWorkers(workers: Worker[], kind: JobKind, platforms: string[]) {
   return workers.filter(
-    (worker) =>
-      worker.live &&
-      worker.kind === kind &&
-      platforms.includes(worker.platform) &&
-      (!target || Bun.semver.satisfies(worker.proof_version, `>=${targetedFrom}`)),
+    (worker) => worker.live && worker.kind === kind && platforms.includes(worker.platform),
   );
 }
 
-function noLiveWorker(workers: Worker[], kind: JobKind, platforms: string[], target?: string) {
-  const older = target ? matchingWorkers(workers, kind, platforms) : [];
-  return `no live ${kind === 'fresh' ? 'fresh ' : ''}worker takes [${platforms.join(', ')}]${
-    older.length
-      ? `: workers older than proof ${targetedFrom} cannot see a job sent to one platform: ${older.map((worker) => `${worker.host} (${worker.proof_version})`).join(', ')}`
-      : ''
-  }`;
+function noLiveWorker(kind: JobKind, platforms: string[]) {
+  return `no live ${kind === 'fresh' ? 'fresh ' : ''}worker takes [${platforms.join(', ')}]`;
 }
 
 export async function post(input: string[]) {
@@ -178,11 +164,9 @@ export async function post(input: string[]) {
       postedPlatforms.add(job.platforms);
       console.log(`${created ? 'posted' : 'already posted'} job ${job.id}: ${task} key ${job.key}`);
     }
-    if (ids.length) await warnMissingWorkers(jobs, document.project, kind, postedPlatforms, target);
+    if (ids.length) await warnMissingWorkers(jobs, document.project, kind, postedPlatforms);
     const status =
-      wait && ids.length
-        ? await waitForJobs(jobs, ids, document.project, kind, firstReport, target)
-        : 0;
+      wait && ids.length ? await waitForJobs(jobs, ids, document.project, kind, firstReport) : 0;
     return status || (failed ? 1 : 0);
   } finally {
     await store.close();
@@ -195,7 +179,6 @@ async function waitForJobs(
   project: string,
   kind: JobKind,
   firstReport: number,
-  target?: string,
 ) {
   const reported = new Set<string>();
   let failed = false;
@@ -231,14 +214,12 @@ async function waitForJobs(
         const workers = await jobs.workers(project);
         const summaries = [...groups].map(([stored, group]) => {
           const platforms: string[] = JSON.parse(stored);
-          const matching = matchingWorkers(workers, kind, platforms, target);
+          const matching = matchingWorkers(workers, kind, platforms);
           const list = platforms.join(', ');
           const reasons = matching
             .filter((worker) => worker.no_room !== null)
             .map((worker) => `${worker.host} (${worker.no_room})`);
-          const why = matching.length
-            ? reasons.join(', ')
-            : noLiveWorker(workers, kind, platforms, target);
+          const why = matching.length ? reasons.join(', ') : noLiveWorker(kind, platforms);
           return `${group.length} [${list}]${why ? `: ${why}` : ''}`;
         });
         console.log(`waiting: unclaimed ${summaries.join('; ') || '0'}`);
@@ -292,12 +273,11 @@ export async function warnMissingWorkers(
   project: string,
   kind: JobKind,
   groups: Iterable<string>,
-  target?: string,
 ) {
   const workers = await jobs.workers(project);
   for (const group of new Set(groups)) {
     const platforms: string[] = JSON.parse(group);
-    if (!matchingWorkers(workers, kind, platforms, target).length)
-      console.log(noLiveWorker(workers, kind, platforms, target));
+    if (!matchingWorkers(workers, kind, platforms).length)
+      console.log(noLiveWorker(kind, platforms));
   }
 }

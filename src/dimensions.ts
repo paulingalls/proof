@@ -24,13 +24,11 @@ export function dimension(name: string, command: string) {
     const value = result.stdout.toString().trim();
     resolved = result.exitedDueToTimeout
       ? { failure: `command timed out after ${timeout / 1000}s` }
-      : result.signalCode
-        ? { failure: `command killed by ${result.signalCode}` }
-        : !result.success
-          ? { failure: `command exited ${result.exitCode}` }
-          : !value
-            ? { failure: 'empty output' }
-            : { value };
+      : !result.success
+        ? { failure: `command exited ${result.exitCode ?? result.signalCode}` }
+        : !value
+          ? { failure: 'empty output' }
+          : { value };
     values.set(command, resolved);
   }
   return resolved.failure === undefined

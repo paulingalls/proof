@@ -7,6 +7,7 @@ import { flags } from './flags';
 import { flakes } from './flakes';
 import {
   checkUsage,
+  commands as commandDescriptions,
   commandHelp,
   doctorUsage,
   generalHelp,
@@ -28,22 +29,7 @@ import { work } from './work';
 
 const [command, ...args] = Bun.argv.slice(2);
 
-const commands = [
-  'check',
-  'plan',
-  'post',
-  'work',
-  'host',
-  'record',
-  'lint',
-  'run',
-  'doctor',
-  'status',
-  'why',
-  'stats',
-  'flakes',
-  'help',
-];
+const commands = Object.keys(commandDescriptions);
 const helpFlag = (value: string | undefined) => value === '--help' || value === '-h';
 const unknown = (name: string) => `unknown command '${name}'\ncommands: ${commands.join(', ')}`;
 
@@ -68,9 +54,11 @@ if (command === '--version') {
     } else {
       // git reports root-relative paths, and the working-tree reads resolve against cwd.
       if (command === 'check' && args[0]) args[0] = resolve(args[0]);
-      const top = Bun.spawnSync(['git', 'rev-parse', '--show-toplevel']);
+      const top = Bun.spawnSync(['git', 'rev-parse', '--show-toplevel', '--show-object-format']);
       if (top.exitCode !== 0) throw new Error(top.stderr.toString().trim());
-      process.chdir(top.stdout.toString().trim());
+      const [root, format] = top.stdout.toString().trim().split('\n');
+      if (format !== 'sha1') throw new Error(`unsupported object format '${format}'`);
+      process.chdir(root as string);
       if (command === 'work') {
         process.exitCode = await work(args);
       } else if (command === 'post') {

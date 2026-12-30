@@ -219,7 +219,8 @@ exempt:
   (`{generated: 'tasks.yaml'}`), a JSON projection
   (`{path, json: [members]}`: only those members are keyed, so editing `scripts` in
   `package.json` above changes nothing), or `{imports-of: entry}`: the TypeScript import
-  closure from that entry, omitting whole-statement `import type` and `export type` forms by default.
+  closure from that entry, omitting whole-statement `import type` and `export type` forms by default,
+  except `import type X = require()` assignments, which are followed conservatively.
   Inline-only forms such as `import { type T }` and `export { type T }` keep their
   target because some runtimes still load the module.
   Type-checking tasks must opt in with `{imports-of: test/math.test.ts, types: true}`
@@ -475,6 +476,7 @@ exempt:
   `{dotenv: path, exclude: [names]}` is refused as an unknown field. Use `links: [stack.conf]`
   when a task needs an ignored file.
   `env` is only a pass-through allowlist; caller values, including absence, never enter keys.
+  Env and dimension names may contain colons, such as `file:NAME` and `tool:version`.
   To read and key a tracked file's bytes, list its ordinary path as an input. Links cannot
   reach tracked files. Nonignored untracked files prevent publication only for tasks selecting them.
   An untracked dirty path at or below a task's declared link is not an input of that task.
@@ -512,7 +514,7 @@ exempt:
   undeclared names fail declaration validation, even in unselected tasks.
 
   Nonzero exits, signals, timeouts or empty trimmed output make the task undecidable, naming
-  the dimension with `command exited <code>`, `command killed by <signal>`,
+  the dimension with `command exited <code or signal>`,
   `command timed out after 60s` or `empty output`; it runs and publishes nothing.
   Each distinct command has a 60-second deadline; a timeout kills its whole process group.
   A dimension declares a non-secret fact:
@@ -859,8 +861,6 @@ proof post --rerun-red "retry after service recovery" --tasks a
 Posting warns once per exact platform list when no live worker of this project supports any
 of its platforms, for example `no live worker takes [linux]`. Jobs remain posted and the
 warning does not change the exit code. Busy matching workers still count as available support.
-For `--on <platform>`, workers running proof older than 0.76.0 do not count, because they never
-see such a job; when only those are live the line names them and their versions.
 While waiting, each minute line repeats missing support and names live matching workers held
 by measured CPU use, with each worker's own reason in parentheses. For example:
 

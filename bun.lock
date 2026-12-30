@@ -8,7 +8,6 @@
         "@biomejs/biome": "2.4.15",
         "@types/bun": "1.5.0",
         "lefthook": "2.2.2",
-        "proof-0.79": "git+https://github.com/paulingalls/proof.git#v0.79.0",
         "proof-0.79.19": "git+https://github.com/paulingalls/proof.git#v0.79.19",
         "proof-previous": "git+https://github.com/paulingalls/proof.git#v0.60.2",
         "typescript": "^5.7.0",
@@ -63,8 +62,6 @@
     "lefthook-windows-arm64": ["lefthook-windows-arm64@2.2.2", "", { "os": "win32", "cpu": "arm64" }, "sha512-4P1EaQb5xG1zhYD1RLJ6TEGdFkmHkB+Slqx6yRDPKuBDNxMiD0+kTAAdUY2E8xPuRR35xHpVPR+b3/HtzPrjQQ=="],
 
     "lefthook-windows-x64": ["lefthook-windows-x64@2.2.2", "", { "os": "win32", "cpu": "x64" }, "sha512-9Ck4zancQilBfXT3ZeRipm7Lcq4RQfxyMpy8SAVINw0t/BrbjsT25V46ZuziERcwdajnE4myfMzC33GoCBwr7g=="],
-
-    "proof-0.79": ["@pi-innovations/proof@github:paulingalls/proof#669672b", { "hasInstallScript": true, "bin": { "proof": "src/cli.ts" } }, "paulingalls-proof-669672b", "sha512-mlcUOgeGyBsL/+enAEc90nNtrFda4aabqQtFFG2aNDssiAZBWL9u1JJU4hV5+oUORRv76EhrBGYQQv07aF2woA=="],
 
     "proof-0.79.19": ["@pi-innovations/proof@github:paulingalls/proof#d95b887", { "hasInstallScript": true, "bin": { "proof": "src/cli.ts" } }, "paulingalls-proof-d95b887", "sha512-aJfJtJ5JXjVEkFpAFGchu+es84aiG6f3tijIyNy4Fbr1Co8nfZlg7vXsJ2EY5vZaMZCFJlgzLk6kcalQd9KYwg=="],
 

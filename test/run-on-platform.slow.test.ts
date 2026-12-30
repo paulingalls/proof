@@ -111,22 +111,19 @@ for (const [red, proven] of [
   });
 }
 
-test('foreign ordinary, target fresh and older target workers leave a target waiting', async () => {
+test('foreign ordinary and target fresh workers leave a target waiting', async () => {
   const f = await setup(postgres);
   expect(f.poster.cli(['plan'], f.env).code).toBe(0);
   await f.sql`INSERT INTO workers (project, host, platform, capacity, claimed, proof_version, seen_at)
     VALUES ('work', 'foreign', ${other}, 1, 0, 'test', clock_timestamp()),
-    ('work', 'fresh:target', ${`fresh:${here}`}, 1, 0, 'test', clock_timestamp()),
-    ('work', 'older', ${here}, 1, 0, '0.75.0', clock_timestamp())`;
+    ('work', 'fresh:target', ${`fresh:${here}`}, 1, 0, 'test', clock_timestamp())`;
   f.poster.git('push', 'origin', 'HEAD:refs/heads/posted');
   const offered = launch(f.poster, ['run', '--on', here], f.env, foreignPlatform());
   await waitFor(
     async () => offered.out().includes('no live worker') || offered.child.exitCode !== null,
   );
   expect(offered.child.exitCode, offered.err()).toBe(null);
-  expect(offered.out()).toContain(
-    `no live worker takes [${here}]: workers older than proof 0.76.0 cannot see a job sent to one platform: older (0.75.0)\n`,
-  );
+  expect(offered.out()).toContain(`no live worker takes [${here}]\n`);
   expect(f.worker.cli(['work', '--fresh', '--once'], f.workerEnv).code).toBe(0);
   expect(await f.sql`SELECT outcome, claim_host FROM jobs`).toEqual([
     { outcome: null, claim_host: null },

@@ -35,8 +35,6 @@ export async function work(args: string[]) {
   const kind = fresh ? 'fresh' : 'ordinary';
   const hostPid = process.env.PROOF_HOST_PID;
   delete process.env.PROOF_HOST_PID;
-  if (hostPid !== undefined && !/^[1-9][0-9]*$/.test(hostPid))
-    throw new Error('invalid PROOF_HOST_PID');
   const install = join(process.cwd(), 'node_modules', pkg.name);
   const runningRoot = realpathSync(new URL('..', import.meta.url));
   let checkoutInstalled = false;
@@ -57,7 +55,6 @@ export async function work(args: string[]) {
   const { project } = workerRoot(new RefTree(resolveRef('HEAD')));
   let store = await Store.open(project, true, 'work');
   const { url } = storeConfig(project);
-  if (!url) throw new Error('work requires a shared store');
   let jobs = new Jobs(store.shared);
   await jobs.addLogReader(hostname(), logPublicKey());
   let declined: string[] = [];
@@ -126,7 +123,7 @@ export async function work(args: string[]) {
       kind,
     );
     heartbeat = startHeartbeat(
-      { url, project, capacity, kind, every: renewalMilliseconds },
+      { url: url as string, project, capacity, kind, every: renewalMilliseconds },
       claims.fail,
     );
     claims.startRenewal();

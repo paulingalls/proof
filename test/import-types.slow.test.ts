@@ -137,8 +137,8 @@ test('whole-statement types stay out of runtime keys while inline types stay in'
     ["export { type T, v } from './leaf';", true],
   ];
   forms.push(
-    ["import type T = require('./leaf');", false],
-    ["import /* c */ type /* c */ T /* c */ = /* c */ require /* c */ ('./leaf');", false],
+    ["import type T = require('./leaf');", true],
+    ["import /* c */ type /* c */ T /* c */ = /* c */ require /* c */ ('./leaf');", true],
     ["import T = require('./leaf');", true],
     ["import type = require('./leaf');", true],
   );

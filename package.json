@@ -1,6 +1,6 @@
 {
   "name": "@pi-innovations/proof",
-  "version": "0.80.4",
+  "version": "0.80.5",
   "description": "Run only the tests a change can affect, and share proof across clones and machines.",
   "license": "MIT",
   "type": "module",
@@ -28,7 +28,6 @@
     "lefthook": "2.2.2",
     "typescript": "^5.7.0",
     "proof-0.79.19": "git+https://github.com/paulingalls/proof.git#v0.79.19",
-    "proof-0.79": "git+https://github.com/paulingalls/proof.git#v0.79.0",
     "proof-previous": "git+https://github.com/paulingalls/proof.git#v0.60.2"
   }
 }

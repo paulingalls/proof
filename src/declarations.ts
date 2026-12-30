@@ -284,8 +284,6 @@ export function declarations(tree: RefTree, working = false) {
         if (!Array.isArray(task.env)) throw new Error(`${label}: env must be a list`);
         env = [...new Set(task.env.map((name) => text(name, `${label} env name`)))].sort();
       }
-      if (env?.some((name) => name.includes(':')))
-        throw new Error(`${label}: env name must not contain ':'`);
       for (const name of [
         'PROOF_LANE_SLOT',
         'PROOF_RUN_PID',
@@ -327,7 +325,6 @@ export function declarations(tree: RefTree, working = false) {
     mapping('dimensions' in root ? root.dimensions : {}, 'proof.yaml dimensions'),
   )) {
     const label = `proof.yaml dimension '${text(name, 'dimension name')}'`;
-    if (name.includes(':')) throw new Error(`${label}: name must not contain ':'`);
     dimensions.set(name, text(command, label));
   }
   const lanes = new Map<string, number>();
@@ -436,7 +433,6 @@ export function declarations(tree: RefTree, working = false) {
       const matches = new Map<string, string>();
       for (const input of task.inputs) {
         if (typeof input === 'string' || !('generated' in input)) continue;
-        if (!generator) throw new Error(`task '${id}': generated input requires root generate`);
         const glob = new Bun.Glob(input.generated);
         const files = generated.filter(([path]) => glob.match(path));
         if (!files.length)

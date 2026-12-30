@@ -89,7 +89,6 @@ export async function prepareOffer(
         view.project,
         kind,
         posted.map(({ job }) => job.platforms),
-        target,
       );
   } catch (error) {
     if (!(error instanceof UnreachableStore) || target) throw error;
