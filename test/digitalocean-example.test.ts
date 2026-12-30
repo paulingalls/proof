@@ -84,7 +84,12 @@ const command = process.argv[1].split('/').at(-1);
 appendFileSync(root+'/events.jsonl', JSON.stringify({command,args,pin:existsSync(root+'/state/proof/machines/test/known_hosts'),settings:readFileSync(root+'/config/proof/machines/test.yaml','utf8')})+'\\n');
 const save = () => writeFileSync(root+'/cloud.json',JSON.stringify(state));
 if(command==='linux-host.ts') process.exit(state.fail==='add' ? 7 : 0);
-if(command==='ssh-keyscan') { state.scans++; save(); if(state.scans===1) { console.error('not ready'); process.exit(1); } console.log('192.0.2.42 ssh-ed25519 fake'); process.exit(0); }
+if(command==='ssh-keyscan') {
+  state.scans++; save();
+  if(state.scans===1) { console.error('not ready'); process.exit(1); }
+  if(state.scans===3) process.exit(0);
+  console.log('192.0.2.42 ssh-ed25519 fake'); process.exit(state.scans===2 ? 1 : 0);
+}
 const op = args.slice(0,3).join(' ');
 if(op==='compute size list') console.log(JSON.stringify(state.sizes));
 else if(op==='compute droplet list') console.log(JSON.stringify(state.droplets));
@@ -191,7 +196,7 @@ for (const terminal of [true, false])
       'json',
     ]);
     expect(f.state().firewalls).toHaveLength(1);
-    expect(events.filter((e) => e.command === 'ssh-keyscan')).toHaveLength(2);
+    expect(events.filter((e) => e.command === 'ssh-keyscan')).toHaveLength(4);
     expect(events.at(-1)).toMatchObject({
       command: 'linux-host.ts',
       args: ['add', 'test'],
