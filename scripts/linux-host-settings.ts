@@ -122,7 +122,8 @@ async function command() {
       for (const entry of config.workers) {
         const result = Bun.spawnSync(
           [
-            'runuser',
+            // Its folder is seldom in a worker's PATH, which this runs with.
+            '/usr/sbin/runuser',
             '-u',
             'proof',
             '--',
@@ -185,8 +186,8 @@ async function command() {
 if (import.meta.main) {
   try {
     await command();
-  } catch {
-    console.error('machine settings command failed');
+  } catch (error) {
+    console.error(`machine settings command failed: ${(error as Error).message}`);
     process.exitCode = 1;
   }
 }

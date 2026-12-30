@@ -183,6 +183,18 @@ unchanged. A conflicting `fresh` or `env` is refused by `host add`. So is a chan
 `repo`. A change to `tools` or `branch` for a matching entry is not applied. Removing a worker from settings does not remove
 its existing host entry. Repairing a missing existing clone is also outside this command.
 
+When a project's tools script changes, run it again on the machine as root. Repeat the worker's
+own `fresh` and `env`, or `host add` refuses:
+
+```sh
+clone=/home/proof/workers/ordinary
+cd /home/proof
+runuser -u proof -g proof -G docker -G proof-tools -- env HOME=/home/proof \
+  bun --no-env-file /home/proof/proof-host/src/cli.ts host add ordinary \
+  "$(runuser -u proof -- git -C $clone config remote.origin.url)" $clone \
+  --tools scripts/worker-tools --env LANG=C.UTF-8
+```
+
 While creating a login, the invoking machine keeps a recoverable URL in
 `$XDG_STATE_HOME/proof/machines/<name>/login` (the same fallback as the pin), mode 0600 in a
 0700 directory. An interruption after role creation reuses that credential on retry; it never

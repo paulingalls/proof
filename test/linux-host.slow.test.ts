@@ -19,7 +19,7 @@ const workers = {
   ordinary: {
     repo: 'git@localhost:/srv/candidate.git',
     tools: 'scripts/tools',
-    env: { TOKEN: secret },
+    env: { TOKEN: secret, PATH: '/usr/local/bin:/usr/bin:/bin' },
   },
   fresh: { repo: 'ssh://git@localhost/srv/candidate.git', fresh: true },
 };
