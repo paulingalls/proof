@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Machine } from './support/machine';
@@ -84,6 +91,43 @@ test.each(['https', 'ssh'])('%s credentials are rejected before SSH', async (sch
   const result = await offline.run();
   expect(result.err).toContain("worker 'bad': credential-bearing repository refused");
   expect(result.out + result.err).not.toContain('url-marker');
+});
+
+test('remote key requests cannot spend GitHub authority outside configured registrations', async () => {
+  const remote = new Machine(mkdtempSync(join(tmpdir(), 'linux-host-')));
+  remote.settings(
+    { allowed: { repo: 'git@github.com:fixture/second.git' } },
+    'store.invalid:5432',
+    'authcheck',
+  );
+  writeFileSync(join(remote.scratch, 'config/proof/store-owner'), fixture.pg.url);
+  mkdirSync(join(remote.scratch, 'bin'));
+  remote.env.PATH = `${remote.scratch}/bin:${process.env.PATH}`;
+  const key = machine.exec(['cat', '/etc/ssh/ssh_host_ed25519_key.pub']);
+  for (const request of [
+    { host: 'github.com', path: 'fixture/unconfigured', publicKey: key },
+    { host: 'github.com', path: 'fixture/second.git' },
+    { host: 'github.com', path: 'fixture/second.git', publicKey: '' },
+    { host: 'github.com', path: 'fixture/second.git', publicKey: 'invalid' },
+  ]) {
+    writeFileSync(
+      join(remote.scratch, 'bin/ssh'),
+      `#!${process.execPath}
+const command = process.argv.at(-1);
+if (command.includes('/etc/os-release')) { console.log('absent'); process.exit(0); }
+console.log('key: ' + ${JSON.stringify(JSON.stringify(request))}); process.exit(75);
+`,
+    );
+    writeFileSync(
+      join(remote.scratch, 'bin/gh'),
+      `#!/bin/sh\necho called >> '${remote.scratch}/github-called'\necho '[]'\n`,
+    );
+    for (const tool of ['ssh', 'gh']) chmodSync(join(remote.scratch, 'bin', tool), 0o755);
+    const refused = await remote.run([], 'add', 'authcheck');
+    expect(refused.code, JSON.stringify(refused)).not.toBe(0);
+    expect(refused.err).toContain('repository access: invalid registration request');
+    expect(existsSync(join(remote.scratch, 'github-called'))).toBe(false);
+  }
 });
 
 test('unsupported OS and mismatched login refuse before provisioning', async () => {

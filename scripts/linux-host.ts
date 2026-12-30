@@ -8,6 +8,11 @@ import { eligible, Tunnel } from './linux-host-tunnel';
 
 const usage =
   'usage: scripts/linux-host.ts add <name> [--proof-ref <ref>] | remove <name> [--gone]';
+const githubPath = (path: string) =>
+  path
+    .replace(/^\//, '')
+    .replace(/\.git$/, '')
+    .toLowerCase();
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 async function main() {
   const [verb, machine, ...options] = process.argv.slice(2);
@@ -100,7 +105,7 @@ async function main() {
     const payload = readFileSync(new URL('./linux-host-setup.sh', import.meta.url), 'utf8');
     async function github(path: string, publicKey?: string) {
       const title = `proof ${machine}`;
-      const repository = path.replace(/^\//, '').replace(/\.git$/, '');
+      const repository = githubPath(path);
       if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repository))
         throw new Error('github: invalid repository');
       const endpoint = `repos/${repository}/keys`;
@@ -231,7 +236,22 @@ user=\${login#*://}; user=\${user%%:*}
           throw new Error(
             'repository access: register the printed public key for that repository, then run again',
           );
-        await github(request.path, request.publicKey);
+        const repository = config.workers.find(
+          (worker) =>
+            worker.repo.host === 'github.com' &&
+            typeof request.path === 'string' &&
+            githubPath(worker.repo.path ?? '') === githubPath(request.path),
+        )?.repo;
+        if (
+          !repository ||
+          typeof request.publicKey !== 'string' ||
+          !request.publicKey.trim() ||
+          Bun.spawnSync(['ssh-keygen', '-l', '-f', '-'], {
+            stdin: Buffer.from(request.publicKey),
+          }).exitCode !== 0
+        )
+          throw new Error('repository access: invalid registration request');
+        await github(repository.path ?? '', request.publicKey);
         continue;
       }
       if (result.code !== 0) throw new Error('setup: remote step failed');
