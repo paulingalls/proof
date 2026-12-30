@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { repo, start, until, worker } from './support/host';
 
@@ -32,8 +32,8 @@ if (require('node:fs').existsSync('fail-setup')) process.exit(23);
 if (require('node:fs').existsSync('pause-setup')) setInterval(() => {}, 1000);`,
     'scripts/worker-tools': '#!/bin/sh\necho tools >> order\n[ ! -f fail-tools ] || exit 17\n',
   });
-  remote.git('update-index', '--chmod=+x', 'scripts/worker-tools');
-  remote.git('commit', '-qm', 'executable tools');
+  chmodSync(join(remote.path, 'scripts/worker-tools'), 0o755);
+  remote.git('commit', '-qam', 'executable tools');
   const args = ['host', 'add', 'new', remote.path, path];
   const add = (extra: string[] = []) => r.cli([...args, ...extra], env, join(r.path, '.git'));
   const read = (name: string) => readFileSync(name, 'utf8');
@@ -73,7 +73,7 @@ test('provisions from outside a checkout, preserves bytes, reuses success, and l
   const published = f.read(f.file);
   expect(f.add(extra).code).toBe(0);
   expect(f.read(f.file)).toBe(published);
-  expect(f.read(join(f.path, 'order'))).toBe('tools\nsetup\n');
+  expect(f.read(join(f.path, 'order'))).toBe('tools\nsetup\ntools\n');
   expect(host.child.pid).toBe(pid);
   expect(host.child.exitCode).toBeNull();
   expect(host.text.out).not.toContain('drain');
@@ -102,6 +102,8 @@ test('creates a missing host file and refuses other forms with a usable hand ent
     } else {
       expect(result.code).not.toBe(0);
       expect(result.err).toContain('by hand');
+      expect(result.err).toContain('Set env locally for: TOKEN');
+      expect(f.add().err).not.toContain('Set env locally');
       expect(result.err).toContain(f.path);
       expect(f.read(f.file)).toBe(source);
       expect(existsSync(join(f.path, 'prepared'))).toBe(true);
@@ -150,8 +152,29 @@ test('refuses destination, origin and entry conflicts before changing files', ()
     expect(f.read(f.file)).toBe(source);
     expect(f.read(f.store)).toBe('postgres://localhost/proof\nother\n');
     expect(existsSync(join(f.path, 'prepared'))).toBe(false);
-    if (conflict === 'path') expect(f.read(join(f.path, 'other'))).toBe('untouched');
+    if (conflict === 'path') {
+      expect(f.read(join(f.path, 'other'))).toBe('untouched');
+      expect(result.err).toContain(f.path);
+    }
   }
+});
+
+test('a deleted clone is rebuilt with its tools, and a trailing slash names the same folder', () => {
+  const f = fixture();
+  const tools = ['--tools', 'scripts/worker-tools'];
+  const slashed = () => f.r.cli([...f.args.slice(0, -1), `${f.path}/`, ...tools], f.env);
+  const first = slashed();
+  expect(first.code, first.err).toBe(0);
+  const published = f.read(f.file);
+  expect(Bun.YAML.parse(published)).toMatchObject({ workers: { new: { path: f.path } } });
+  rmSync(f.path, { recursive: true });
+  f.remote.commit({ 'fail-tools': 'yes' });
+  expect(slashed().err).toContain('exit 17');
+  rmSync(join(f.path, 'fail-tools'));
+  const again = slashed();
+  expect(again.code, again.err).toBe(0);
+  expect(f.read(join(f.path, 'order'))).toBe('tools\ntools\nsetup\n');
+  expect(f.read(f.file)).toBe(published);
 });
 
 test('requires a declaration and an installed proof before publishing', () => {
@@ -205,7 +228,7 @@ test('a killed clone resumes from its command-owned sibling', async () => {
     '.git/bin/git',
     `#!/bin/sh\nif [ "$1" = clone ]; then shift; '${git}' clone --no-checkout "$@" || exit $?; kill -9 "$PPID"; exit 0; fi\nexec '${git}' "$@"\n`,
   );
-  require('node:fs').chmodSync(join(f.r.path, '.git/bin/git'), 0o755);
+  chmodSync(join(f.r.path, '.git/bin/git'), 0o755);
   const child = f.r.spawnCli(f.args, {
     ...f.env,
     PATH: `${join(f.r.path, '.git/bin')}:${process.env.PATH}`,

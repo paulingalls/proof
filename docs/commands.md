@@ -1953,11 +1953,11 @@ system packages yourself; git uses your existing git and ssh settings.
 `worker.setup` from `proof.yaml`, checks for installed proof, updates the store's project list,
 and appends the host entry last. Declare `worker.setup` to install proof at
 `node_modules/.bin/proof`. Proof's own source checkout uses its source CLI.
-Tools must tolerate reruns after a failure. Retry the same command to finish missing steps,
-including an interrupted clone; `<absolute-path>.proof-add` is reserved for its temporary clone.
-A matching completed entry skips tools, and setup reuses its success record. Existing paths must
-be checkout roots with the exact requested origin URL. A used worker name with a different path,
-`fresh` or `env` fails; edit an existing entry by hand to change its options.
+The tools script runs every time it is named, so it must be safe to run again. Retry the same
+command to finish missing steps, including an interrupted clone; `<absolute-path>.proof-add` is
+reserved for its temporary clone. Setup reuses its success record. Existing paths must be checkout
+roots with the exact requested origin URL. A used worker name with a different path, `fresh` or
+`env` fails; edit an existing entry by hand to change its options.
 
 The command adds the declared project name to the store file beside `host.yaml` when that file
 already lists projects, and announces the addition. It leaves missing files and URL-only store

@@ -141,7 +141,8 @@ export const addUsage =
   'proof host add <worker> <repo-url> <absolute-path> [--fresh] [--tools <script>] [--env NAME[=VALUE]]...';
 
 export async function hostAdd(args: string[]) {
-  const [name, url, path, ...options] = args;
+  const [name, url, destination, ...options] = args;
+  const path = destination?.replace(/(.)\/+$/, '$1');
   if (!name || !url || !path || [name, url, path].some((v) => v.startsWith('-')))
     throw new Error(addUsage);
   const entry = { path, fresh: false, env: Object.create(null) as Record<string, string> };
@@ -167,7 +168,11 @@ export async function hostAdd(args: string[]) {
     if (previous && !Bun.deepEquals(previous[key], proposed[key]))
       throw new Error(`${file}: ${name}: different ${key}`);
   if (existsSync(path)) {
-    checkClone(path);
+    try {
+      checkClone(path);
+    } catch (error) {
+      throw new Error(`${path}: ${(error as Error).message}`);
+    }
     const origin = Bun.spawnSync(['git', '-C', path, 'config', '--get', 'remote.origin.url']);
     if (origin.exitCode || origin.stdout.toString().trim() !== url)
       throw new Error(`${path}: origin '${origin.stdout.toString().trim()}' differs from '${url}'`);
@@ -184,7 +189,7 @@ export async function hostAdd(args: string[]) {
   const root = workerRoot(new RefTree(resolveRef('HEAD')));
   const processes = new RunProcesses();
   try {
-    if (tools && !previous) {
+    if (tools) {
       const result = await processes.execute(
         `'${tools.replaceAll("'", "'\\''")}'`,
         path,
@@ -219,8 +224,9 @@ export async function hostAdd(args: string[]) {
         if (!Bun.deepEquals(workers(candidate, file), [...entries(source), proposed]))
           throw new Error('entry did not append');
       } catch {
+        const names = Object.keys(entry.env).join(', ');
         throw new Error(
-          `${file}: add this entry by hand under workers:\n${indent}${JSON.stringify(name)}: {path: ${JSON.stringify(path)}, fresh: ${entry.fresh}}\nSet env locally for: ${Object.keys(entry.env).join(', ')}`,
+          `${file}: add this entry by hand under workers:\n${indent}${JSON.stringify(name)}: {path: ${JSON.stringify(path)}, fresh: ${entry.fresh}}${names && `\nSet env locally for: ${names}`}`,
         );
       }
       mkdirSync(dirname(file), { recursive: true });
