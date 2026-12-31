@@ -121,6 +121,12 @@ export async function runAttempt({
     peakGb = result.peak === undefined ? null : result.peak / 2 ** 30;
     // A command can print a pass and then crash while exiting; only its status tells the two apart.
     const failure = processes.failure;
+    const killReason =
+      result.budgetKilled && !processes.cancelled
+        ? result.budgetKilled === 'memory'
+          ? `killed at ${task.maxGb} GB cap`
+          : `killed at budget after ${task.timeout} seconds`
+        : undefined;
     const ending = failure
       ? `run aborted: ${failure.error instanceof Error ? failure.error.message : String(failure.error)}`
       : processes.cancelled || result.budgetKilled || outcome === 'green'
@@ -136,7 +142,7 @@ export async function runAttempt({
       result.capture?.finish(
         outcome,
         { root: sandbox.root, patterns: task.artifacts ?? [] },
-        [ending, reading].filter(Boolean).join('\n') || undefined,
+        [killReason, ending, reading].filter(Boolean).join('\n') || undefined,
       ) ?? {};
     if (retained.error) logFailed();
     const hints =
@@ -145,11 +151,7 @@ export async function runAttempt({
         : { omitted: [], git: false };
     omitted = hints.omitted;
     log =
-      (result.budgetKilled && !processes.cancelled
-        ? result.budgetKilled === 'memory'
-          ? `; killed at ${task.maxGb} GB cap`
-          : `; killed at budget after ${task.timeout} seconds`
-        : '') +
+      (killReason ? `; ${killReason}` : '') +
       (result.peak === undefined ? '' : peakMemory(result.peak)) +
       (cpuSeconds !== null && seconds > 0 ? `; cores ${(cpuSeconds / seconds).toFixed(1)}` : '') +
       notDelivered(omitted) +

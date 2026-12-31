@@ -98,7 +98,8 @@ const represents: Record<string, string> = {
   record: 'contested rerun-red generate-refusals',
   'run-admission':
     'worker-beats workers work-load start-room overload-order work-fit work-intent immediate-runs admission container-memory container-workers core-budget-lock core-budget-turns lanes provider-wait provider-cores work-room job-needs work-load work-drain offer offer-stop offer-recovery host-core-budget build-wait previous-release jobs provider-revision',
-  'run-attempt': 'artifacts fresh-run interrupt not-delivered red-logs strict-inputs work',
+  'run-attempt':
+    'artifacts fresh-run interrupt job-logs not-delivered red-logs strict-inputs task-memory timeout work',
   'run-options':
     'run-on-platform background-runs immediate-runs jobs sets post job-needs offer offer-recovery offer-fresh',
   'run-process': 'provider-limits interrupt jobs-interrupt orphan reap task-memory timeout',

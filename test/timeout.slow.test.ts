@@ -114,7 +114,8 @@ test('budgets kill entire groups as red without cancelling other tasks', async (
       /red over; killed at budget after 1 seconds; (host load \d+\.\d -> \d+\.\d on \d+ CPUs); log: (.*)\n/,
     );
     expect(load, out).not.toBeNull();
-    expect(readFileSync(load?.[2] as string, 'utf8')).toBe(`${load?.[1]}\n`);
+    const retained = readFileSync(load?.[2] as string, 'utf8');
+    expect(retained, out).toBe(`killed at budget after 1 seconds\n${load?.[1]}\n`);
     expect(out).toMatch(
       /^progress: [12]\/4 done; green [01], red 1, incomplete 0, proven 0, unreached 0; task over$/m,
     );
@@ -196,6 +197,11 @@ for (const budget of ['timeout', 'memory']) {
       expect(f.rows()).toMatchObject([{ task: 'active', outcome: 'incomplete' }]);
       expect((await output).join('')).not.toContain('killed at budget');
       expect((await output).join('')).not.toContain('GB cap');
+      const log = (await output)[0].match(/incomplete active;.*; log: (.*)\n/);
+      expect(log, text()).not.toBeNull();
+      const retained = readFileSync(log?.[1] as string, 'utf8');
+      expect(retained).not.toContain('killed at budget');
+      expect(retained).not.toContain('GB cap');
       expect(readdirSync(f.env.TMPDIR)).toEqual([]);
     } catch (error) {
       throw new Error(`${error}\n${text()}\n${family(child.pid)}`);
