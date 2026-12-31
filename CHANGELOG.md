@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.83.3
+
+- Retained task logs and posted log tails now name a timeout or memory cap kill before host load,
+  so the cause is visible away from the worker. Result wording and cancellation are unchanged.
+
 ## 0.83.2
 
 - Linux task peaks and `max-gb` count proportional resident and swapped memory, splitting shared pages

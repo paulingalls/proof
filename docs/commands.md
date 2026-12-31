@@ -469,7 +469,10 @@ final host-load line. A red command's own exit status appears in the same two pl
 is the command's own, not a signal proof saw. When proof aborts the run because of its own
 failure, active tasks record incomplete and both places include `run aborted: <message>`,
 for example `run aborted: task-memory sampler: native process table /proc/2147483647/stat: malformed process stat`.
-Interrupts and budget kills keep their existing diagnostics.
+When a task reaches its timeout or memory cap, its retained log includes the result line's
+`killed at budget after N seconds` or `killed at N GB cap` immediately before the final
+host-load line. Posted log tails carry that reason too. A cancelled run names neither limit
+in its result line nor in its retained log.
 
 A red task's summary can append `; not delivered: omitted` before its log path when
 an explicit missing-file diagnostic names a tracked path outside that task's selection.
