@@ -197,6 +197,11 @@ for (const budget of ['timeout', 'memory']) {
       expect(f.rows()).toMatchObject([{ task: 'active', outcome: 'incomplete' }]);
       expect((await output).join('')).not.toContain('killed at budget');
       expect((await output).join('')).not.toContain('GB cap');
+      const log = (await output)[0].match(/incomplete active;.*; log: (.*)\n/);
+      expect(log, text()).not.toBeNull();
+      const retained = readFileSync(log?.[1] as string, 'utf8');
+      expect(retained).not.toContain('killed at budget');
+      expect(retained).not.toContain('GB cap');
       expect(readdirSync(f.env.TMPDIR)).toEqual([]);
     } catch (error) {
       throw new Error(`${error}\n${text()}\n${family(child.pid)}`);
