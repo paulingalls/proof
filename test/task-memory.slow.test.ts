@@ -48,6 +48,10 @@ test('memory cap kills the leader and escaped child while a sibling finishes', a
     expect(err).toBe('');
     expect(out).toContain('killed 1 processes left by over');
     expect(out).toMatch(/red over; killed at 1 GB cap; peak \d+\.\d GB/);
+    const load = out.match(/red over;.*; (host load \d+\.\d -> \d+\.\d on \d+ CPUs); log: (.*)\n/);
+    expect(load, out).not.toBeNull();
+    const retained = readFileSync(load?.[2] as string, 'utf8');
+    expect(retained, out).toEndWith(`killed at 1 GB cap\n${load?.[1]}\n`);
     expect(out).toMatch(/green sibling; proof published; peak \d+\.\d GB/);
     expect(
       f
